@@ -5,3 +5,5 @@ dist
 # Only a placeholder-only template may be tracked.
 .env*
 !.env.example
+test-results
+playwright-report

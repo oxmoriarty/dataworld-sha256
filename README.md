@@ -42,10 +42,12 @@ npm test
 npm run build
 npm run format:check
 npm run check:security # boundaries, secrets and migrations checks
+npm run test:e2e       # offline shell tests (builds first; needs `npx playwright install chromium`)
 ```
 
 Details of the checks are in [docs/security-checks.md](docs/security-checks.md). CI is described
-in [docs/ci.md](docs/ci.md).
+in [docs/ci.md](docs/ci.md). The offline shell is described in
+[docs/offline-shell.md](docs/offline-shell.md).
 
 ## Architecture overview
 
