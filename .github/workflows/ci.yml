@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Dependency boundaries
+        run: npm run check:boundaries
+
+      - name: Secret scan
+        run: npm run check:secrets
+
+      # Informational only: never fails the job and never stops the checks above.
+      - name: npm audit (non-blocking)
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > npm-audit.json
+          json_status=$?
+          npm audit > npm-audit.txt
+          text_status=$?
+          echo "npm audit exit codes: json=${json_status} text=${text_status}"
+          if [ "${json_status}" -ne 0 ] || [ "${text_status}" -ne 0 ]; then
+            echo "::warning title=npm audit::npm audit reported findings or failed. See the npm-audit-report artifact."
+            {
+              echo "### npm audit"
+              echo
+              echo "npm audit exited non-zero (json=${json_status}, text=${text_status}). This does not fail the build. Download the npm-audit-report artifact for details."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### npm audit: no findings" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          touch npm-audit.json npm-audit.txt
+          exit 0
+
+      - name: Upload npm audit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-audit-report
+          path: |
+            npm-audit.json
+            npm-audit.txt
+          if-no-files-found: error
+          retention-days: 30
