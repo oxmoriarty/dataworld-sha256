@@ -17,12 +17,22 @@ const TYPES: Record<string, string> = {
 /** API style paths the fake backend answers. Their responses are deliberately cacheable. */
 const API_PREFIXES = ['/auth/', '/rest/', '/rpc/', '/storage/'];
 
+export interface ServedRequest {
+  path: string;
+  /**
+   * True when the browser fetched the worker script itself (register or update check), which it
+   * marks with the `Service-Worker: script` header. Chromium runs these checks from the browser
+   * process, so `context.setOffline()` does not block them.
+   */
+  workerScriptCheck: boolean;
+}
+
 export interface TestSite {
   /** Directory holding the served files. Tests may edit it to simulate a new deployment. */
   root: string;
   origin: string;
-  /** Every request path the server received, in order. */
-  requests: string[];
+  /** Every request the server received, in order. */
+  requests: ServedRequest[];
   close: () => Promise<void>;
 }
 
@@ -41,10 +51,13 @@ export function copyBuild(): string {
  * extension answers with `index.html`. Missing files with an extension answer 404.
  */
 export async function startSite(root = copyBuild()): Promise<TestSite> {
-  const requests: string[] = [];
+  const requests: ServedRequest[] = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
-    requests.push(url.pathname);
+    requests.push({
+      path: url.pathname + url.search,
+      workerScriptCheck: req.headers['service-worker'] === 'script',
+    });
     const send = (status: number, body: string | Buffer, headers: Record<string, string>) => {
       res.writeHead(status, { 'access-control-allow-origin': '*', ...headers });
       res.end(body);

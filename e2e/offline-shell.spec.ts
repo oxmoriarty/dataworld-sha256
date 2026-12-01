@@ -31,12 +31,12 @@ test('Test 1: the public shell reloads offline', async ({ page, context }) => {
   expect(cached.map((e) => e.url)).toContain('/index.html');
   expect(cached.every((e) => e.cache.startsWith('dw-shell-'))).toBe(true);
 
-  const before = site.requests.length;
+  const start = site.requests.length;
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: 'Data World' })).toBeVisible();
-  // Nothing reached the server, so the page really came from the worker cache.
-  expect(site.requests.length).toBe(before);
+  // Nothing from the page reached the server, so it really came from the worker cache.
+  expect(appRequestsSince(start)).toEqual([]);
   // The offline notice does not claim that user data is available.
   await expect(page.getByRole('status')).toContainText('Only the public pages are available');
   await expect(page.locator('body')).not.toContainText(/your (worlds|data) (is|are) available/i);
@@ -46,8 +46,21 @@ test('Test 1: the public shell reloads offline', async ({ page, context }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Log in' })).toBeVisible();
   await page.goto(`${site.origin}/does-not-exist`);
   await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
-  expect(site.requests.length).toBe(before);
+  expect(appRequestsSince(start)).toEqual([]);
 });
+
+/**
+ * Paths requested since `start`, without the browser's own worker update checks. Chromium
+ * re-checks `/sw.js` shortly after a navigation, from the browser process, which
+ * `context.setOffline()` does not cover, so such a check may reach the server while the page is
+ * "offline". It is not traffic from the page and is never answered by the worker, so it says
+ * nothing about where the page came from. Only `/sw.js` may be excluded this way.
+ */
+function appRequestsSince(start: number): string[] {
+  const recent = site.requests.slice(start);
+  for (const r of recent) if (r.workerScriptCheck) expect(r.path).toBe('/sw.js');
+  return recent.filter((r) => !r.workerScriptCheck).map((r) => r.path);
+}
 
 test('Test 2: the precache list holds only the public shell', async ({ page }) => {
   const manifest = readPrecacheManifest(site.root);
