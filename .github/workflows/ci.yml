@@ -48,6 +48,22 @@ jobs:
       - name: Secret scan
         run: npm run check:secrets
 
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      # Builds the production app itself (Playwright global setup runs `npm run build`).
+      - name: Offline shell e2e tests
+        run: npm run test:e2e
+
+      - name: Upload Playwright test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-test-results
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
       # Informational only: never fails the job and never stops the checks above.
       - name: npm audit (non-blocking)
         if: always()

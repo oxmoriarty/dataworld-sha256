@@ -10,16 +10,22 @@ downloads are cached.
 
 ## Steps
 
-| Step                  | Command                     | Effect on the job                     |
-| --------------------- | --------------------------- | ------------------------------------- |
-| Install dependencies  | `npm ci`                    | Blocks                                |
-| Typecheck             | `npm run typecheck`         | Blocks                                |
-| Lint                  | `npm run lint`              | Blocks                                |
-| Unit tests            | `npm test`                  | Blocks                                |
-| Dependency boundaries | `npm run check:boundaries`  | Blocks                                |
-| Secret scan           | `npm run check:secrets`     | Blocks                                |
-| npm audit             | `npm audit`                 | Informational, never fails the job    |
-| Upload audit report   | artifact `npm-audit-report` | Runs even when an earlier step failed |
+| Step                  | Command                                       | Effect on the job                     |
+| --------------------- | --------------------------------------------- | ------------------------------------- |
+| Install dependencies  | `npm ci`                                      | Blocks                                |
+| Typecheck             | `npm run typecheck`                           | Blocks                                |
+| Lint                  | `npm run lint`                                | Blocks                                |
+| Unit tests            | `npm test`                                    | Blocks                                |
+| Dependency boundaries | `npm run check:boundaries`                    | Blocks                                |
+| Secret scan           | `npm run check:secrets`                       | Blocks                                |
+| Install Playwright    | `npx playwright install --with-deps chromium` | Blocks                                |
+| Offline shell e2e     | `npm run test:e2e`                            | Blocks                                |
+| Upload test results   | artifact `playwright-test-results`            | Only when a step failed               |
+| npm audit             | `npm audit`                                   | Informational, never fails the job    |
+| Upload audit report   | artifact `npm-audit-report`                   | Runs even when an earlier step failed |
+
+The e2e step builds the production app itself (Playwright global setup runs `npm run build`) and
+serves it from a local static server. No secrets or external backends are used.
 
 Each check is its own step, so the failing step name tells you which check failed. A failing
 required step fails the job. The audit and upload steps run even then (`if: always()`).
