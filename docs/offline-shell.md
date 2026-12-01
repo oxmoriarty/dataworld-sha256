@@ -141,9 +141,7 @@ Mutation checks: making every window count as authenticated fails tests 3 and 4;
   the current version has happened. After an update they must be loaded again.
 - Service workers require HTTPS or localhost. The worker is registered in production builds only.
 - No sample CSVs exist yet; the `samples/` rule is tested with a synthetic file.
-- The Playwright suite is not yet part of CI. Adding it to `.github/workflows/ci.yml`
-  (`npx playwright install --with-deps chromium`, then `npm run test:e2e`) needs a pull request
-  under the workflow change policy. Locally: `npx playwright install chromium`, then
-  `npm run test:e2e`.
+- The Playwright suite runs in CI as a blocking step (`.github/workflows/ci.yml`). Locally:
+  `npx playwright install chromium`, then `npm run test:e2e`.
 - The `inlineDynamicImports` deprecation warning from the plugin (see above).
 - P1.7 (public asset scan) is separate and will also check `dist/sw.js`.
