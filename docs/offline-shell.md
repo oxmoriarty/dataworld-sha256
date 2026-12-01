@@ -118,14 +118,19 @@ Unit tests (Vitest): `src/sw/policy.test.ts`, `src/app/pwa/*.test.ts(x)`,
 Playwright (`npm run test:e2e`, Chromium, production build, local static server with a fake
 backend; no Supabase or chain access). Specs are in `e2e/`.
 
-| Test                                                                        | Spec                       | Result |
-| --------------------------------------------------------------------------- | -------------------------- | ------ |
-| 1 Public shell offline reload (no request reaches the server while offline) | `offline-shell.spec.ts`    | pass   |
-| 2 Precache exclusion, from the generated `dist/sw.js` and the browser cache | `offline-shell.spec.ts`    | pass   |
-| 3 Runtime-cache restrictions                                                | `runtime-cache.spec.ts`    | pass   |
-| 4 Authentication boundary                                                   | `offline-shell.spec.ts`    | pass   |
-| 5 Update prompt never forces a reload (and 5b, user-chosen update)          | `update-lifecycle.spec.ts` | pass   |
-| 6 Cache lifecycle, version change, cleanup, unrelated data kept             | `update-lifecycle.spec.ts` | pass   |
+| Test                                                                             | Spec                       | Result |
+| -------------------------------------------------------------------------------- | -------------------------- | ------ |
+| 1 Public shell offline reload (no page request reaches the server while offline) | `offline-shell.spec.ts`    | pass   |
+| 2 Precache exclusion, from the generated `dist/sw.js` and the browser cache      | `offline-shell.spec.ts`    | pass   |
+| 3 Runtime-cache restrictions                                                     | `runtime-cache.spec.ts`    | pass   |
+| 4 Authentication boundary                                                        | `offline-shell.spec.ts`    | pass   |
+| 5 Update prompt never forces a reload (and 5b, user-chosen update)               | `update-lifecycle.spec.ts` | pass   |
+| 6 Cache lifecycle, version change, cleanup, unrelated data kept                  | `update-lifecycle.spec.ts` | pass   |
+
+Test 1 ignores the browser's own `/sw.js` update checks (marked `Service-Worker: script`).
+Chromium sends them from the browser process shortly after a navigation, and
+`context.setOffline()` does not block them, so one may reach the server during the offline
+part of the test. Every other request fails the test, and the failure lists its path.
 
 Mutation checks: making every window count as authenticated fails tests 3 and 4; calling
 `skipWaiting` on install fails tests 5, 5b and 6.
