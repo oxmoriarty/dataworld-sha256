@@ -33,7 +33,7 @@ Re-evaluate TypeScript 7 when `typescript-eslint` supports it. The contracts wor
 | Backend platform | Supabase (free plan): Auth, Postgres, Storage | n/a | Via `@supabase/supabase-js` 2.120.0 (browser client, publishable key). |
 | Local persistence | idb | 8.0.4 | Thin typed IndexedDB wrapper. |
 | Offline app shell | vite-plugin-pwa (Workbox) | 2.0.0 | Peer `vite` includes `^8`, peers `workbox-build` and `workbox-window` `^7.4.1`. Runtime compatibility with Vite 8 is unverified, so P1.6 is a spike. Fallback: a small hand-written service worker. |
-| Routing | Small History-API router written in-house | n/a | Path-based routes (see 3.6). Revisit `react-router` in P1.2 only if the in-house router grows beyond route matching, redirects and lazy loading. |
+| Routing | Small History-API router written in-house (decided in P1.2: kept) | n/a | Path-based routes (see 3.6). `react-router` was evaluated in P1.2 and not adopted: the need is exact path matching, redirects, a guard hook and lazy loading, about 150 lines in `src/app/router/`, with no nested layouts, path parameters, loaders or actions. Revisit only if those appear.|
 | Blockchain client | viem | 2.58.8 | Public/wallet clients, `simulateContract`, `keccak256`. |
 | Wallet | EIP-1193 and EIP-6963 injected providers | n/a | MetaMask documented. No wallet SDK. |
 | Tests | vitest 5.1.2, @testing-library/react 16.3.3, fast-check 4.11.0, fake-indexeddb 6.2.8, Playwright 1.65.1 | | Vitest peers `vite ^6.4 \|\| ^7 \|\| ^8`. |
@@ -97,7 +97,7 @@ Read on 2026-12-01. Search-result content was paraphrased.
 | Order of the administrator account-removal procedure, in particular that removing the Auth user cascades to application rows and leaves Storage objects (R-19.8 AC5) | P14.7 |
 
 ### 1.4 Libraries deliberately not used
-wagmi, RainbowKit, WalletConnect (one wallet type suffices), Redux (small state), react-router (see 1.2), a UI kit, Zod (hand-written validators at boundaries), `@supabase/ssr` (server-side rendering helpers, not needed for a static SPA), Supabase Realtime, Edge Functions, any ORM, any third-party auth provider, any breach-check API, any CAPTCHA service, any email API or SDK (authentication email goes only through the SMTP setting in Supabase Auth).
+wagmi, RainbowKit, WalletConnect (one wallet type suffices), Redux (small state), react-router (evaluated and rejected in P1.2, see 1.2 and 3.6), a UI kit, Zod (hand-written validators at boundaries), `@supabase/ssr` (server-side rendering helpers, not needed for a static SPA), Supabase Realtime, Edge Functions, any ORM, any third-party auth provider, any breach-check API, any CAPTCHA service, any email API or SDK (authentication email goes only through the SMTP setting in Supabase Auth).
 
 ## 2. Architecture
 
@@ -308,6 +308,32 @@ The verification and recovery screens always show Resend (60 s cooldown), a line
 `AuthGate` wraps `/app/*`: while `initializing` shows a neutral splash; `unauthenticated` or `expired` redirects to `/login?next=<path>`; `recovery` redirects to `/reset-password`; otherwise it loads the protected bundle with `import()` and mounts it. The `next` value is accepted only if it is a same-origin path starting with `/app/` (open-redirect guard). Public pages never import protected code, and protected chunks are not referenced by the public entry's static imports (verified in the build output by P15.4's test). Routing is path based, so Vercel needs a rewrite of all non-asset paths to `index.html` (P14.3).
 
 Limits of client-side gating are in 12.6.
+
+**Router decision (P1.2).** The in-house History-API router is kept. Requirements are exact path matching for 16 static routes, redirects, a guard for `/app/*`, lazy views, back/forward and direct navigation, and a not-found view. None needs path parameters, nested routes, data loaders or actions, so `react-router` would add a dependency and a larger public bundle without removing code we would otherwise write. The router is under `src/app/router/` (`match.ts` pure matching, redirect and guard resolution; `history.ts` History API store and `useLocation`; `Router.tsx`; `Link.tsx`; `NotFound.tsx`).
+
+**Implemented route table (P1.2)**, in `src/app/routes.ts`. Every view is loaded with `import()`. Public views live in `src/app/public/`, protected views in `src/app/protected/`; the build output shows no static import of any view chunk from the entry chunk.
+
+| Route | Access | View module | Title |
+|---|---|---|---|
+| `/` | public | `public/Landing` | Data World |
+| `/register` | public | `public/Register` | Create an account |
+| `/verify-email` | public | `public/VerifyEmail` | Verify your email |
+| `/login` | public | `public/Login` | Log in |
+| `/forgot-password` | public | `public/ForgotPassword` | Forgot your password |
+| `/reset-password` | public | `public/ResetPassword` | Reset your password |
+| `/privacy` | public | `public/Privacy` | Privacy notice |
+| `/app` | protected | `protected/Dashboard` | Dashboard |
+| `/app/explorer` | protected | `protected/Explorer` | Explorer |
+| `/app/import` | protected | `protected/Import` | Import |
+| `/app/scenarios` | protected | `protected/ScenarioLab` | Scenario Lab |
+| `/app/reports` | protected | `protected/Reports` | Reports |
+| `/app/provenance` | protected | `protected/Provenance` | Provenance |
+| `/app/verify` | protected | `protected/Verify` | Verify |
+| `/app/backup` | protected | `protected/Backup` | Backup & Data |
+| `/app/account` | protected | `protected/Account` | Account |
+
+Trailing slashes are ignored. Unknown paths show a not-found view; unknown `/app/*` paths go through the guard first, so a denied visitor cannot probe which protected paths exist. Until P15.4 the router uses a placeholder guard (`denyProtectedGuard`) that denies every protected path and redirects to `/login?next=<path>`. There is no flag or mode that opens protected routes; tests inject an allow guard through the `guard` prop. P15.4 replaces it with `AuthGate` and adds `next` sanitising. The shell (`src/app/shell/`) shows the world switcher, sync and wallet placeholders only in its `app` variant. Theme tokens are in `src/index.css` (`@theme`); text and indicator contrast is asserted in `src/app/theme.test.ts`.
+
 
 ## 4. Data model
 

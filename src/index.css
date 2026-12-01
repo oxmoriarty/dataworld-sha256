@@ -1,0 +1,47 @@
+@import 'tailwindcss';
+
+/*
+ * Theme tokens (design.md 3.4): dark neutral (slate 900 to 950), blue accent, white light theme.
+ * Components use these names (bg-canvas-900, text-fg-muted, ...) instead of raw colour values.
+ * Contrast of every text/background pair is asserted in src/app/theme.test.ts.
+ */
+@theme {
+  --color-canvas-950: #020617;
+  --color-canvas-900: #0f172a;
+  --color-canvas-800: #1e293b;
+  --color-canvas-700: #334155;
+
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f8fafc;
+  --color-border: #cbd5e1;
+  --color-border-on-dark: #64748b;
+
+  --color-fg: #0f172a;
+  --color-fg-muted: #475569;
+  --color-fg-inverse: #f8fafc;
+  --color-fg-inverse-muted: #cbd5e1;
+
+  --color-accent: #1d4ed8;
+  --color-accent-hover: #1e40af;
+  --color-accent-soft: #dbeafe;
+  --color-accent-on-dark: #93c5fd;
+
+  --color-focus: #2563eb;
+  --color-focus-on-dark: #93c5fd;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-surface);
+    color: var(--color-fg);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  .on-dark :focus-visible {
+    outline-color: var(--color-focus-on-dark);
+  }
+}

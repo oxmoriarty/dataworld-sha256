@@ -1,3 +1,6 @@
+import { routes } from './app/routes';
+import { Router } from './app/router/Router';
+
 export function App() {
-  return <h1>Data World</h1>;
+  return <Router routes={routes} />;
 }
