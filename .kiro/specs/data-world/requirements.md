@@ -1,21 +1,26 @@
-# Data World: Requirements (Revision 2)
+# Data World: Requirements (Revision 3)
 
 Status: DRAFT for review. No application code, Supabase project, database table, contract, or deployment exists yet.
 
-Revision 2 replaces the IndexedDB-only, no-backend architecture with Supabase as primary cloud persistence and IndexedDB as a secondary cache. Section 21 lists what changed.
+Revision 3 makes authentication mandatory for all application functionality, replaces passwordless sign-in with email and password registration, separates wallet connection from accounts, removes per-user quotas, and resolves four open design issues (layout conflicts, shared Supabase capacity, storage reconciliation, incremental synchronization). Section 21 lists what changed.
 
 ## 0. How to read this document
 
-- Requirement IDs (R-x.y) are referenced by `design.md` and `tasks.md`. IDs from Revision 1 are preserved. New IDs are R-13 to R-19.
+- Requirement IDs (R-x.y) are referenced by `design.md` and `tasks.md`. IDs from Revisions 1 and 2 are preserved. New IDs in this revision: R-9.5, R-13.6 to R-13.9, R-14.7, R-16.7, R-17.7, R-17.8.
 - "SHALL" marks a testable requirement. Each has numbered acceptance criteria (AC).
 - **[DECISION]** marks a choice I made within the authorized scope. **[PENDING Qn]** marks something that depends on an open question in section 20.
-- Facts about Supabase, Hardhat and package versions were read from official documentation or the npm registry on 2026-12-01 and are cited in `design.md` section 1. They must be re-checked when the work starts.
+- **[VERIFY]** marks a platform behaviour taken from documentation or secondary sources that must be confirmed when the work starts (the list is in `design.md` section 1.3).
 
 ## 1. Glossary
 
 | Term | Meaning |
 |---|---|
-| World | One dataset converted to the internal graph model. Exists as a cloud world (owned by a signed-in user, stored in Supabase), a cached copy (IndexedDB), a local draft (not saved to cloud), or the bundled sample. |
+| Account | A Supabase Auth user, created by email and password registration and verified by email. |
+| Authenticated session | A Supabase Auth session for a verified account, held by the browser. |
+| Public pages | The landing page, registration, email verification, login, and password recovery screens. These are the only pages reachable without a session. |
+| Protected application | Everything else: import, worlds, graph, inspector, scenarios, reports, persistence, drafts, offline workspaces, provenance, backup and restore, anchoring, and standalone verification. |
+| World | One dataset converted to the internal graph model. Exists as a cloud world (stored in Supabase), a cached copy (IndexedDB), a local draft (an unsynced world that exists only in the authenticated user's IndexedDB), or the bundled sample opened in the user's session. |
+| Local draft | A world created or restored by an authenticated user that has not (yet) been written to Supabase. It always belongs to that user's local database. There is no anonymous draft. |
 | Entity | A node. Has a key (the value from the data's id column, called "id" in CSV mapping and "key" in the model and database), type, name, attributes. |
 | Relationship | A directed edge from a source entity to a destination entity, with a type and attributes. |
 | Flow direction | Edge direction. "Downstream" follows edges forward. "Upstream" follows them backward. |
@@ -26,34 +31,38 @@ Revision 2 replaces the IndexedDB-only, no-backend architecture with Supabase as
 | Anchor | A hash stored in the provenance contract on Base Sepolia, keyed by submitter address and hash. |
 | Salt | Random 32-byte value included in the hashed payload so that low-entropy events cannot be guessed from the public hash. Stored privately in Supabase. |
 | Outbox | A durable queue in IndexedDB of changes made on this device that are not yet written to Supabase. |
+| Sealed cache | A user's IndexedDB database that the app will not open because there is no valid session for that user on this device. |
 | Publishable key | The Supabase browser-safe API key (`sb_publishable_...`). Safe in frontend code only because Row Level Security restricts what it can reach. |
 | Secret key / service role | Supabase privileged keys that bypass Row Level Security. Never in frontend code. |
 | RLS | PostgreSQL Row Level Security. |
-| Verification bundle | A JSON export of one provenance event sufficient to verify it on-chain without any Supabase access. |
+| Technical safeguard | A limit that protects the browser, network, or database from malformed or oversized input, applies identically to every user, and has a stated technical reason. |
+| Platform limit | A limit imposed by Supabase, Vercel, or the browser, that the application cannot change. |
+| Product quota | A limit imposed per user or per world by the application as an allowance. This product has none. |
+| Verification bundle | A JSON export of one provenance event sufficient to verify it on-chain without any Supabase data access. |
 | Backup | A JSON export of a whole world with scenarios, results, reports and provenance records. |
 
 ## 2. Scope statement
 
-In scope: everything in the product brief, including real Base Sepolia anchoring, Supabase Auth, PostgreSQL and Storage, local caching with synchronization, and backup and restore. Nothing has been removed from the product vision.
+In scope: everything in the product brief, including real Base Sepolia anchoring, Supabase Auth with email and password, PostgreSQL and Storage, local caching with synchronization, and backup and restore. Nothing has been removed from the product vision.
 
-Out of scope: tokens, NFTs, payments, multi-chain, 3D, collaboration or sharing between users, paid services, paid AI APIs, Supabase Edge Functions or other cloud functions, claims of inventory, production, delay or financial impact.
+Out of scope: tokens, NFTs, payments, multi-chain, 3D, collaboration or sharing between users, anonymous use, third-party authentication providers, paid services, paid AI APIs, Supabase Edge Functions, other cloud functions, Supabase Realtime, scheduled jobs, claims of inventory, production, delay or financial impact.
 
-Services used: Supabase free plan, Vercel, a Base Sepolia RPC endpoint, and an email delivery service for authentication only if open question Q1 requires it.
+Services used: Supabase free plan (Auth, PostgreSQL, Storage), Vercel, a Base Sepolia RPC endpoint, the user's own wallet, and an SMTP sender for Supabase Auth emails if open question Q1 requires one. No service is mandatory if it is paid.
 
 ## 3. Cross-cutting requirements
 
-**R-1.1 Offline-capable core.** The app SHALL run import preview, graph, simulation, reporting and event hashing as client-side computation that does not require connectivity. Operations that need connectivity are listed in R-16.4.
-- AC1: With the network disabled after the app has loaded once, a user can open the bundled sample, explore it, run a scenario, and view the report.
-- AC2: The same holds for a previously cached cloud world (R-16.3).
-- AC3: A signed-out session with the sample world makes no network requests other than static asset loads. Verified by an automated browser test that records requests.
+**R-1.1 Offline-capable core.** For an authenticated user, the app SHALL run graph, simulation, reporting, import preview and event hashing as client-side computation that does not require connectivity. Operations that need connectivity are listed in R-16.4.
+- AC1: With a stored session for the user and the network disabled, the user can open a previously cached world, explore it, run a scenario, and view the report.
+- AC2: With no session, the app shows only public pages, online or offline (R-13.2).
+- AC3: Exploring and simulating a cached world causes no network requests. Session refresh and synchronization traffic are excluded from the assertion because they are not caused by the interaction (verified by an automated browser test that records requests).
 - AC4: Core computation modules (`core/**`) have no network, storage or UI dependencies (R-3.1).
 
-**R-1.2 Storage architecture.** The app SHALL use Supabase as primary persistence for signed-in users and IndexedDB as a secondary local layer, as specified in R-13 to R-17.
-- AC1: Every persisted record type is assigned in `design.md` to a primary store (Supabase) and a local role (cache, draft, or outbox). No record type is cloud-only or local-only without a stated reason.
-- AC2: A signed-in user's saved worlds appear on a second browser or device after sign-in (manual check plus an integration test with two simulated clients).
-- AC3: If IndexedDB is unavailable (private mode, blocked, quota), the app shows a clear message and continues in memory-only mode. Cloud persistence still works when signed in and online.
+**R-1.2 Storage architecture.** The app SHALL use Supabase as primary persistence and IndexedDB as a secondary local layer for the authenticated user, as specified in R-13 to R-17.
+- AC1: Every persisted record type is assigned in `design.md` to a primary store (Supabase) and a local role (cache, local draft, or outbox). No record type is cloud-only or local-only without a stated reason.
+- AC2: A user's saved worlds appear on a second browser or device after login (manual check plus an integration test with two simulated clients).
+- AC3: If IndexedDB is unavailable (private mode, blocked, quota), the app shows a clear message and continues in memory-only mode for the current session. Cloud persistence still works when online.
 - AC4: Each IndexedDB database stores a schema version; a database with a newer unknown version is not modified and the user sees a message.
-- AC5: The UI always indicates where a world lives (cloud synced, cloud with pending changes, local draft, bundled sample).
+- AC5: The UI always indicates where a world lives (cloud synced, cloud with pending changes, local draft not yet synced, bundled sample).
 
 **R-1.3 Synthetic data labelling.** The bundled dataset SHALL be labelled as synthetic demonstration data everywhere its name is shown.
 - AC1: The dataset name, dashboard header, and sample CSV metadata contain "Synthetic demo data".
@@ -66,12 +75,15 @@ Services used: Supabase free plan, Vercel, a Base Sepolia RPC endpoint, and an e
 
 **R-1.5 Accessibility.** Interactive controls SHALL be keyboard operable with visible focus and accessible names.
 - AC1: All nodes can be reached and selected by keyboard (R-4.9).
-- AC2: Automated axe checks report no serious or critical violations on each main view, including sign-in and sync status.
-- AC3: Status (state of entity, sync state, event status) is never conveyed by colour alone.
+- AC2: Automated axe checks report no serious or critical violations on each public page and each main protected view, including sync status.
+- AC3: Status (state of entity, sync state, event status, wallet state) is never conveyed by colour alone.
+- AC4: Registration, verification, login and recovery forms associate labels and errors with fields and are usable with a keyboard and screen reader.
 
-**R-1.6 Browser support.** Latest two versions of Chrome, Edge, Firefox, Safari on desktop. Layout works down to 768 px width. Wallet features require a browser with an injected EIP-1193 wallet. Offline features require Service Worker and IndexedDB support.
+**R-1.6 Browser support.** Latest two versions of Chrome, Edge, Firefox, Safari on desktop. Layout works down to 768 px width. Offline features require Service Worker, IndexedDB, and Web Locks API support. Wallet features require a browser with an injected EIP-1193 wallet.
 
 ## 4. Data import (module 4.2)
+
+All of module 4.2 is part of the protected application (R-13.2).
 
 **R-2.1 Input modes.** The importer SHALL support two modes:
 - Mode A: an entities CSV plus a relationships CSV.
@@ -83,7 +95,7 @@ Services used: Supabase free plan, Vercel, a Base Sepolia RPC endpoint, and an e
 **R-2.2 Parsing.** The importer SHALL parse CSV with Papa Parse in a worker.
 - AC1: Handles quoted fields, embedded commas and newlines, CRLF/LF, UTF-8 with or without BOM.
 - AC2: Delimiter is comma by default; the user may pick semicolon, tab, or pipe.
-- AC3: Files over 10 MB or over 50,000 rows are rejected before processing, with the limits stated. Limits are configurable constants. These are local import limits. Cloud save has stricter limits (R-14.5).
+- AC3: Files over 10 MB or over 50,000 rows are rejected before processing, with the limits and the reason stated. These are technical safeguards that protect browser memory and responsiveness. They are not account quotas, they are identical for every user, and they are configurable constants.
 - AC4: Parsing a 50,000-row file does not freeze the UI (long-task measurement test).
 - AC5: Non-text or binary files are rejected with a clear message.
 
@@ -111,25 +123,25 @@ Services used: Supabase free plan, Vercel, a Base Sepolia RPC endpoint, and an e
 - Relationship ids are generated deterministically (`rel:<source>|<type>|<destination>|<n>`) when not supplied.
 - AC1: Importing the same file twice yields an identical serialized World (excluding world id and timestamps).
 - AC2: Headers or ids named `__proto__`, `constructor`, or `prototype` cannot alter object prototypes (test).
-- AC3: Entity and relationship keys are limited to 200 characters, and attribute maps to 8 KB serialized, so every accepted row can be stored in the cloud schema (R-14.1).
+- AC3: Entity and relationship keys are limited to 200 characters, and attribute maps to 8 KB serialized. These are technical safeguards (index size and row size), applied to every user, so that every accepted row can be stored in the cloud schema (R-14.1, R-14.5).
 
 **R-2.6 Preview and commit.** The importer SHALL show a preview before commit.
 - AC1: Shows first 20 parsed rows, counts of entities, relationships, types, and issues by severity.
 - AC2: Nothing is persisted (IndexedDB or Supabase) until the user confirms.
 - AC3: Cancel discards the in-progress import.
-- AC4: On confirm while signed in, the world is saved to the local cache and queued for cloud upload (R-17.1), with "Save to my account" on by default. On confirm while signed out, the world becomes a local draft **[PENDING Q3]** labelled "Not saved to cloud".
-- AC5: A checkbox "Keep a copy of the original CSV file(s) in my account" is off by default and only available when signed in (R-15.3).
-- AC6: The importer runs in "temporary import and editing" state in IndexedDB so a page reload during mapping does not lose the parsed file (parsed rows may be discarded after 24 hours).
+- AC4: On confirm, the world is saved to the user's local database as a local draft and written to Supabase when online (directly, then through the outbox once R-17 is in place). It becomes a cloud world when the write completes (R-14.4).
+- AC5: A checkbox "Keep a copy of the original CSV file(s) in my account" is off by default (R-15.3).
+- AC6: Import-in-progress state (parsed rows, mapping) is kept in the authenticated user's IndexedDB so a page reload during mapping does not lose the parsed file. It is discarded after 24 hours or on cancel, and it is removed with the user's cache at logout (R-16.5).
 
-**R-2.7 Sample dataset.** A bundled synthetic dataset SHALL load with one action, without signing in.
+**R-2.7 Sample dataset.** A bundled synthetic dataset SHALL load with one action for an authenticated user.
 - AC1: Contains at least these entity types: raw material supplier, component manufacturer, display supplier, battery supplier, processor supplier, camera module supplier, assembly facility, warehouse, distribution centre, retail destination, product.
 - AC2: Contains at least these relationship types: supplies, manufactures, assembles, stores, distributes, delivers.
 - AC3: About 40 to 60 entities; at least 60 relationships; no orphan entities; unique ids.
 - AC4: Includes designed test conditions: a component with two alternative suppliers, a single-source component supplier, an assembly facility fed by multiple suppliers of the same type, and a multi-hop path of 5 or more edges.
 - AC5: Internally consistent: every relationship type connects entity types that make sense (an allowed type-pair table is asserted in tests).
 - AC6: Shipped as CSV files in the repo and imported through the normal importer path. It is not special-cased.
-- AC7: Bundled into the app's offline cache so it loads offline (R-16.1).
-- AC8: A signed-in user can save a copy of the sample into their account ("Save a copy to my account"), subject to quotas.
+- AC7: The sample files are static assets that are loaded only after authentication and are cached for offline use after that first authenticated load (R-16.1). They contain no user data.
+- AC8: The user can save a copy of the sample into their account ("Save a copy to my account"), subject only to platform limits (R-14.7).
 
 **R-2.8 Export.** Users SHALL be able to export the current World as the same CSV pair, and a report as JSON and Markdown.
 - AC1: Exported cells beginning with `=`, `+`, `-`, `@`, tab or CR are prefixed with a single quote to prevent spreadsheet formula injection.
@@ -161,11 +173,13 @@ Services used: Supabase free plan, Vercel, a Base Sepolia RPC endpoint, and an e
 - AC1: Node and edge counts shown equal the filtered core graph counts.
 - AC2: Changing view state never modifies core graph data.
 
-**R-4.2 Layout.** Nodes SHALL be positioned automatically using a deterministic layered left-to-right layout.
+**R-4.2 Layout.** Nodes SHALL be positioned automatically using a deterministic layered left-to-right layout, with optional manual adjustments.
 - AC1: Same input yields identical positions on repeated runs.
 - AC2: For a DAG, every edge points left to right.
 - AC3: Cyclic input still renders.
-- AC4: The user may drag nodes. Positions persist per world: for cloud worlds in the `world_layouts` table with cache and sync (R-17), for drafts in IndexedDB. "Reset layout" restores the computed layout.
+- AC4: The user may drag nodes. Only manually moved nodes are stored as overrides. Overrides persist per world: for cloud worlds in `world_layouts` through the cache and sync (R-17), for local drafts in IndexedDB. "Reset layout" removes all overrides and restores the computed layout.
+- AC5: Layout overrides use revision-based conflict resolution as specified in R-17.4 (no client clocks).
+- AC6: The user can restore the immediately previous saved layout (R-17.4 AC5).
 
 **R-4.3 Navigation.** Zoom, pan, fit-to-view, minimap and zoom controls SHALL be available.
 - AC1: Fit-to-view includes all visible nodes.
@@ -200,7 +214,7 @@ Services used: Supabase free plan, Vercel, a Base Sepolia RPC endpoint, and an e
 - AC1: Benchmark fixtures at 500 and 2,000 nodes exist, and a Playwright performance check records pan, zoom and selection timings at both sizes in the PR.
 - AC2: At 500 nodes, pan and zoom hold at least 30 fps on a mid-range laptop (recorded method and hardware).
 - AC3: Above the render threshold, the Explorer shows a "too large to draw, apply a filter" panel. Dashboard and inspector lists still work.
-- AC4: Cloud save is capped far below the local import cap (R-14.5), so cloud worlds never exceed the benchmarked size by more than the quota allows.
+- AC4: The render threshold is a technical safeguard for browser rendering. It is the same for every user, it never blocks saving or exporting a world, and it is not a world-size quota.
 
 **R-4.11 Compare view.** See R-6.5.
 
@@ -212,21 +226,21 @@ Services used: Supabase free plan, Vercel, a Base Sepolia RPC endpoint, and an e
 - AC3: Sections with no data show an explicit empty state.
 - AC4: All imported strings are rendered as text, never as HTML (test with an `<img onerror>` payload).
 - AC5: Lists over 25 rows are collapsed with "show all".
-- AC6: The provenance section lists the signed-in user's events whose `entity_key` matches, with derived status. When signed out it shows "Sign in to see or create provenance records."
+- AC6: The provenance section lists the user's events whose `entity_key` matches, with derived status, from the cache when offline.
 
 **R-5.2 Scenario context.** If a scenario is active, the inspector SHALL show the entity's role (disrupted / affected / unaffected), the disrupting entity or entities, and one shortest dependency path.
 - AC1: The path shown is valid and no longer than any other path from the same disruption.
 
-**R-5.3 Actions.** The inspector SHALL offer "Disrupt this entity" and "Anchor an event for this entity".
-- AC1: "Disrupt" opens Scenario Lab with the entity preselected, signed in or not.
-- AC2: "Anchor an event" is enabled only for a signed-in user whose active world is a cloud world. Otherwise it explains what is required.
+**R-5.3 Actions.** The inspector SHALL offer "Disrupt this entity" and "Create provenance record for this entity".
+- AC1: "Disrupt" opens Scenario Lab with the entity preselected.
+- AC2: "Create provenance record" creates and saves an `entity_state_change` event record. It requires no wallet. Submitting that record to Base Sepolia is a separate action that requires a connected wallet (R-9.5).
 
 ## 8. Scenario Lab and simulation (module 4.5)
 
 **R-6.1 Disruption model.** Version 1 supports one disruption type: **Entity offline**. Multiple entities may be disrupted in one scenario.
 - AC1: The user can select one or more entities and apply. The baseline world is not modified.
 - AC2: Disrupting an already-disrupted entity has no effect and is not duplicated.
-- AC3: Scenarios work on any world the user can open, including the bundled sample and cached worlds, offline.
+- AC3: Scenarios work on any world the authenticated user can open, including the sample and cached worlds, offline.
 
 **R-6.2 Propagation.** The simulation SHALL compute, with breadth-first search over flow relationships from all disrupted entities, the downstream affected entities and affected relationships.
 - Affected entity: reachable from at least one disrupted entity and not itself disrupted.
@@ -266,10 +280,10 @@ Services used: Supabase free plan, Vercel, a Base Sepolia RPC endpoint, and an e
 
 **R-6.8 Performance.** Propagation on 5,000 nodes and 15,000 edges SHALL complete in under 200 ms in Node and 500 ms in the browser. Start on the main thread. Move to a worker only if measurement demands it.
 
-**R-6.9 Scenario persistence.** A signed-in user SHALL be able to save a scenario and its result to their cloud world.
+**R-6.9 Scenario persistence.** An authenticated user SHALL be able to save a scenario and its result to their world.
 - AC1: Saved scenarios list under the world, restore the exact disrupted set and options, and recompute to a result equal to the stored result (equality test; a mismatch is reported as a data problem).
-- AC2: Saving offline queues the change (R-17.1). The scenario shows "pending sync".
-- AC3: Signed-out users can run scenarios but cannot save them. The UI says why.
+- AC2: Saving while offline stores the scenario locally and queues it (R-17.1). The scenario shows "pending sync".
+- AC3: There is no limit on the number of saved scenarios other than platform limits and the technical size safeguards in R-14.5.
 
 ## 9. Impact Report (module 4.6)
 
@@ -284,9 +298,9 @@ Services used: Supabase free plan, Vercel, a Base Sepolia RPC endpoint, and an e
 **R-7.3 Output.** Viewable in the app, exportable as JSON and Markdown, printable.
 - AC1: Exports are deterministic (byte-identical for the same scenario, excluding a generation timestamp that is excluded from any hashed payload).
 
-**R-7.4 Anchorable.** A report SHALL be anchorable as a `scenario_report` event (R-8).
+**R-7.4 Anchorable.** A report SHALL be usable as the basis of a `scenario_report` event (R-8).
 
-**R-7.5 Report persistence.** A signed-in user SHALL be able to save a report to the cloud (`impact_reports`).
+**R-7.5 Report persistence.** An authenticated user SHALL be able to save a report to their world (`impact_reports`).
 - AC1: A saved report reopens identically offline from the cache.
 - AC2: Reports are tied to a stored scenario result.
 
@@ -299,14 +313,14 @@ Services used: Supabase free plan, Vercel, a Base Sepolia RPC endpoint, and an e
 2. `entity_state_change`: a user-declared state change on one entity, with an optional short note.
 3. `dataset_snapshot`: fingerprint of the full canonical World.
 
-- AC1: A signed-in user can create each type from the UI. Creation computes hash and salt locally, then saves the record (R-8.9).
+- AC1: An authenticated user can create each type from the UI without a wallet. Creation computes the canonical payload, salt and hash locally, then saves the record (R-8.9).
 - AC2: Each event has: id (UUID), type, worldId (nullable), entityKey (if applicable), createdAt, canonical JSON string, salt, eventHash, and optionally anchor transactions and verification checks.
 
 **R-8.2 Canonical serialization.** The event payload SHALL be serialized deterministically.
 - RFC 8785 (JCS) restricted to strings, integers, booleans, null, arrays, objects. Floats and `undefined` rejected.
 - Strings NFC-normalized. Keys sorted per JCS.
 - Envelope: `{ "domain": "dataworld.event", "schemaVersion": 1, "type": ..., "worldDatasetHash": ..., "createdAt": <integer unix seconds>, "salt": "0x..", "data": {...} }`.
-- The envelope SHALL NOT contain the Supabase world id, user id, or email, so a bundle reveals no account information.
+- The envelope SHALL NOT contain the Supabase world id, user id, name, or email, so a bundle reveals no account information.
 - AC1: Key insertion order never changes output (property test).
 - AC2: Known-answer tests: fixed payload gives fixed bytes and hash.
 - AC3: `NaN`, `Infinity`, `undefined`, or a float throws a typed error.
@@ -317,12 +331,13 @@ Services used: Supabase free plan, Vercel, a Base Sepolia RPC endpoint, and an e
 **R-8.3 Hashing.** `eventHash = keccak256(utf8(canonicalJson))` using viem.
 - AC1: Hash matches an independent Keccak-256 implementation for fixtures (second library as a dev dependency only).
 - AC2: Displayed as 0x-prefixed 66-character hex.
+- AC3: Hash generation requires no wallet and no connectivity.
 
 **R-8.4 Salt.** Each event SHALL include a random 32-byte salt from `crypto.getRandomValues`.
 - AC1: Two events with identical data have different hashes.
-- AC2: The salt is persisted privately in Supabase (R-8.9) with a cache copy in IndexedDB for the owner, and is included in verification bundles and backups.
+- AC2: The salt is persisted privately in Supabase (R-8.9) with a cache copy in the owner's IndexedDB, and is included in verification bundles and backups.
 - AC3: The UI explains that deleting an event record, deleting the account, or losing both the cloud record and every export makes the anchor unverifiable.
-- AC4: Anchoring is blocked until the event, including its salt, is saved to Supabase (R-8.9 AC2).
+- AC4: Submission to the chain is blocked until the event, including its salt, is saved to Supabase (R-8.9 AC2).
 
 **R-8.5 Dataset hash.** `datasetHash` SHALL be keccak256 of the canonical World (entities and relationships sorted by key; attributes as strings).
 - AC1: Same data from either import mode gives the same datasetHash.
@@ -331,8 +346,8 @@ Services used: Supabase free plan, Vercel, a Base Sepolia RPC endpoint, and an e
 **R-8.6 Privacy rules.** Only the 32-byte event hash (plus the transaction's submitter address and block time that chains record inherently) SHALL be public on-chain.
 - AC1: A test inspects `anchor` calldata and asserts it is the 4-byte selector plus exactly one 32-byte argument.
 - AC2: Before signing, the UI shows contract address, chain, hash, and the statement "Only this hash and your wallet address become public."
-- AC3: No dataset names, entity names, notes, salts, or Supabase identifiers appear in any transaction field.
-- AC4: The complete event record and salt are never sent to the chain, to the RPC provider, or to any third party. They go only to the signed-in user's own Supabase records (R-8.9) and to user-initiated exports.
+- AC3: No dataset names, entity names, notes, salts, account names, emails, or Supabase identifiers appear in any transaction field.
+- AC4: The complete event record and salt are never sent to the chain, to the RPC provider, or to any third party. They go only to the user's own Supabase records (R-8.9) and to user-initiated exports.
 
 ### 10.2 Lifecycle and status
 
@@ -353,6 +368,8 @@ Separate failure outcomes that are never styled as success: `failed` (transactio
 - AC4: A static-analysis test asserts the text "Verified" cannot be rendered from any path other than a `match` verification result.
 - AC5: Events with `submitted` transactions have their receipts re-checked after reload and after sync.
 - AC6: Statuses are shown with text and icon, not colour alone.
+- AC7: The UI never states or implies that a verified hash proves the recorded real-world event actually happened (R-10.2).
+- AC8: No code path creates or displays a transaction hash, confirmation or verification result that was not read from the wallet's return value, the app's RPC receipt, or an on-chain contract read.
 
 **R-8.8 Transparency.** For every on-chain action the UI SHALL show: network name and chain id, contract address, tx hash, current status, block number once confirmed, and a Basescan link (`https://sepolia.basescan.org/tx/<hash>`).
 - AC1: Links open in a new tab with `rel="noopener noreferrer"`.
@@ -363,7 +380,7 @@ Separate failure outcomes that are never styled as success: `failed` (transactio
 - AC1: Tables `provenance_events`, `anchor_transactions`, `verification_checks` hold the records (R-14.1). Each row has an owner and RLS (R-14.2).
 - AC2: **Persist before sign.** The "Submit to Base Sepolia" action is disabled until the event row, including canonical JSON, salt and hash, is confirmed written to Supabase. A test asserts the wallet is never asked to sign before that.
 - AC3: Event payload fields (`canonical_json`, `salt`, `event_hash`, `event_type`, `schema_version`, `created_at`) cannot be updated by any client role (no UPDATE grant), so an anchored record cannot be altered afterwards.
-- AC4: Anonymous requests and other users' requests return no event rows (RLS test, R-19.1).
+- AC4: Requests without a session and requests from other users return no event rows (RLS test, R-19.1).
 - AC5: Salts and payloads are never present in URLs, logs, error reports, analytics, or public Storage objects.
 - AC6: Events survive deletion of their world. `world_id` becomes null and the event stays listed until the user deletes it. Deleting an event shows a warning that any on-chain anchor becomes unverifiable by this account unless a bundle exists.
 - AC7: If the transaction hash is returned by the wallet but saving it to Supabase fails, the hash is written to the IndexedDB outbox at once, shown to the user with a copy button, and retried (R-17.5). The event is never left looking `local` while a transaction exists.
@@ -371,14 +388,17 @@ Separate failure outcomes that are never styled as success: `failed` (transactio
 
 ### 10.3 Wallet
 
-**R-9.1 Connection.** Wallet connection SHALL be optional and user-initiated, using EIP-6963 discovery with `window.ethereum` fallback, with MetaMask as the documented wallet.
-- AC1: The app never requests accounts on load.
-- AC2: If no wallet is found, a message explains. All non-wallet features still work.
-- AC3: The connected address (shortened with copy) and chain are visible in the header.
-- AC4: The wallet is not used for sign-in. Connecting a wallet does not create or alter a Supabase session.
+**R-9.1 Wallet connection.** Wallet connection SHALL be initiated only by an explicit user action and SHALL use documented browser wallet-provider standards.
+- AC1: The app never requests accounts, and never opens a wallet prompt, on load, on login, or on registration. A connection requires the user to press a "Connect wallet" control.
+- AC2: Compatible providers are detected with EIP-6963 (provider announcement) with `window.ethereum` (EIP-1193) as fallback. When more than one provider is found, the user chooses by name and icon. When none is found, a message explains and all non-wallet features keep working.
+- AC3: Connecting requests account access from the chosen provider (`eth_requestAccounts`), reads the connected public address, and reads the chain id. Nothing else is requested.
+- AC4: The connected address (shortened, with copy), provider name, chain, and state (`disconnected`, `connecting`, `connected`, `wrong network`) are shown in the header and in Account settings.
+- AC5: Disconnect clears the app's wallet state and stops listening to the provider. Where the provider supports revoking site permission (for example MetaMask `wallet_revokePermissions`) the app offers it as an additional step **[VERIFY]**, and otherwise explains that the site may stay authorized until revoked in the wallet. "Switch wallet" is disconnect followed by choosing another provider.
+- AC6: Wallet state is held in memory for the tab. Reloading the page returns to `disconnected` until the user presses Connect again.
+- AC7: The app never asks for, receives, transmits or stores a seed phrase, recovery phrase, or private key. No form field anywhere accepts one. The secret scan and CSP tests cover this (R-13.5, R-19.2).
 
 **R-9.2 Network handling.**
-- AC1: If the wallet is on another chain, the UI offers to switch to Base Sepolia (chain id 84532) with `wallet_switchEthereumChain`, falling back to `wallet_addEthereumChain` on error 4902.
+- AC1: If the wallet is on another chain, the UI states that Base Sepolia (chain id 84532) is required, says why, and offers to switch with `wallet_switchEthereumChain`, falling back to `wallet_addEthereumChain` on error 4902.
 - AC2: Submission is disabled until the wallet chain is 84532, and re-checked immediately before sending.
 - AC3: Chain or account change events update the UI. A pending submission whose account changed is flagged.
 
@@ -396,6 +416,16 @@ Separate failure outcomes that are never styled as success: `failed` (transactio
 - AC4: The confirmation threshold is 1 block by default and a named constant.
 - AC5: Dropped or replaced transactions are detected after a timeout and recorded as `failed` with an explanation.
 - AC6: Anchoring requires connectivity to the RPC and to Supabase. Offline, the Submit button is disabled with a reason.
+- AC7: Connecting a wallet never submits a transaction. Each submission requires the user to press Submit for that specific event, review the pre-sign dialog (R-8.6 AC2), and approve the transaction in the wallet. There is no batch, automatic, or background submission.
+
+**R-9.5 Wallet independence from the account.** The wallet connection SHALL be independent of Data World registration, login, and account identity.
+- AC1: A user can register, verify email, log in, and use every feature except submitting new anchor transactions without ever connecting a wallet. A test completes the full ordinary workflow with no wallet provider present.
+- AC2: A wallet is not required for: registration, login, CSV import, world creation, graph exploration, inspection, scenarios, reports, Supabase persistence, backup and restore, event record and hash generation, or verifying an existing anchor through public blockchain reads (R-10.1).
+- AC3: A connected wallet is required only for submitting a new anchor transaction. The UI states this at the Submit control when no wallet is connected.
+- AC4: The wallet address is never stored as an account attribute, never used for authentication or authorization, and never linked to the user in any table other than as the `submitter_address` fact in that user's own transaction and verification records. The same address can appear in more than one account's records.
+- AC5: Wallet connection is managed from Account settings (connect, disconnect, switch wallet, network status) independently of profile and password settings, and also from the header.
+- AC6: Logging out or switching accounts resets the app's wallet state to `disconnected`.
+- AC7: Account deletion or password changes do not touch the wallet, and wallet disconnection does not affect the session.
 
 ### 10.4 Verification
 
@@ -406,19 +436,19 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 - AC3: Hash absent on-chain gives `not_found`.
 - AC4: Verification works without a wallet using a read-only public client.
 - AC5: The result shows on-chain submitter and block timestamp, and what verification does and does not prove (R-10.2).
-- AC6: Verification of an *imported* verification bundle works without any Supabase account and without any Supabase request.
-- AC7: Verification of a signed-in user's own event records a `verification_checks` row (when online), and works offline for the hash recomputation part only. The on-chain read requires connectivity, so offline verification is not offered and the UI says why.
+- AC6: Verification of an *imported* verification bundle needs no access to the original owner's records, and makes no Supabase data request. It is available to any logged-in Data World user, because the standalone verifier is part of the protected application (R-13.2).
+- AC7: Verification of the user's own event records a `verification_checks` row (when online). The hash recomputation part works offline. The on-chain read requires connectivity, so on-chain verification is not offered offline and the UI says why.
 
-**R-10.2 Meaning of verification.** The UI SHALL state that verification proves the exact record existed, was unchanged, and was anchored by this address no later than this block time. It does not prove the record's content is true.
+**R-10.2 Meaning of verification.** The UI SHALL state that verification proves the exact record existed, was unchanged, and was anchored by this address no later than this block time. It does not prove the record's content is true or that the physical event occurred.
 - AC1: The text is present in the verification result view.
 
 **R-10.3 Verification bundles.** Users SHALL be able to export an event as a JSON verification bundle and import one for verification.
 - Contents: bundle format version, canonical JSON, salt, event hash, event type, chain id, contract address, submitter address, transaction hash(es), block number if known, instructions text.
 - AC1: Importing a bundle with a modified payload or salt gives `mismatch`.
 - AC2: Importing a bundle with the wrong chain id or an unknown contract address is rejected or flagged with a warning.
-- AC3: Bundles contain no Supabase ids, user ids, email addresses, or world ids (test).
+- AC3: Bundles contain no Supabase ids, user ids, names, email addresses, or world ids (test).
 - AC4: The bundle export includes a warning that it contains the private salt and payload and should be shared deliberately.
-- AC5: The standalone verification page is reachable and functional when signed out, with Supabase unreachable.
+- AC5: The standalone verification page requires a session like every protected page. Once there, it works with the Supabase data endpoints unreachable, because it makes no data request. A test blocks those endpoints while a session is present and verifies a bundle.
 
 ### 10.5 Smart contract
 
@@ -441,7 +471,7 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 - AC4: `deployments/base-sepolia.json` is written only from verified values (address, tx hash, block, deployer address, compiler version and settings, date). No value is hand-typed or invented.
 - AC5: A smoke test anchors a test hash on the deployed contract and reads it back. It is performed by the user through the app's wallet flow or a user-run script. Its real transaction hash is recorded.
 - AC6: Until AC3 to AC5 are complete, the UI and README MUST NOT describe anchoring as live. The app shows "Provenance contract not configured" when the address is unset or no bytecode exists at it.
-- AC7: Source-code verification on a block explorer is a separate optional task (R-11.3). A Basescan or other explorer API key is NOT a prerequisite for deployment, transaction submission, or on-chain verification.
+- AC7: Source-code verification on a block explorer is a separate optional task (R-11.3). An explorer API key is NOT a prerequisite for deployment, transaction submission, or on-chain verification.
 
 **R-11.3 Optional explorer source verification.** After deployment, the contract source MAY be verified on the Base Sepolia explorer.
 - AC1: This task does not block R-9, R-10, or R-11.2.
@@ -449,35 +479,45 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 
 ## 11. Dashboard (module 4.1)
 
-**R-12.1 Content.** The Dashboard SHALL show: dataset name with synthetic badge when applicable, where the world lives (cloud, draft, sample), sync status (R-17.3), entity and relationship counts, counts per entity type and relationship type, scenario status (none, or active with disrupted and affected counts), provenance summary (counts by derived status, most recent 5 events with links), wallet and network status, import date, shortened datasetHash.
+**R-12.1 Content.** The Dashboard SHALL show: dataset name with synthetic badge when applicable, where the world lives (cloud, local draft, sample), sync status (R-17.3), entity and relationship counts, counts per entity type and relationship type, scenario status (none, or active with disrupted and affected counts), provenance summary (counts by derived status, most recent 5 events with links), wallet and network status, import date, shortened datasetHash.
 - AC1: All counts equal graph counts (test).
 - AC2: Provenance counts equal stored event counts by derived status.
-- AC3: With no world loaded, the Dashboard offers "Load sample", "Import CSV", and (if signed out) "Sign in".
-- AC4: Empty provenance shows an explanatory empty state and does not imply anything has been anchored. When signed out, provenance reads "Sign in to create provenance records. You can still verify a bundle."
-- AC5: When cloud access is unavailable (offline, signed out, project unreachable), the Dashboard states which, using cached data when present.
+- AC3: With no world loaded, the Dashboard offers "Load sample" and "Import CSV".
+- AC4: Empty provenance shows an explanatory empty state and does not imply anything has been anchored. When no wallet is connected, the provenance panel says that records can be created now and that submitting to Base Sepolia needs a connected wallet.
+- AC5: When cloud access is unavailable (offline, project unreachable, capacity reached), the Dashboard states which, using cached data when present.
 
-## 12. Authentication and access (new)
+## 12. Authentication and access
 
-**R-13.1 Sign-in method.** The app SHALL authenticate with Supabase Auth using passwordless email.
-- Recommended default: a 6-digit one-time code entered in the app. Magic link is supported as an alternative if the email template carries it.
-- AC1: The user enters an email, receives a code, enters it, and is signed in. The flow works when the email is opened on another device.
-- AC2: Expired, incorrect and reused codes show specific, non-technical messages. Re-sending is rate-limited in the UI (60 seconds) and server-side rate-limit errors map to a readable message.
-- AC3: No passwords are collected or stored.
-- AC4: The app does not reveal whether an email already has an account.
-- AC5: The Supabase Auth email provider is configured so real users can receive messages **[PENDING Q1]**. Documentation states that the default Supabase sender is limited and only delivers to team members.
+**R-13.1 Registration and email verification.** The app SHALL create accounts with Supabase Auth using email and password and SHALL require email verification before the account can log in.
+- The registration form collects: full name, email address, password, password confirmation.
+- AC1: Client-side validation: full name is required, trimmed, 1 to 100 characters; email has a valid format; password meets the minimum length the project enforces (at least 8 characters) and the maximum Supabase Auth accepts **[VERIFY]**; confirmation equals the password. Errors are shown per field. Passwords are never logged, stored by the app, or sent anywhere except the Supabase Auth endpoint.
+- AC2: Registration calls Supabase Auth `signUp` with the email, password, and the full name in the user's metadata (`full_name`). The app uses `user_metadata` only for display and never for authorization. No `profiles` table is created.
+- AC3: The project has email confirmation enabled (hosted projects default to on). A test with a fresh account confirms that login is refused until the email is verified. **[VERIFY]**
+- AC4: The verification email contains a 6-digit one-time code (`{{ .Token }}` in the Supabase email template) and a link to the app's verification screen. The user enters the email and code in that screen, and the app verifies it with Supabase Auth. The confirmation link is not the only path, because mail scanners can consume one-time links (Supabase documents this).
+- AC5: The verification screen offers "Resend code" with a 60-second client cooldown and maps server rate-limit errors to a readable message.
+- AC6: Wrong, expired and reused codes show specific, non-technical messages.
+- AC7: The screens do not reveal whether an email address already has an account. Registering an existing address shows the same "check your email" outcome (Supabase obfuscates this by design **[VERIFY]**).
+- AC8: After successful verification the user is either signed in (if the verification response carries a session) or sent to the login screen with a confirmation message. The app handles both.
+- AC9: Registration never asks for or connects a wallet (R-9.5).
 
-**R-13.2 Anonymous access.** Anonymous visitors SHALL be able to use the bundled sample world and all computation features on it.
-- AC1: Without signing in, a user can load the sample, explore, search, filter, inspect, run scenarios, view and export impact reports, and verify an imported verification bundle.
-- AC2: Anonymous visitors cannot save worlds, scenarios, reports, or provenance records to Supabase, and the UI explains this where relevant.
-- AC3: The app makes no Supabase data request for an anonymous visitor beyond reading the session state.
-- AC4: Anonymous local drafts of imported CSVs are available **[PENDING Q3]**, labelled "Not saved to cloud".
+**R-13.2 Authentication required for all application functionality (no anonymous mode).**
+- AC1: Only these routes are reachable without a session: landing page, registration, email verification, login, password recovery request, and password reset. Everything else is protected application (see Glossary).
+- AC2: Requesting any protected route without a session redirects to login, preserving a sanitized same-origin return path. No protected component renders, no application data request is made, and no IndexedDB database is opened.
+- AC3: There is no anonymous application mode: no anonymous CSV import, local draft, world creation, simulation, graph exploration, provenance, backup, restore, verification, or access to the sample world.
+- AC4: Enforcement does not rely on hiding UI. The route guard is the client-side layer. Data access is enforced by the database: tables and buckets grant nothing to the role used by requests without a session, and RLS restricts the logged-in role to the owner's rows (R-14.2, R-15.2, R-19.1).
+- AC5: Protected application code is split into separately loaded bundles that the app requests only after a session exists, so public pages do not load it **[DECISION]**. Because the site is static, the compiled code and the synthetic sample files remain downloadable by anyone who knows their URLs. They contain no user data. This limitation is documented, and open question Q5 asks whether to accept it.
+- AC6: The service worker precaches only the public pages' shell (R-16.1).
+- AC7: Tests visit every protected route without a session and assert redirect and absence of application UI. Tests also send requests with only the publishable key to every table and bucket and assert they are denied (R-19.1).
 
-**R-13.3 Session handling.**
-- AC1: Session refresh is automatic. If a refresh fails because the user is offline, the user keeps access to cached data. If it fails for an authentication reason, the user sees "Sign in again" and no data is lost from the outbox.
-- AC2: Sign out ends the session, clears in-memory state, and applies the cache policy in R-16.5.
-- AC3: A different user signing in on the same browser never sees the previous user's cached data (cache namespaced by user id, R-16.2).
-- AC4: Expired sessions never result in writes under another user's identity.
-- AC5: Auth redirect URLs are restricted to the app's configured origins.
+**R-13.3 Session handling, logout, expiry and account switching.**
+- AC1: Sessions are persisted by the Supabase client in browser storage and refreshed automatically. Access tokens are short lived (Supabase default is one hour) and refresh tokens are single use **[VERIFY]**.
+- AC2: **Logout** ends the session on this device (`signOut` with local scope) and then applies the cache policy in R-16.5. A separate "Sign out of all devices" control uses global scope. The default global scope of `signOut` is not used implicitly **[VERIFY]**.
+- AC3: **Session expiry or revocation** (refresh fails for an authentication reason): the workspace locks behind "Sign in again", nothing from the user's IndexedDB is displayed, outbox operations are retained and paused, and signing in as the same user resumes them (R-16.7).
+- AC4: **Offline with a stored session:** if the stored session cannot be refreshed only because the network is unavailable, the app continues in an `authenticated-offline` state for that same user with a visible notice, and re-validates when online. If there is no stored session, offline access is refused, because login needs connectivity **[VERIFY supabase-js behaviour]**.
+- AC5: **Account switching:** a different user logging in on the same browser never sees the previous user's worlds, outbox, cache, wallet state, or in-progress import. Each user has a separate database named by user id (R-16.2), and the other user's database is never opened (R-16.7).
+- AC6: Expired or foreign sessions never result in writes under another user's identity. Outbox operations carry the owner's user id and are refused when it differs from the current session user (R-17.1 AC4).
+- AC7: Multi-tab: a login, logout, expiry or switch in one tab is reflected in the other tabs of the same browser within a few seconds, and they re-run the route guard.
+- AC8: Auth redirect URLs are restricted to the app's configured origins.
 
 **R-13.4 Authorization rules.** Authenticated users SHALL access only their own records.
 - AC1: A user can create, read, update (where the table allows), and delete only their own worlds, entities, relationships, scenarios, results, reports, layouts, provenance records, source-file records and backups.
@@ -489,167 +529,250 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 - AC1: Frontend code and the production build contain only the Supabase project URL and the publishable key.
 - AC2: No Supabase secret key, `service_role` key, database password, JWT secret, wallet private key, mnemonic or keystore password appears in the repository, the build output, or `VITE_`-prefixed variables. A secret-scan check runs in CI and as a build step, matching `sb_secret_` and service-role JWT patterns.
 - AC3: Test tooling that needs a privileged key (for example to create test users) runs only outside the web build, reads the key from non-committed environment, and targets a non-production project.
+- AC4: Test doubles for authentication exist only in test code. A build check fails if any test double is reachable from the production entry point.
 
-## 13. Cloud persistence: Supabase PostgreSQL (new)
+**R-13.6 Login with email and password.**
+- AC1: The login form collects email and password and calls Supabase Auth password sign-in. No one-time code is required at login. One-time codes are used only for registration verification (R-13.1) and, if supported, recovery (R-13.7).
+- AC2: Wrong email or password shows one generic message that does not say which was wrong.
+- AC3: An unverified account shows "Verify your email" with a "Resend code" path that leads to the verification screen.
+- AC4: Repeated failures and server rate limits map to a readable message. The form disables submission while a request is in flight.
+- AC5: After login, the app opens the authenticated user's local database (R-16.2) and starts synchronization (R-17.2).
+- AC6: Login does not require, request or connect a wallet.
 
-**R-14.1 Relational schema.** Data SHALL be stored in relational tables in the `public` schema: `worlds`, `entities`, `relationships`, `world_layouts`, `scenarios`, `scenario_results`, `impact_reports`, `provenance_events`, `anchor_transactions`, `verification_checks`, `source_files`, `world_backups`.
+**R-13.7 Password recovery.**
+- AC1: A "Forgot password" screen takes an email and calls Supabase Auth's password-reset email request. The screen always shows the same message ("If an account exists, you will receive an email"), because Supabase does not reveal whether the account exists.
+- AC2: The recovery email leads to the app's reset screen. The app detects the recovery state from the Auth state change event for password recovery and shows a "Choose a new password" form (password and confirmation, same validation as registration) **[VERIFY event name and flow]**. The reset screen is public but acts only when a recovery session is present.
+- AC3: Submitting updates the password through Supabase Auth's user update. On success, the app signs out all other sessions (`others` scope) and sends the user to the app signed in or to login with a success message.
+- AC4: If the recovery link is expired, invalid or already used (including by an email scanner), the screen says so and offers to request a new email.
+- AC5: If one-time-code recovery is supported by the project's email template and verification API, the recovery email also carries a code and the reset screen accepts it **[VERIFY]**. Otherwise recovery is link-only and the limitation is documented.
+- AC6: Password recovery never reveals or alters cached data. A reset does not purge or unseal any cache by itself.
+- AC7: There is no recovery path for a lost email address. The documentation states this. Changing the account email is out of scope.
+
+**R-13.8 Account settings.** The protected application SHALL include an Account page.
+- AC1: Shows full name and email. The user can edit the full name (stored as `full_name` in user metadata, same validation as registration).
+- AC2: The user can change their password while logged in (new password and confirmation).
+- AC3: Contains "Sign out" and "Sign out of all devices".
+- AC4: Contains the Wallet panel (R-9.5 AC5) and the Data and Storage panel (R-15.5, R-19.6).
+- AC5: Does not show or store the password, tokens, or any key.
+
+**R-13.9 Auth service configuration.** The Supabase project SHALL be configured to match the application.
+- AC1: Email provider enabled, email confirmation on, email OTP/confirmation template containing `{{ .Token }}`, recovery template configured, minimum password length set (at least 8), and the Site URL and redirect allow-list limited to the app's origins.
+- AC2: The configuration is recorded in `docs/auth-configuration.md` as a checklist and re-verified by a live test (P15.9), because dashboard settings are not covered by SQL migrations.
+- AC3: Supabase's built-in email sender sends only a few messages per hour and only to members of the project's team **[VERIFY at setup]**. Public registration therefore requires an SMTP sender configured in Supabase Auth **[PENDING Q1]**. Until then, only team-member addresses can register, and the documentation says so.
+- AC4: Leaked-password protection is available only on paid plans **[VERIFY]**. It is not used, and no third-party breach-check service is added.
+
+## 13. Cloud persistence: Supabase PostgreSQL
+
+**R-14.1 Relational schema.** Data SHALL be stored in relational tables in the `public` schema: `worlds`, `entities`, `relationships`, `world_layouts`, `scenarios`, `scenario_results`, `impact_reports`, `provenance_events`, `anchor_transactions`, `verification_checks`, `source_files`, `world_backups`, and the single administrator-managed table `app_notices` (R-14.7 AC8).
 - AC1: Entities and relationships are rows in their own tables. A world is never stored as one large JSON document.
-- AC2: Every table has a `user_id` column referencing `auth.users` with cascade delete, defaulting to the caller.
+- AC2: Every table except `app_notices` has a `user_id` column referencing `auth.users` with cascade delete, defaulting to the caller. `app_notices` holds no user data, is readable by logged-in users, and cannot be written through the API by any role the app uses.
 - AC3: Child tables reference their parent using composite keys that include the owner (`(world_id, user_id)` referencing `worlds(id, user_id)`) so a child row cannot belong to a different owner than its parent.
 - AC4: Relationships reference entities by `(world_id, key)` so referential integrity within a world is enforced by the database. A relationship cannot point to an entity of another world.
-- AC5: JSONB is used only for flexible attribute maps (`attributes`), scenario `changes`, scenario `result`, and `report`. Size is bounded by CHECK constraints.
+- AC5: JSONB is used only for flexible attribute maps (`attributes`), scenario `changes`, layout `positions`, scenario `result`, and `report`. Size is bounded by CHECK constraints that serve as technical safeguards (R-14.5).
 - AC6: `provenance_events.canonical_json` is `text`. A test confirms that a canonical string with specific key order and whitespace round-trips byte-for-byte.
-- AC7: CHECK constraints enforce enumerations (event types, import status, receipt status, verification result, file role) and formats (0x-prefixed 32-byte hex for hashes and salt; chain id 84532).
+- AC7: CHECK constraints enforce enumerations (event types, import status, receipt status, verification result, file role, upload state) and formats (0x-prefixed 32-byte hex for hashes and salt; chain id 84532).
 - AC8: Deleting a world cascades to its entities, relationships, layout, scenarios, results, reports and source-file records. Provenance events keep existing with `world_id` set to null (R-8.9 AC6).
+- AC9: There is no `profiles` table. The user's full name lives in Supabase Auth user metadata.
 
 **R-14.2 Row Level Security.** RLS SHALL enforce ownership at the database level.
 - AC1: RLS is enabled on every table in the `public` schema. An automated catalog check fails the build if any `public` table lacks it.
 - AC2: Policies apply to the `authenticated` role with `user_id` equal to the caller. Policies use the `(select auth.uid())` form for performance.
-- AC3: The `anon` role has no privileges on any application table. Grants to `anon` are revoked explicitly, because adding policies does not remove existing grants.
+- AC3: The `anon` role (requests carrying only the publishable key, with no user session) has no privileges on any application table. Grants to `anon` are revoked explicitly, because adding policies does not remove existing grants.
 - AC4: Each table grants only the operations the app needs (per-table matrix in `design.md`). Immutable tables have no UPDATE grant and no UPDATE policy.
 - AC5: INSERT and UPDATE policies include `WITH CHECK` so `user_id` cannot be set to or changed to another user.
-- AC6: Any SQL function with elevated privileges (`SECURITY DEFINER`) sets an empty `search_path`, has execute revoked from `anon` and `public`, and is listed in the design with its purpose. The app uses at most one such function **[PENDING Q4]**.
+- AC6: Any SQL function with elevated privileges (`SECURITY DEFINER`) sets an empty `search_path`, has execute revoked from `anon` and `public`, and is listed in the design with its purpose. The app uses at most one such function **[PENDING Q2]**.
 - AC7: No database view exposes private tables without `security_invoker`.
 
 **R-14.3 Immutability.** Data that other records depend on SHALL be immutable after creation.
 - AC1: Entities and relationships cannot be updated or inserted into a world after its import completes (`import_status = 'complete'`).
 - AC2: Scenario results and impact reports are insert-only.
-- AC3: Provenance event rows are insert-only. Transaction rows can change only from `pending` to a terminal receipt status. Verification rows are insert-only.
+- AC3: Provenance event rows are insert-only. Transaction rows can change only from `pending` to a terminal receipt status. Verification rows are insert-only. File and backup metadata rows can change only their `upload_state` from `reserved` to `uploaded`.
 - AC4: Tests attempt each forbidden mutation as the owner and expect failure.
 
 **R-14.4 Atomic world import.** Writing a world SHALL not leave a half-imported world visible.
 - AC1: A world is created with `import_status = 'uploading'`, its entities then relationships are inserted in chunks, and then the status changes to `complete` in a final update.
 - AC2: The transition to `complete` is rejected by the database unless the actual entity and relationship counts equal `entity_count` and `relationship_count`.
-- AC3: The app lists only `complete` worlds. Incomplete worlds are resumed or removed by the sync engine (R-17.5).
+- AC3: The app lists only `complete` worlds as cloud worlds. Incomplete uploads are resumed or removed according to R-17.5 AC4.
 - AC4: The client sets `dataset_hash` at completion and recomputes it on load (R-8.5 AC2).
 
-**R-14.5 Quotas for the free plan.** The app SHALL limit per-user usage so one account cannot exhaust the project's shared free-plan limits (500 MB database, 1 GB file storage).
-- Defaults **[PENDING Q2]**: at most 5 cloud worlds per user; at most 10,000 rows (entities plus relationships) per cloud world; at most 100 saved scenarios per world; at most 1,000 provenance events per user.
-- AC1: Quotas are enforced by database triggers, with clear client messages. Client-side checks alone are insufficient.
-- AC2: A user who hits a quota can still use the world locally and export a backup.
-- AC3: Quota constants are in one configuration file and one migration, and a test checks they agree.
-- AC4: The app does not claim unlimited storage. A "Storage usage" view shows counts against limits.
+**R-14.5 Technical safeguards (not quotas).** The app SHALL protect itself and the database from malformed or oversized input with limits that apply identically to every user.
+- AC1: There is no product quota. The app imposes no maximum number of worlds, scenarios, reports, events, or backups per user, no maximum rows per user or per world as an allowance, and no per-user storage allowance. A test scans the migrations and the configuration for per-user counting triggers or constants and fails if one exists.
+- AC2: These technical safeguards remain, each with a stated reason in `design.md` section 5.10: CSV file size and row limits (R-2.2) protecting browser memory; key length and attribute size limits (R-2.5) protecting indexes and rows; JSONB size CHECKs (R-14.1 AC5) protecting rows and request sizes; upload chunk size and adaptive reduction (R-17.1 AC3); bucket file-size and MIME-type restrictions (R-15.1); file-type validation by content as well as extension (R-2.2 AC5, R-19.3).
+- AC3: Every message that mentions a limit says whether it is a technical safeguard or a platform limit, and never calls either a "quota" or "allowance".
+- AC4: Saving a scenario result or report whose JSON exceeds the technical size bound stores the scenario only (results are recomputable) or tells the user to export the report, and never silently truncates.
+- AC5: Database operations use parameterized API calls through the Supabase client. No SQL is built from user text in the client.
 
 **R-14.6 Migrations.** Schema changes SHALL be SQL migration files in the repository.
 - AC1: The full schema, RLS, grants, triggers and storage policies can be recreated on an empty Supabase project by applying migrations in order.
-- AC2: No table or policy is created by hand in a dashboard without a corresponding migration.
+- AC2: No table or policy is created by hand in a dashboard without a corresponding migration. Auth settings that SQL cannot express are recorded in `docs/auth-configuration.md` (R-13.9).
 - AC3: Applying migrations to a project requires explicit user authorization.
 
-## 14. Cloud file storage: Supabase Storage (new)
+**R-14.7 Shared platform capacity.** The app SHALL acknowledge that Supabase limits apply to the whole project, not per user, and SHALL handle reaching them without data loss.
+- AC1: The README and the in-app data notice state the free-plan platform limits (500 MB database, 1 GB file storage, 50 MB maximum file, project pause after a week of inactivity) and that they are shared by every account.
+- AC2: A write rejected because the database or storage has reached its platform limit is classified as `capacity` (distinct from `permanent` and `transient`). It is never retried in a tight loop and never discarded.
+- AC3: The user sees: "The cloud storage for this app is full. Your work is saved on this device and will sync when space is available." Offered actions: "Export backup", "Delete data I no longer need", and "Retry". The message does not blame the user and mentions no per-user allowance.
+- AC4: Operations blocked by capacity stay in the outbox (R-17.5), local data stays readable and editable, and status shows `needs attention: cloud storage full`.
+- AC5: Deleting the user's own data frees space only when the platform processes it. Deleting Storage objects might itself be rejected while a project is over its storage limit **[VERIFY]**. In that case the message says that the project administrator must free space, and nothing the user created is lost.
+- AC6: Retrying after capacity is restored resumes interrupted uploads without duplicating data (R-17.1 AC3).
+- AC7: Uploads rejected for platform reasons other than capacity (file larger than the platform maximum, request too large, MIME type rejected) show their own specific messages. Request-size rejections trigger an adaptive reduction of the chunk size before being reported as permanent.
+- AC8: An optional read-only `app_notices` table, written only by the project administrator through the dashboard, lets the administrator show a banner such as "storage is nearly full; please remove unneeded data". The app shows it when present. The app does not measure aggregate usage because it has no privileged access **[DECISION]**.
+- AC9: The administrator runbook in the README lists where to check usage, and what to do when 80 percent of a limit is reached (clean up, or upgrade the plan outside this project's scope).
+
+## 14. Cloud file storage: Supabase Storage
 
 **R-15.1 Private buckets.** Storage SHALL use private buckets only: `source-csv` for original imported CSV files and `backups` for optional exported world backups.
-- AC1: Both buckets have `public = false`. A test asserts an unauthenticated request for a known object path fails.
-- AC2: Bucket-level file size and MIME-type restrictions are set (CSV: at most 10 MB; backups: at most 40 MB, below the free plan's 50 MB limit).
+- AC1: Both buckets have `public = false`. A test asserts a request without a user session for a known object path fails.
+- AC2: Bucket-level file size and MIME-type restrictions are set as technical safeguards: CSV files at most 10 MB (the same as the import safeguard) and backups at most the platform maximum for the plan (50 MB on the free plan **[VERIFY]**). A backup larger than that cannot be saved to cloud storage but can always be downloaded.
 
 **R-15.2 Ownership policies.** Storage access policies SHALL enforce ownership.
 - AC1: Object paths start with the owner's user id: `<user_id>/<world_id>/<file_id>.<ext>`. Policies on `storage.objects` allow `authenticated` users to read, insert and delete only objects in their own folder, and only in these buckets.
-- AC2: Uploads are allowed only when a matching metadata row exists for the path, owned by the caller (reserve then upload), so database quotas also bound storage.
-- AC3: The `anon` role has no storage access.
+- AC2: Uploads are allowed only when a matching metadata row exists for the path, owned by the caller (reserve then upload). This keeps files and metadata consistent for reconciliation (R-15.5). It is not a quota.
+- AC3: Requests without a user session have no storage access.
 - AC4: Tests: user B cannot list, download, overwrite or delete user A's objects. Upserts are not used.
 
 **R-15.3 Retention is opt-in.**
 - AC1: Original CSVs are uploaded only when the user selects the option at import (default off).
-- AC2: A file is stored once per import. Re-saving the same world does not duplicate files (matched by SHA-256 recorded in `source_files`).
+- AC2: A file is stored once per world. Re-saving the same world does not duplicate files (matched by SHA-256 recorded in `source_files`).
 - AC3: The user can delete retained files individually.
 
 **R-15.4 Downloads.** Retained files are read through authenticated requests or short-lived signed URLs. No permanent public URL exists.
 
-**R-15.5 Consistency.**
-- AC1: Deleting a world deletes its retained files (objects removed through the Storage API, then metadata rows by cascade).
-- AC2: A reconciliation routine removes metadata rows without objects after a failed upload, and reports objects without metadata rows for deletion.
-- AC3: Cloud backups (R-18.5) are limited to 3 per user, and the oldest are deleted on user confirmation.
+**R-15.5 Consistency and client-side reconciliation.** The app SHALL keep files and metadata consistent without scheduled jobs, cloud functions, or privileged credentials.
+- AC1: **Compensating action.** If an upload fails after its metadata row was reserved, the same client attempts to delete the reserved row immediately. If that cannot be done (offline, crash), the row remains in `reserved` state and is found by reconciliation.
+- AC2: **World deletion** removes the world's objects through the Storage API first, then the world (cascade removes metadata). If an object removal fails, the world deletion still proceeds and the message tells the user to run "Check stored files" later. Objects are never removed by SQL, because that orphans them **[VERIFY]**.
+- AC3: **Explicit reconciliation.** Account > Data and Storage has a "Check stored files" operation. The user starts it. It operates only on objects under the signed-in user's own folder in the two buckets, and on that user's metadata rows. It lists findings and changes nothing until the user confirms: (a) metadata rows in `reserved` state older than a grace period of one hour with no object, (b) objects with no metadata row, (c) metadata rows marked `uploaded` whose object is missing. Confirmed deletions use the Storage API and the user's own session.
+- AC4: The operation never deletes a row or object younger than the grace period, never touches an upload that has an operation in this device's outbox, and never constructs a path outside `<own user id>/`. A client-side guard refuses any other path, and the Storage policies enforce the same rule on the server.
+- AC5: Reconciliation is idempotent and safe to interrupt. It pages through listings and reports progress.
+- AC6: The app does not claim that cleanup is automatic or scheduled. It is run on demand, and an optional gentle prompt may appear after a failed upload.
+- AC7: The documentation notes that a project over its storage limit might refuse deletions until the administrator acts (R-14.7 AC5).
+- AC8: Tests with two users confirm that reconciliation for user A never lists, changes or deletes user B's objects or rows.
 
-## 15. Local cache and offline behaviour (new)
+## 15. Local cache and offline behaviour
 
-**R-16.1 App shell offline.** The app SHALL load offline after one successful online visit.
-- AC1: A service worker caches the built static assets and the bundled sample CSVs.
+**R-16.1 App shell offline.** The app SHALL load offline after one successful authenticated online visit.
+- AC1: A service worker precaches only the public shell (landing and authentication pages). Protected application bundles and the bundled sample files are cached after the first authenticated load, as static assets. This avoids pre-downloading protected code for visitors with no session.
 - AC2: The service worker never caches Supabase API responses, Storage downloads, RPC responses, or authentication traffic. Private data is stored only in IndexedDB.
 - AC3: When a new app version is available the user sees a prompt to reload. The app never forces reload while the outbox has an operation in progress.
-- AC4: Offline, the first-ever visit cannot work. The documentation says so.
+- AC4: Offline, the first-ever authenticated visit cannot work. The documentation says so.
+- AC5: Offline with no stored session shows only the public pages and a message that login needs connectivity.
 
-**R-16.2 Cache contents and scope.** IndexedDB SHALL hold: cached cloud worlds (entities, relationships, layouts, scenarios, results, reports, provenance records), local drafts, import-in-progress state, the outbox, and sync metadata.
-- AC1: Each signed-in user has a separate IndexedDB database named by user id. That database also holds that user's import-in-progress state, so sign-out cleanup (R-16.5) removes it. Signed-out import-in-progress state and anonymous drafts **[PENDING Q3]** live in a separate anonymous database. A user who signs in keeps the anonymous database untouched until they save its contents to their account or clear it.
-- AC2: Cached rows record the server `revision` and `updated_at` they came from.
-- AC3: Cached provenance records include salts, as the owner's data. The privacy notice says this (R-16.5).
+**R-16.2 Cache contents and scope.** IndexedDB SHALL hold, per authenticated user: cached cloud worlds (entities, relationships, layouts, scenarios, results, reports, provenance records), local drafts, import-in-progress state, the outbox, and sync metadata.
+- AC1: Each user has a separate IndexedDB database named by user id (`dataworld:<userId>`). There is no database for unauthenticated use and no shared database. A test asserts that no IndexedDB database is opened or created before a session exists.
+- AC2: Cached rows record the server `revision` they came from.
+- AC3: Cached provenance records include salts, as the owner's data. The privacy notice says so (R-19.5).
+- AC4: The app opens a user's database only while a session for that same user exists on this device (R-16.7).
 
-**R-16.3 Offline operation.** Offline, the app SHALL support:
-- Opening the sample world.
-- Exploring previously cached worlds.
-- Running scenarios on available local data, viewing results and reports.
-- Creating and editing scenarios, reports, layouts, and creating (hashing) provenance events. These are queued for sync.
-- AC1: A Playwright test goes offline after sync, and verifies each of these.
+**R-16.3 Offline operation.** Offline, an authenticated user SHALL be able to:
+- Open the sample world (after it has been loaded once online in this account) and any cached world.
+- Explore cached worlds.
+- Run scenarios on available local data, and view results and reports.
+- Create and edit scenarios, reports, layouts, and create provenance event records (hash and salt). These are queued for sync.
+- Export backups and verification bundles from the cache.
+
+- AC1: A Playwright test goes offline after sync and verifies each of these.
 - AC2: Offline-created records show "pending sync" until written to Supabase.
 - AC3: A world not in the cache cannot be opened offline. The UI says so.
+- AC4: Offline access requires an existing session for that user on that device. Offline use never bypasses login (R-13.2, R-13.3 AC4).
 
-**R-16.4 Operations that require connectivity.** The following require connectivity and SHALL be disabled with a reason when offline: sign-in, sign-out from the server, sync, cloud save, Storage uploads and downloads, wallet transactions, on-chain verification, receipt checks, and fetching worlds not in the cache.
+**R-16.4 Operations that require connectivity.** The following require connectivity and SHALL be disabled with a reason when offline: registration, email verification, login, password recovery, server-side logout and "sign out of all devices", cloud synchronization, cloud persistence, Storage uploads and downloads, backups saved to cloud, wallet transactions, on-chain verification, receipt checks, and fetching worlds not in the cache.
 - AC1: Each has a disabled state with explanatory text. A test lists them and asserts each message.
 - AC2: No copy anywhere claims cloud or blockchain operations work offline.
 
-**R-16.5 Sign-out and shared devices.**
-- AC1: By default, signing out removes that user's cached private data from IndexedDB after confirmation. A "keep cached data on this device" option exists and is off by default.
-- AC2: If the outbox contains unsynced operations, sign-out warns, and offers "Export backup" first. It never silently discards them.
-- AC3: The privacy notice states that cached data is unencrypted browser storage readable by anyone with access to the browser profile.
-- AC4: A "Clear local data" action is available at any time.
+**R-16.5 Logout and shared devices.**
+- AC1: By default, logging out removes that user's database from IndexedDB after confirmation. A "keep cached data on this device" option exists and is off by default. If kept, the database is sealed (R-16.7).
+- AC2: If the outbox contains unsynced operations, logout warns, and offers "Export backup" first. It never silently discards them.
+- AC3: The privacy notice states that cached data is unencrypted browser storage readable by anyone with access to the browser profile or device. Sealing prevents other app users from seeing it through the app, not a person with browser developer tools **[PENDING Q4]**.
+- AC4: A "Clear local data" action is available in Account settings at any time.
 
 **R-16.6 Storage limits.**
 - AC1: The app requests persistent storage (`navigator.storage.persist`) after the first cloud sync and shows usage.
 - AC2: Quota errors in IndexedDB leave the outbox intact if possible, and show a clear message. They never corrupt existing data.
 - AC3: Evicted or missing caches are rebuilt from Supabase when online. The app never treats a missing cache as proof the cloud data is gone.
 
-## 16. Synchronization (new)
+**R-16.7 Cache access control.** The cache SHALL NOT become a way around authentication or around other users.
+- AC1: The data layer opens `dataworld:<userId>` only after the session store reports an authenticated or authenticated-offline state for exactly that user id.
+- AC2: When the session ends, expires, or is revoked, the open database is closed, the in-memory state is cleared, and the UI shows only the sign-in screen. The database is sealed, not read.
+- AC3: When a different user logs in, the previous user's database is neither opened nor read. The app may state that "data from another account is stored on this device" with no names or counts, and offers deletion (a deletion can be done without reading it).
+- AC4: Sealed databases keep their outbox. Operations resume only for the same user id after login.
+- AC5: Tests: user A syncs; A logs out with "keep data"; B logs in; B sees none of A's worlds, outbox entries or wallet state; A logs in again and gets them back; B's own operations never run under A's identity.
 
-**R-17.1 Model.** Synchronization SHALL be a simple outbox-based design, not a general-purpose replication engine.
+## 16. Synchronization
+
+**R-17.1 Model.** Synchronization SHALL be a simple outbox-based design, not a general-purpose replication engine, and SHALL be delivered in stages that each work and are tested before the next (R-17.8 and `tasks.md`).
 - Writes go to IndexedDB first (UI is never blocked by network), and each write that must reach the cloud adds an operation to the outbox.
 - A sync service pushes outbox operations to Supabase in order, then pulls changes.
-- No Supabase Realtime subscriptions are used in version 1.
+- No Supabase Realtime subscriptions are used.
 - AC1: The outbox operations set is closed and listed in `design.md`. Each operation is idempotent: running it twice has the same effect as running it once.
 - AC2: Entities and relationships are created only by a world upload and never edited afterwards (R-14.3), so they cannot conflict.
-- AC3: Large uploads are chunked (at most 500 rows per request) and resumable. An interrupted upload resumes without re-inserting existing rows.
+- AC3: Large uploads are chunked (at most 500 rows per request, reduced adaptively when the platform rejects a request as too large) and resumable. An interrupted upload resumes without re-inserting existing rows.
+- AC4: The outbox lives in the owner's database. Every operation carries the owner's user id, and the runner refuses to run an operation whose user id differs from the current session user.
 
-**R-17.2 Triggers.** Sync SHALL run: at sign-in, when the browser comes back online, when the tab becomes visible after at least 60 seconds, after a local change (debounced), and on "Sync now".
-- AC1: Sync does not run when signed out or offline.
-- AC2: Only one sync run is active per user at a time, including across tabs (Web Locks API or an equivalent mechanism).
-- AC3: A tab never runs a sync with a stale user identity after account change.
+**R-17.2 Triggers.** Sync SHALL run: at login, when the browser comes back online, when the tab becomes visible after at least 60 seconds, after a local change (debounced), and on "Sync now".
+- AC1: Sync does not run without an authenticated session or when offline.
+- AC2: Only one sync run is active per user at a time, including across tabs (R-17.7).
+- AC3: A tab never runs a sync with a stale user identity after an account change.
 
 **R-17.3 Sync status.** The UI SHALL always show sync status, globally and per world.
-- States: `synced`, `syncing`, `pending` (with count), `offline`, `needs attention` (with reason), `local only` (signed out or draft).
+- States: `synced`, `syncing`, `pending` (with count), `offline`, `needs attention` (with reason, including `cloud storage full`), `local draft` (not yet synced).
 - AC1: Each state has an icon, text, and accessible label.
 - AC2: `synced` is displayed only after a pull completed with an empty outbox for that world.
 - AC3: Clicking the indicator shows pending operations, last successful sync time, and errors.
 
-**R-17.4 Conflict handling.** Conflicts SHALL be handled by data class:
+**R-17.4 Conflict handling.** Conflicts SHALL be handled by data class and SHALL NOT depend on client clocks.
 - *Immutable* (entities, relationships, scenario results, reports, event fields): same id means same content. Duplicate inserts are ignored. Different content under the same id is treated as a data error and reported, never overwritten.
 - *Append-only facts* (anchor transactions, verification checks): merged by union. A transaction's receipt status moves only from `pending` to terminal.
-- *Mutable with revisions* (world name, description, flow types; scenario name, changes and options; layout): optimistic concurrency using a server `revision`. An update applies only if the revision matches what the device last saw.
-- AC1: If the revision check fails for world metadata or a scenario, the user is shown both versions and chooses "Keep mine" or "Use cloud version". Scenario conflicts offer "Keep both" (saves mine as a copy).
-- AC2: Layout conflicts resolve to the most recently saved layout without a prompt, and the older one is discarded. This is acceptable because layouts are cosmetic.
-- AC3: Server timestamps are not compared against client clocks to decide conflicts.
-- AC4: Provenance status is never merged. It is derived from merged facts (R-8.7 AC1).
-- AC5: Tests cover each class with two simulated devices.
+- *Mutable with revisions* (world name, description, flow types; scenario name, changes and options; layout overrides): optimistic concurrency using a server-generated `revision` integer. An update applies only if the revision matches the revision the device last saw.
+- AC1: **Metadata and scenarios.** If the revision check fails for world metadata or a scenario, the user is shown both versions and chooses "Keep mine" or "Use cloud version". Scenario conflicts also offer "Keep both" (saves mine as a copy).
+- AC2: **Layout, authority.** The authoritative layout is the `world_layouts` row at its highest server `revision`. The server increments `revision` on every accepted write. Revisions are the only ordering used.
+- AC3: **Layout, detecting concurrency.** A layout write is a compare-and-set against the revision the client last saw. A write that matches no row means another device saved first.
+- AC4: **Layout, stale clients.** A stale client does not overwrite blindly and does not discard its work. It fetches the current layout, reapplies only the node positions this device moved since its last sync, and retries the compare-and-set (up to 3 times, after which it reports "layout changed elsewhere; reload"). Nodes this device did not move take the cloud values. If both devices moved the same node, the write accepted later by the server wins for that node, and the earlier value is recoverable (AC5).
+- AC5: **Layout, recovery.** Each accepted layout write keeps the immediately previous positions on the same row. Layout settings offer "Restore previous layout", which saves the previous positions as a new revision. Older history is not kept **[DECISION]**.
+- AC6: Server timestamps are never compared with client clocks to decide any conflict.
+- AC7: Provenance status is never merged. It is derived from merged facts (R-8.7 AC1).
+- AC8: Tests cover each class with two simulated devices, including simultaneous layout edits on different nodes and on the same node.
 
 **R-17.5 Failure recovery.**
-- AC1: Failures are classified: *transient* (network, 5xx, 429) retried with exponential backoff and jitter up to 5 minutes; *authentication* (401, expired session) pause the outbox and ask for sign-in without discarding operations; *permanent* (RLS denial, constraint violation, quota exceeded, payload too large) mark the operation `failed` with a readable reason.
-- AC2: A failed operation blocks only operations that depend on it. The user can retry, edit (where applicable), discard after confirmation, or export a backup.
+- AC1: Failures are classified: *transient* (network, 5xx, 429) retried with exponential backoff and jitter up to 5 minutes; *authentication* (401, expired session) pause the outbox and ask for login without discarding operations; *capacity* (platform limit reached, R-14.7) hold the operation, show the capacity message, and retry only on user request or at a low frequency; *permanent* (RLS denial, constraint violation, payload invalid) mark the operation `failed` with a readable reason.
+- AC2: A failed operation blocks only operations that depend on it. The user can retry, discard after confirmation, or export a backup.
 - AC3: Operations are never dropped silently. Discarding requires confirmation and states what will be lost.
-- AC4: A world upload interrupted by closing the tab resumes on the next sync from the last confirmed chunk. Abandoned `uploading` worlds older than 24 hours are deleted by the owning client.
-- AC5: If Supabase is unreachable but the browser is online (outage, or free project paused), the status shows "Cloud unavailable" distinct from "Offline", cached data stays usable, and the outbox waits.
+- AC4: A world upload interrupted by closing the tab resumes on the next sync from the last confirmed chunk. A cloud world still in `uploading` state is deleted only when this account has no local copy of it and no outbox operations for it, and it is older than 24 hours. A world that is only blocked (for example by capacity) is never deleted for staleness.
+- AC5: If Supabase is unreachable but the browser is online (outage, or a paused free project), the status shows "Cloud unavailable" distinct from "Offline", cached data stays usable, and the outbox waits.
 - AC6: A corrupt outbox record is quarantined and listed. It does not block other operations.
-- AC7: Fault-injection tests cover: network drop mid-chunk, session expiry mid-sync, permission denial, quota error, duplicate delivery, and tab close mid-upload.
+- AC7: Fault-injection tests cover: network drop mid-chunk, session expiry mid-sync, permission denial, capacity rejection, duplicate delivery, tab close mid-upload, and a request-too-large rejection.
 
 **R-17.6 Pull and staleness.**
-- AC1: A pull compares cloud `revision` and `updated_at` with the cache for each world, scenario and layout, and fetches only what changed. Immutable content is fetched once per world.
+- AC1: A pull compares cloud `revision` with the cache for each world, scenario and layout, and fetches only what changed. Immutable content is fetched once per world.
 - AC2: Worlds, scenarios, or events deleted in the cloud and absent locally from the outbox are removed from the cache.
 - AC3: If a world is deleted in the cloud while this device has pending operations for it, the user is told, pending operations are held, and "Export backup" or "Discard" is offered.
 - AC4: Cached data is shown with "Last synced <time>" when offline.
 
-## 17. Backup and restore (new)
+**R-17.7 Multi-tab coordination and recovery.**
+- AC1: One sync leader per user is elected with the Web Locks API (an exclusive lock named for the user id). Other tabs of the same browser do not run sync but can enqueue operations into the shared outbox.
+- AC2: A BroadcastChannel notifies the other tabs of local writes, sync completion, and session changes, so each tab refreshes its view.
+- AC3: When a tab becomes the leader, any operation left `in_progress` by a previous leader is returned to `queued`. This uses lock ownership, not timestamps, to decide that the previous leader is gone. Idempotency (AC1 of R-17.1) makes the retry safe.
+- AC4: Closing the leader tab mid-operation loses no data, and another open tab or the next opened tab continues.
+- AC5: Logout in one tab closes the databases and stops sync in all tabs (R-13.3 AC7).
+- AC6: Tests run two tabs against the same fake database: only one runs sync; killing the leader hands over without duplicates.
 
-**R-18.1 Export.** A signed-in user (and anonymous users for local drafts **[PENDING Q3]**) SHALL be able to export a world as a backup file.
+**R-17.8 Incremental delivery.** Synchronization capability SHALL be built and accepted in seven stages, each with its own tests, in this order, and no stage may begin until the previous one's acceptance tests pass:
+1. Authenticated local persistence and cache ownership (R-16.2, R-16.5, R-16.7).
+2. Basic cloud persistence and retrieval, online only (R-14, R-15).
+3. Outbox and idempotent synchronization (R-17.1, R-17.2, R-17.3, R-17.6).
+4. Retry and failure handling (R-17.5, R-14.7).
+5. Conflict detection and resolution (R-17.4).
+6. Multi-tab coordination and recovery (R-17.7).
+7. Comprehensive integration testing (fault injection, two devices, account switching with queued operations, offline end-to-end).
+- AC1: Before stage 3 the app works online with direct writes. When offline, cloud saves are disabled with a reason (R-16.4), and the user can still compute on cached data.
+- AC2: Each stage has a task group with "done when" tests in `tasks.md`.
+
+## 17. Backup and restore
+
+**R-18.1 Export.** An authenticated user SHALL be able to export a world as a backup file.
 - Contents: backup format version, app version, export time, world metadata, entities, relationships, layout, scenarios, scenario results, impact reports, provenance events with their transactions and verification history, and optionally retained source CSVs.
 - AC1: The file is JSON (optionally gzip-compressed by the browser) with a content checksum (SHA-256) to detect corruption.
-- AC2: Export works offline from the cache. It works for drafts.
+- AC2: Export works offline from the cache. It works for local drafts.
 - AC3: A cloud world's export includes records pending sync, marked as pending.
-- AC4: Export size is shown, and exports over 40 MB cannot be saved to cloud storage (R-18.5) but can be downloaded.
+- AC4: Export size is shown. A backup larger than the platform maximum file size cannot be saved to cloud storage (R-18.5) but can always be downloaded.
 
 **R-18.2 Provenance completeness.** For every provenance event of the world, the backup SHALL preserve the information needed for independent verification.
 - AC1: Each event includes canonical JSON, salt, event hash, event type, schema version, submitter address, chain id, contract address, transaction hash(es), block number(s), and verification check history.
@@ -657,13 +780,14 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 - AC3: A warning on export states that the file contains private salts and payloads.
 - AC4: Events whose world was deleted are not part of a world backup. They are exportable individually as verification bundles and through "Export all my provenance records".
 
-**R-18.3 Restore.**
-- AC1: A user can import a backup on a fresh browser profile and obtain the world, and, if signed in, save it to their account (subject to quotas).
+**R-18.3 Restore.** Restore SHALL work without depending on the original browser.
+- AC1: A logged-in user can import a backup on a fresh browser profile and obtain the world. It is saved as a local draft and synchronized to their account like an import.
 - AC2: Restore always creates a new world with new ids. It never overwrites or merges into an existing world.
-- AC3: The backup is validated before anything is written: format version, schema, checksum, referential integrity, size and quota limits, with a preview of contents and issues, as in R-2.6.
+- AC3: The backup is validated before anything is written: format version, schema, checksum, referential integrity, size, with a preview of contents and issues, as in R-2.6.
 - AC4: The dataset hash is recomputed from the restored entities and relationships and compared with the recorded hash. A mismatch is a visible warning, and provenance records for that dataset are marked as not matching.
 - AC5: Restored events keep their payload, salt and hash unchanged, so verification results remain valid.
 - AC6: A restored backup is subject to the same security limits as CSV import (R-19.3).
+- AC7: Restore requires a session (R-13.2). A backup file is not a way to read data without logging in.
 
 **R-18.4 No automatic on-chain claims.**
 - AC1: Restoring never restores, creates or implies an on-chain anchor.
@@ -671,44 +795,49 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 - AC3: Verification after restore queries the actual blockchain (a test asserts a contract read occurs).
 - AC4: UI text after restore says: "Restoring a backup does not restore anything on-chain. Verify each record against Base Sepolia."
 
-**R-18.5 Optional cloud backup.** A signed-in user MAY save a backup file to the private `backups` bucket.
-- AC1: Allowed only when below the quota (3 files) and size limit. A `world_backups` row reserves the path first (R-15.2).
+**R-18.5 Optional cloud backup.** An authenticated user MAY save a backup file to the private `backups` bucket.
+- AC1: A `world_backups` row reserves the path first (R-15.2). Allowed up to the platform maximum file size.
 - AC2: Listing, downloading and deleting work, and only for the owner.
 - AC3: The feature is optional. Core backup is local file download.
+- AC4: There is no application limit on the number of cloud backups. The user can delete them. Capacity limits are handled by R-14.7.
 
-## 18. Security verification and cost constraints (new)
+## 18. Security verification and cost constraints
 
-**R-19.1 Access-control test suite.** An automated suite SHALL verify RLS, grants and storage policies against a real Supabase project or local stack.
-- AC1: Uses at least two authenticated test users and the anonymous role.
-- AC2: For every application table and both buckets, tests assert: anonymous read, write, delete denied; user A cannot read, insert into, update or delete user B's rows or objects; insert with another `user_id` fails; each immutability rule (R-14.3) holds; cascade and set-null behaviours (R-14.1 AC8) hold.
+**R-19.1 Access-control test suite.** An automated suite SHALL verify RLS, grants, storage policies and the authentication boundary against a real Supabase project or local stack.
+- AC1: Uses at least two authenticated test users and requests carrying only the publishable key.
+- AC2: For every application table and both buckets, tests assert: requests with no session cannot read, write or delete; user A cannot read, insert into, update or delete user B's rows or objects; insert with another `user_id` fails; each immutability rule (R-14.3) holds; cascade and set-null behaviours (R-14.1 AC8) hold.
 - AC3: A catalog check asserts RLS is enabled on every public table and `anon` holds no table privileges.
 - AC4: The suite runs against a non-production project, never against production data.
 - AC5: Passing results are recorded in the PR for every migration that changes access rules.
+- AC6: Browser tests assert the route guard behaviour in R-13.2 AC7.
 
 **R-19.2 Frontend hardening.**
 - AC1: A Content Security Policy restricts script sources to the app's origin and allows connections only to the app origin, the Supabase project host, and the configured RPC host.
 - AC2: Supabase session tokens live where supabase-js stores them, and the CSP and the absence of `dangerouslySetInnerHTML` are the mitigation against XSS token theft. The security notes record this trade-off.
-- AC3: Error reports and console logs never contain tokens, salts, canonical payloads or full emails.
+- AC3: Error reports and console logs never contain tokens, passwords, salts, canonical payloads, or full emails.
+- AC4: No UI field accepts a private key or seed phrase (R-9.1 AC7).
 
 **R-19.3 Untrusted input.** CSV files, backup files, verification bundles and API responses are untrusted.
-- AC1: Backup files and bundles are size-limited (backup 50 MB; bundle 1 MB) and schema-validated before use, with prototype-safe parsing.
+- AC1: Backup files and bundles are size-limited (backup 50 MB; bundle 1 MB) and schema-validated before use, with prototype-safe parsing. These are technical safeguards.
 - AC2: All imported strings are rendered as text only (R-5.1 AC4).
 - AC3: Data read from Supabase is validated against the expected shape at the adapter boundary. A malformed row produces an error state and does not crash the app.
+- AC4: Uploaded and imported files are checked by content (text decoding, structure) and not only by file name or declared type.
 
 **R-19.4 Cost and infrastructure limits.**
 - AC1: The project runs on the Supabase free plan and Vercel's free tier with no paid add-ons.
-- AC2: No Supabase Edge Functions or other cloud functions, and no scheduled jobs, are used without explicit written approval.
-- AC3: The only third-party services are Supabase, Vercel, a Base Sepolia RPC endpoint, an optional email delivery service for sign-in (Q1), and the user's wallet.
-- AC4: The README documents free-plan limits: 500 MB database, 1 GB file storage shared across all users, 50 MB per file, and that free projects pause after a week of inactivity.
+- AC2: No Supabase Edge Functions or other cloud functions, no Supabase Realtime, and no scheduled jobs are used.
+- AC3: The only third-party services are Supabase, Vercel, a Base Sepolia RPC endpoint, an SMTP sender for Supabase Auth emails if Q1 requires one (free tier only), and the user's wallet. No third-party authentication provider is used.
+- AC4: The README documents the platform limits (R-14.7 AC1) and that they are not application quotas.
 
-**R-19.5 Privacy notice.** The app SHALL contain a plain-language data notice.
-- AC1: States what is stored where (Supabase, device cache, chain), what is public (hash, submitter, transaction information), what is private (everything else), who can read the stored data (the user, and administrators of the Supabase project), and that data is not end-to-end encrypted **[PENDING Q6]**.
-- AC2: Describes sign-out cache behaviour and how to delete data (R-19.6).
+**R-19.5 Privacy notice.** The app SHALL contain a plain-language data notice, reachable from registration and from Account settings.
+- AC1: States what is stored where (Supabase, device cache, chain), what is public (hash, submitter, transaction information), what is private (everything else), who can read the stored data (the user, and administrators of the Supabase project), that the full name and email are held by Supabase Auth, and that data is not end-to-end encrypted **[PENDING Q4]**.
+- AC2: Describes logout cache behaviour and how to delete data (R-19.6).
+- AC3: The notice page is static information and contains no application data.
 
 **R-19.6 Data deletion.**
-- AC1: A signed-in user can delete a world, a scenario, a report, a provenance event, a retained file, or all of their data (all worlds, events, files, backups).
+- AC1: A logged-in user can delete a world, a scenario, a report, a provenance event, a retained file, or all of their data (all worlds, events, files, backups).
 - AC2: "Delete all my data" removes Storage objects first, then database rows, and reports any failure.
-- AC3: Deleting the Supabase Auth account itself is available only if approved **[PENDING Q4]**. Otherwise the UI states that account removal is by request to the project administrator.
+- AC3: Deleting the Supabase Auth account itself is available only if approved **[PENDING Q2]**. Otherwise the UI states that account removal is by request to the project administrator.
 - AC4: On-chain anchors cannot be deleted, and the UI says so where deletion is offered.
 
 ## 19. Simplifications within scope
@@ -719,35 +848,36 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 | Scenario | One disruption type (entity offline), connectivity only | Multi-entity disruption, BFS, alternatives, compare, reset, saved scenarios |
 | Alternatives | Structural definitions (R-6.4) | Reporting of alternative paths |
 | Compare | Toggle plus diff first; side-by-side if it meets the performance target | Ability to compare original and simulated |
-| Layout | One deterministic layered layout | Interactive positioning, saved layouts |
+| Layout | One deterministic layered layout; manual overrides with revision-based merge and one previous version | Interactive positioning, saved layouts, conflict resolution |
 | Events | Three approved event types | Hashing, anchoring, verification |
 | Contract | Hash-only anchoring | On-chain event emission, duplicate handling, submitter identification, verification |
 | Chain | Base Sepolia only, one default public RPC with user-configurable URL | Real transactions |
 | Cloud persistence | Entities and relationships are write-once per world (no row-level editing after import). To change data, import again | Cloud worlds, multiple worlds, scenarios, reports, provenance records |
-| Sync | Outbox plus pull on triggers, no Realtime, no multi-user collaboration, per-class conflict rules | Offline use, resumable uploads, conflict handling, failure recovery |
-| Cloud size | Cloud save capped by quotas (default 10,000 rows per world) well below the 50,000-row local import limit | Local import and exploration of larger files; backup export of any world |
-| Auth | Passwordless email only, no social login, no wallet login | Private accounts |
-| Encryption | No end-to-end encryption of cloud data in version 1 | RLS ownership, private buckets |
+| Sync | Outbox plus pull on triggers, no Realtime, no multi-user collaboration, per-class conflict rules, delivered in 7 stages | Offline use, resumable uploads, conflict handling, failure recovery, multi-tab safety |
+| Capacity | No aggregate usage measurement in the client; administrator banner table and runbook | Handling of rejected writes without data loss |
+| Storage cleanup | On-demand reconciliation by the user, no background cleanup | Consistency of files and metadata |
+| Auth | Email and password with email verification; no social login, no MFA, no email change, no lost-email recovery | Private accounts, verified registration, recovery by email |
+| Offline sign-in | Login needs connectivity; offline use requires an existing stored session | Offline work for logged-in users |
+| Encryption | No end-to-end encryption of cloud data or device cache in version 1 | RLS ownership, private buckets, per-user cache isolation |
 | Backup | JSON file, no incremental backups, restore always makes a new world | Completeness of provenance data, independent verification |
 
 ## 20. Open questions
 
-Questions answered by the authorization of Revision 2 have been removed. Those remaining are unresolved for the reasons given.
+Revision 3 closed the earlier questions about quotas (no quotas), anonymous drafts (no anonymous use), and passwordless sign-in. The remaining questions are unresolved for the reasons given.
 
-- **Q1: Email delivery for sign-in.** Supabase's built-in email sender allows 2 messages per hour and delivers only to project team members, so it cannot serve public users. Real users need a custom SMTP provider connected to Supabase Auth, which is a third-party service (many have free tiers, but terms change and each needs its own account and a verified sending domain or address). Alternatives (social login) would change the approved auth approach. *Why unresolved:* it touches the "no unnecessary third-party services" and "email OTP recommended" decisions simultaneously, and costs and accounts are yours to decide. *Recommendation:* use a free-tier transactional email provider via custom SMTP, and develop with team-member addresses until then.
-- **Q2: Cloud quotas.** Free plan capacity is shared by all users (500 MB database, 1 GB storage). I proposed 5 worlds per user, 10,000 rows per cloud world, 100 scenarios per world, 1,000 events per user (R-14.5). *Why unresolved:* the right numbers depend on how many users you expect. These defaults support only a small number of users in total.
-- **Q3: Anonymous local drafts.** Your authorization says the sample is accessible without signing in and saving requires signing in. It does not say whether an anonymous visitor may import their own CSV into a temporary local draft that is never uploaded. *Recommendation:* allow it, labelled "Not saved to cloud", with a prompt to sign in to save. *Why unresolved:* it extends anonymous access beyond the sample.
-- **Q4: Deleting the Auth account.** Removing a user from Supabase Auth normally needs a privileged key, which must not be in the frontend, and you have not approved cloud functions. A single narrowly scoped `SECURITY DEFINER` Postgres function that deletes the caller's own auth row is possible without Edge Functions. *Recommendation:* approve that one function, or defer account deletion to a manual administrator process. *Why unresolved:* it needs explicit approval because it is an elevated-privilege function.
-- **Q5: Supabase environments and project pausing.** The free plan allows two active projects. Do you want one for development and testing (including the RLS test suite) and one for production? Who applies migrations (you through the dashboard SQL editor or the Supabase CLI, or me with credentials you provide)? Free projects pause after a week of inactivity; accept that, or add a keep-alive (a scheduled ping would be a scheduled job, which needs your approval)? *Why unresolved:* it depends on your accounts, credentials and operating preferences.
-- **Q6: Plaintext at rest.** Provenance payloads and salts will be readable by anyone with administrator access to your Supabase project, and by the account owner. They are protected from other users by RLS only. Client-side encryption is not planned in version 1. *Recommendation:* accept this and state it in the privacy notice (R-19.5). *Why unresolved:* it is a trust decision about who may read private data.
+- **Q1: Email delivery for registration and recovery.** Every registration and password-recovery email must reach arbitrary users. Supabase's built-in sender is limited to a few messages per hour and delivers only to members of the project's team (**[VERIFY]** at setup). Public registration therefore needs an SMTP sender configured in Supabase Auth. Many providers have a free tier, but each is a third-party service with its own account and sender verification. You asked that no paid email service be mandatory and no third-party authentication provider be introduced. A free-tier SMTP sender is neither, but it is an external dependency that I cannot choose or set up for you. *Why unresolved:* the account, domain and provider are your decisions. *Until decided:* development and testing can proceed with team-member addresses, and the documentation says public registration is unavailable.
+- **Q2: Deleting the Auth account.** Removing a user from Supabase Auth normally needs a privileged key, which must not be in the frontend, and cloud functions are not approved. One narrowly scoped `SECURITY DEFINER` Postgres function that deletes the caller's own auth row is possible without Edge Functions. *Recommendation:* approve that one function, or defer account deletion to a manual administrator process. *Why unresolved:* it needs your explicit approval because it is an elevated-privilege function.
+- **Q3: Supabase environments and project pausing.** The free plan allows two active projects. Do you want one for development and testing (including the access-control suite) and one for production? Who applies migrations (you through the SQL editor or Supabase CLI, or me with credentials you provide)? Free projects pause after a week of inactivity. Accept that, or add a keep-alive (a scheduled ping would be a scheduled job, which is not approved)? *Why unresolved:* it depends on your accounts, credentials and operating preferences.
+- **Q4: Plaintext at rest.** Provenance payloads and salts are readable by anyone with administrator access to your Supabase project, and by the owner. The device cache is unencrypted browser storage, so another person with access to the browser profile could read a kept or sealed cache with developer tools. Client-side encryption is not planned in version 1. *Recommendation:* accept this and state it in the privacy notice (R-19.5). *Why unresolved:* it is a trust decision about who may read private data.
+- **Q5: Public delivery of application code and sample files.** The site is a static app on Vercel with no server code. Its JavaScript and the synthetic sample CSVs are therefore downloadable by anyone with the URLs, even though the protected application cannot be used without a session and no private data is exposed. Making the code itself unreachable without a login would need server-side logic or paid hosting features that are out of scope. I split protected code into lazily loaded bundles and keep the sample out of the public shell. *Recommendation:* accept this limitation. *Alternative:* store the sample world in an authenticated Supabase table instead of static files, at the cost of a small extra table and a first-load network dependency (offline thereafter). *Why unresolved:* it is the one place where "nothing anonymous" cannot be met literally with static hosting, and you should decide whether the documented mitigation is enough.
 
-Not questions, but actions that depend on you later: creating the Supabase project(s), choosing a deployment wallet method (R-11.2), and connecting Vercel.
+Not questions, but actions that depend on you later: creating the Supabase project(s), configuring Auth settings in the dashboard, choosing a deployment wallet method (R-11.2), and connecting Vercel.
 
 ## 21. Approved decisions and change log
 
-Approved by you in Revision 2:
+Approved by you and carried forward:
 - Hardhat 3 with viem; official documentation and compatibility to be verified (task P9.1).
-- User-controlled contract deployment with user-managed secrets; no Basescan API key prerequisite.
+- User-controlled contract deployment with user-managed secrets; no explorer API key prerequisite.
 - Three event types approved.
 - Anchors keyed per submitter and per hash.
 - Salt: random 32 bytes, persisted in Supabase, included in verification exports.
@@ -755,6 +885,14 @@ Approved by you in Revision 2:
 - Multiple worlds with a world switcher.
 - Both CSV import modes retained.
 - Vercel for the frontend.
-- TypeScript: stable version verified against the full stack. Selected: **6.0.3** (see `design.md` section 1.1). TypeScript 7.0.2 is not adopted because `typescript-eslint` declares support only below 6.1.0.
+- TypeScript 6.0.3 (see `design.md` section 1.1).
+- Supabase Auth, PostgreSQL and private Storage as primary persistence; IndexedDB as secondary cache; controlled outbox.
 
-Main changes from Revision 1: replaced R-1.1 and R-1.2; changed R-2.6, R-2.7, R-4.10, R-5.1, R-5.3, R-6.9 (new), R-7.5 (new), R-8.1 to R-8.9, R-9.4, R-10.1, R-10.3, R-11.2 (rewritten), R-11.3 (new), R-12.1; added R-13 to R-19. IDs R-1.x to R-12.x are unchanged in numbering; R-6.9, R-7.5, R-8.9 and R-11.3 are new IDs. Revision 1 questions Q1 to Q11 are closed, and the Q-numbers in this document are new.
+Revision 3 changes:
+- **Authentication:** replaced passwordless email sign-in (old R-13.1) with registration (full name, email, password, confirmation) and email verification (R-13.1), added login (R-13.6), recovery (R-13.7), account settings (R-13.8), and Auth service configuration (R-13.9). Replaced "anonymous access" (old R-13.2) with "authentication required for all application functionality" (R-13.2). Rewrote session handling (R-13.3).
+- **Anonymous features removed:** anonymous sample, anonymous drafts and anonymous verification (Revision 2 R-13.2, R-2.6 AC4, R-5.1 AC6, R-5.3, R-6.9 AC3, R-10.3 AC5, R-12.1 AC3 to AC5, Q3). The anonymous IndexedDB database is removed. R-2.7, R-10.1, R-10.3, R-16.1, R-16.2 changed accordingly.
+- **Quotas removed:** old R-14.5 (per-user quotas) replaced by technical safeguards (R-14.5) and shared-capacity handling (R-14.7). Removed per-user caps from R-4.10 AC4, R-15.5 AC3 (3 backups), R-18.5, R-2.7 AC8, R-6.9, R-18.3 AC1, design quota triggers and the "Storage usage vs limits" view. Old Q2 closed.
+- **Wallet:** R-9.1 rewritten; R-9.4 AC7 and R-9.5 added; R-5.3 changed so creating a record needs no wallet.
+- **Design issues resolved:** layout conflicts (R-4.2, R-17.4 AC2 to AC6); shared capacity (R-14.7); storage reconciliation (R-15.5); staged sync (R-17.8), multi-tab (R-17.7), cache access control (R-16.7).
+- **Questions:** old Q1 retained as Q1; old Q4 is now Q2; old Q5 is now Q3; old Q6 is now Q4 (extended to the device cache); Q5 is new. Old Q2 and Q3 are closed.
+- **Requirement IDs:** all Revision 1 and 2 IDs are kept. The following are new: R-9.5, R-13.6, R-13.7, R-13.8, R-13.9, R-14.7, R-16.7, R-17.7, R-17.8. The meaning of R-13.1 and R-13.2 changed, and of R-14.5 changed, as stated above. All cross-references in `design.md` and `tasks.md` were updated.
