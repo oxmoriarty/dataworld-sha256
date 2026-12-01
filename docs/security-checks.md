@@ -3,14 +3,15 @@
 These checks need no network, no database and no credentials. All of them run in `npm test`
 (the `scripts/**/*.test.ts` suites). The commands below run one check on its own.
 
-| Command                    | What it does                                                  |
-| -------------------------- | ------------------------------------------------------------- |
-| `npm run lint`             | ESLint over the whole repository.                             |
-| `npm run format:check`     | Prettier check (no changes). `npm run format` rewrites files. |
-| `npm run check:boundaries` | Dependency-boundary rules on the real import graph.           |
-| `npm run check:secrets`    | Secret scan of tracked and not-ignored files.                 |
-| `npm run check:migrations` | SQL migration lint for `supabase/migrations/`.                |
-| `npm run check:security`   | The three `check:*` commands above in sequence.               |
+| Command                      | What it does                                                                                        |
+| ---------------------------- | --------------------------------------------------------------------------------------------------- |
+| `npm run lint`               | ESLint over the whole repository.                                                                   |
+| `npm run format:check`       | Prettier check (no changes). `npm run format` rewrites files.                                       |
+| `npm run check:boundaries`   | Dependency-boundary rules on the real import graph.                                                 |
+| `npm run check:secrets`      | Secret scan of tracked and not-ignored files.                                                       |
+| `npm run check:supabase-env` | Build guard: rejects secrets in `VITE_` variables and `.env*` files. Runs first in `npm run build`. |
+| `npm run check:migrations`   | SQL migration lint for `supabase/migrations/`.                                                      |
+| `npm run check:security`     | The three `check:*` commands above in sequence.                                                     |
 
 Each `check:*` command exits with status 1 on a violation and prints `file:line [rule] message`.
 
@@ -132,3 +133,17 @@ Limits: pattern based like the repository scan. Every file is read as latin1 tex
 cap. Windows of a long line are split at `;` or `,`, so a secret containing those characters
 across a split is only caught through the 300 character overlap. Encoded or obfuscated secrets
 are not found. A `VITE_` name that appears in a dependency's own text is also reported, by design.
+
+## Supabase configuration guard (P15.2)
+
+`npm run build` first runs `check:supabase-env` (`scripts/check-supabase-env.ts`,
+`scripts/lib/supabase-env.ts`). It applies the P1.3 rules to every `VITE_` process variable and
+to `.env*` files in the project root, and rejects any `VITE_` name outside the approved list.
+It fails on `sb_secret_` keys and non-anon JWTs, and passes when the variables are absent. The
+output never contains values.
+
+`src/adapters/cloud/supabaseConfig.ts` validates `VITE_SUPABASE_URL` (HTTPS in production, http
+only for localhost in development, no credentials, path or query) and
+`VITE_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_` or an anon JWT). Errors are `validation`
+errors with fixed field and issue codes. `supabaseClient.ts` is the only SDK import and builds
+the client lazily, so the build and offline shell need no configuration.
