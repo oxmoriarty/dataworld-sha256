@@ -4,7 +4,9 @@ import { parseHref, type Location } from './match';
 const listeners = new Set<() => void>();
 
 function notify(): void {
-  listeners.forEach((listener) => listener());
+  listeners.forEach((listener) => {
+    listener();
+  });
 }
 
 export function subscribe(listener: () => void): () => void {

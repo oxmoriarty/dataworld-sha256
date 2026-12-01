@@ -1,2 +1,7 @@
 node_modules
 dist
+
+# Environment files may hold secrets and are never committed (R-13.5).
+# Only a placeholder-only template may be tracked.
+.env*
+!.env.example

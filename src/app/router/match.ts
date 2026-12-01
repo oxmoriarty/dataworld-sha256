@@ -28,9 +28,7 @@ export type GuardResult = { allow: true } | { allow: false; redirectTo: string }
 export type RouteGuard = (location: Location) => GuardResult;
 
 export type Resolution =
-  | { kind: 'view'; route: ViewRoute }
-  | { kind: 'redirect'; to: string }
-  | { kind: 'not-found' };
+  { kind: 'view'; route: ViewRoute } | { kind: 'redirect'; to: string } | { kind: 'not-found' };
 
 const MAX_REDIRECTS = 5;
 
@@ -91,7 +89,9 @@ export function resolveRoute(
       current = next;
       continue;
     }
-    return hop === 0 ? { kind: 'view', route } : { kind: 'redirect', to: current.pathname + current.search };
+    return hop === 0
+      ? { kind: 'view', route }
+      : { kind: 'redirect', to: current.pathname + current.search };
   }
   return { kind: 'not-found' };
 }

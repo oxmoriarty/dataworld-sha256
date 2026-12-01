@@ -1,0 +1,113 @@
+# Code quality and security checks
+
+These checks need no network, no database and no credentials. All of them run in `npm test`
+(the `scripts/**/*.test.ts` suites). The commands below run one check on its own.
+
+| Command                    | What it does                                                  |
+| -------------------------- | ------------------------------------------------------------- |
+| `npm run lint`             | ESLint over the whole repository.                             |
+| `npm run format:check`     | Prettier check (no changes). `npm run format` rewrites files. |
+| `npm run check:boundaries` | Dependency-boundary rules on the real import graph.           |
+| `npm run check:secrets`    | Secret scan of tracked and not-ignored files.                 |
+| `npm run check:migrations` | SQL migration lint for `supabase/migrations/`.                |
+| `npm run check:security`   | The three `check:*` commands above in sequence.               |
+
+Each `check:*` command exits with status 1 on a violation and prints `file:line [rule] message`.
+
+## Linting and formatting
+
+- **ESLint 10** with `@eslint/js` recommended, `typescript-eslint` `strictTypeChecked` and
+  `stylisticTypeChecked` (type-aware, through the TypeScript project service), and
+  `eslint-plugin-react-hooks`. Config: `eslint.config.js`.
+- **Prettier 3** formats code, JSON, CSS, HTML and Markdown. Config: `.prettierrc.json`
+  (single quotes, trailing commas, 100 columns, LF). Ignored paths: `.prettierignore`.
+- ESLint has no formatting rules enabled, so the two tools do not overlap and no
+  `eslint-config-prettier` is needed.
+- `eslint-plugin-react` is not used: its current release does not declare support for ESLint 10.
+  `typescript-eslint` strict rules, `react-hooks`, and the `strict` TypeScript compiler options
+  cover the React rules this project needs. Revisit when the plugin supports ESLint 10.
+- Browser globals apply to `src/`, Node globals to `scripts/` and tool configs.
+
+## Dependency boundaries
+
+Implemented in `scripts/lib/depgraph.ts` (module graph) and `scripts/lib/boundaries.ts` (rules).
+The graph is built with the TypeScript compiler API and the project's `tsconfig.json`, so it
+follows relative imports, `paths` aliases, `import type`, `export ... from`, `export *`, dynamic
+`import()` and `require()`, and walks transitively. Rules:
+
+| Rule id                        | Boundary                                                                                                                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `core-forbidden-import`        | `src/core/**`, and everything it reaches, must not import `react`, `react-dom`, `@xyflow/react`, `viem`, `@supabase/*`, `idb` or `papaparse`. A `.tsx` file in core is also rejected (JSX needs React).                  |
+| `core-dom-global`              | Same scope: no DOM globals such as `window`, `document`, `localStorage`, `HTMLElement`, also through `globalThis.x`.                                                                                                     |
+| `core-network-global`          | Same scope: no `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and similar, and no Node network built-ins (`node:http`, `node:https`, `node:net` ...).                                                             |
+| `public-imports-protected`     | `src/app/public/**` must not import `src/app/protected/**`, directly (any import kind) or through static imports of shared modules. A shared module that only lazy-loads protected views (the route table) is allowed.   |
+| `verifier-imports-cloud`       | The standalone verifier (`src/app/protected/Verify.tsx`, `src/app/protected/verify/`, `src/services/verifier/`, `src/core/verifier/`) must not reach `src/adapters/cloud/**` or `@supabase/*`, directly or transitively. |
+| `testing-reachable-from-entry` | Nothing in `src/testing/**`, and no `*.test.*` or `*.spec.*` file, may be reachable from the production entry points (the `<script src>` modules in `index.html`), through static or dynamic imports.                    |
+| `unresolved-import`            | An import that cannot be resolved, or a computed `import(x)`, fails the check instead of being skipped.                                                                                                                  |
+
+Global-use detection uses the type checker: only identifiers that resolve to the TypeScript
+default libraries, `@types/node`, or nothing at all are flagged. A local variable, parameter,
+property or import named `fetch` or `window` is not.
+
+To change a boundary, edit `DEFAULT_CONFIG` in `scripts/lib/boundaries.ts` and add a test case to
+`scripts/lib/boundaries.test.ts`. If the verifier moves, update `verifierPaths`.
+
+## Secret scan
+
+`scripts/lib/secrets.ts` holds the rules as data (`SECRET_RULES`). The scan covers every file Git
+tracks or would add (`git ls-files --cached --others --exclude-standard`), skipping binaries,
+files over 1 MB, `node_modules`, `dist`, `.agents/` and `package-lock.json`. The scanner's own
+`secrets.ts` and `secrets.test.ts` are skipped because they necessarily contain key names; their
+test values are assembled at run time and are synthetic.
+
+Detected: `sb_secret_` keys; JWT-shaped credentials whose decoded role is not `anon` (a
+service-role token, or a token that cannot be decoded); private-key blocks (PEM, RSA, EC,
+OpenSSH); 64-hex wallet private-key assignments; mnemonic or seed-phrase assignments of 12, 15,
+18, 21 or 24 words; SMTP credentials (`smtp_pass`, `SMTP_PASSWORD`, `app_password`,
+`GOOGLE_APP_PASSWORD` assignments with a literal value); `VITE_` variables whose name contains
+SECRET, SERVICE_ROLE, PRIVATE, PASS/PASSWORD, MNEMONIC, SEED, JWT, TOKEN, SMTP, API_KEY and
+similar; and any tracked `.env*` file other than `.env.example`.
+
+Not flagged: placeholders (`<app-password>`, `${VAR}`, `xxxx`, `your-...`, empty values), type
+declarations and code references such as a function call, `sb_publishable_` keys, the legacy `anon` JWT, and the allowed
+public variables `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_REGISTRY_ADDRESS`
+and `VITE_RPC_URL` (`VITE_ALLOWED_NAMES`).
+
+Output shows only file, line, rule id and a fixed description. The matched value is never
+printed, so a CI log cannot leak it. If a finding is real, remove it and rotate the credential.
+The build-output scan (`scripts/scan-dist`) belongs to task P1.7.
+
+`.gitignore` ignores `.env*` and re-includes `.env.example` (placeholders only).
+
+## Migration lint
+
+`scripts/lib/migrations.ts` tokenises SQL (comments removed, strings masked, quoted identifiers
+unquoted, statements split outside dollar-quoted bodies) and checks the normalised statements in
+`supabase/migrations/`. A missing directory passes. Rules:
+
+| Rule id                   | Meaning                                                                                                                                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file-name`, `file-order` | Names are `NNNN_snake_case.sql`: four digits, starting at `0001`, no gaps, no duplicates. Other files in the directory are rejected (`.gitkeep` is allowed).                                                                                            |
+| `rls-missing`             | Every `CREATE TABLE` (not temporary) needs `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` in the same file.                                                                                                                                                |
+| `rls-disabled`            | `DISABLE ROW LEVEL SECURITY` is rejected.                                                                                                                                                                                                               |
+| `anon-grant`              | `GRANT ... TO anon` or `TO PUBLIC` (including `ALTER DEFAULT PRIVILEGES`) and policies `TO anon` or `TO public`.                                                                                                                                        |
+| `security-definer`        | Any `SECURITY DEFINER`.                                                                                                                                                                                                                                 |
+| `quota-trigger`           | A trigger or its function (in any migration) that calls `count(`, an RLS policy that calls `count(`, or identifiers containing `quota`, `per_user_limit` or `max_*_per_user`.                                                                           |
+| `cannot-verify`           | The lint cannot decide: unterminated quote or comment, `DO` blocks, `EXECUTE` in function bodies, `CREATE SCHEMA` with embedded tables, a trigger whose function is not defined in the migrations (except `moddatetime` and similar extension helpers). |
+
+## Known limits of static analysis
+
+- Boundaries: a specifier built at run time cannot be followed. It is reported as
+  `unresolved-import`, not ignored. `core` global checks see identifiers in source, so access
+  through an alias (`const g = globalThis; g['fet' + 'ch']`) is not detected. Type-only
+  references to DOM types are flagged on purpose. The checks pass vacuously for directories that
+  do not exist yet (`src/core`, `src/adapters/cloud`); the unit tests prove the rules on fixtures.
+- Secrets: pattern based. Encoded or split secrets, unknown token formats and mnemonic phrases
+  without a naming key (`mnemonic`, `seed_phrase` ...) are not found. Prose that mentions a
+  key name next to a literal value can raise a false positive; use a placeholder instead. High
+  entropy generic strings are not flagged, to keep false positives low.
+- Migrations: this is a lint, not a SQL parser. It does not execute SQL, resolve `search_path`,
+  or know about tables that exist from earlier applied migrations. Counting is detected by the
+  `count(` call and quota-style names, so a quota built another way (for example `row_number()`
+  or a hand-written loop) needs the owner's review against `docs/migrations.md` (R-14.6 AC3).
+  Policies without a `TO` clause are not flagged.

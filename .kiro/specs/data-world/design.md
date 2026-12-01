@@ -173,6 +173,8 @@ scripts/
 
 Enforced rules: a dependency test blocks forbidden imports in `core/**` (R-3.1). A build check fails if anything under `src/testing/` is reachable from the production entry point (R-13.5 AC4). `adapters/cloud` and `adapters/local` expose the same repository interfaces defined in `services`. Only `services/sync` imports both. UI code never imports `supabase-js` or `idb`. `app/public` never imports `app/protected`.
 
+**Checks (P1.3).** The rules above, the secret scan and the migration lint are implemented in `scripts/` and documented in `docs/security-checks.md` (commands, rule ids, tools, and the limits of static analysis). Lint is ESLint 10 with `typescript-eslint` strict type-checked rules and `eslint-plugin-react-hooks`; formatting is Prettier 3. `eslint-plugin-react` is not used because it does not yet support ESLint 10. Migration files are named `NNNN_snake_case.sql` (four digits from `0001`, no gaps).
+
 ### 2.3 Where each record type lives (R-1.2 AC1)
 
 | Record | Primary (cloud) | Local role | Notes |

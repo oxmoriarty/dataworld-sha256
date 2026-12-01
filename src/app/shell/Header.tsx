@@ -22,7 +22,10 @@ export function Header({ variant }: { variant: ShellVariant }) {
   return (
     <header className="on-dark bg-canvas-900 text-fg-inverse">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-        <Link to={variant === 'app' ? '/app' : '/'} className="mr-auto rounded-md text-lg font-semibold">
+        <Link
+          to={variant === 'app' ? '/app' : '/'}
+          className="mr-auto rounded-md text-lg font-semibold"
+        >
           Data World
         </Link>
         {variant === 'app' && (

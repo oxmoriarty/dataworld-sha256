@@ -33,7 +33,12 @@ export function AppShell({ variant, routeKey, children }: AppShellProps) {
         Skip to main content
       </a>
       <Header variant={variant} />
-      <main id="main" ref={main} tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 outline-none">
+      <main
+        id="main"
+        ref={main}
+        tabIndex={-1}
+        className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 outline-none"
+      >
         {children}
       </main>
     </div>

@@ -39,10 +39,7 @@ describe('Router', () => {
   });
 
   it('applies redirect routes with history replace', async () => {
-    const table: RouteDef[] = [
-      { path: '/old', redirectTo: '/login' },
-      ...routes,
-    ];
+    const table: RouteDef[] = [{ path: '/old', redirectTo: '/login' }, ...routes];
     window.history.replaceState(null, '', '/old');
     const before = window.history.length;
     render(<Router routes={table} />);
@@ -62,7 +59,9 @@ describe('Router', () => {
     await screen.findByRole('heading', { level: 1, name: 'Data World' });
     expect(loadHome).toHaveBeenCalledTimes(1);
     expect(loadOther).not.toHaveBeenCalled();
-    act(() => navigate('/other'));
+    act(() => {
+      navigate('/other');
+    });
     await screen.findByRole('heading', { level: 1, name: 'Log in' });
     expect(loadOther).toHaveBeenCalledTimes(1);
   });
@@ -81,11 +80,15 @@ describe('Router', () => {
     act(() => {
       window.history.back();
     });
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Log in'));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Log in');
+    });
     act(() => {
       window.history.forward();
     });
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Create an account'));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Create an account');
+    });
   });
 
   it('resolves protected views to the right stub with an allow guard', async () => {

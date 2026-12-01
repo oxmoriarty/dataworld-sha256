@@ -31,7 +31,9 @@ describe('AppShell', () => {
     expect(screen.getByText('Wallet: not connected')).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Application' });
     expect(nav.querySelectorAll('a')).toHaveLength(appNav.length);
-    expect(screen.getByRole('link', { name: 'Dashboard' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Dashboard' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
   });
 
   it('omits workspace placeholders and application navigation in the public variant', () => {
@@ -47,7 +49,7 @@ describe('AppShell', () => {
     const order: string[] = [];
     for (let i = 0; i < 3 + appNav.length; i += 1) {
       await user.tab();
-      order.push(document.activeElement?.textContent?.trim() ?? '');
+      order.push((document.activeElement as HTMLElement).textContent.trim());
     }
     expect(order).toEqual([
       'Skip to main content',

@@ -1,4 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, type ComponentType, type LazyExoticComponent } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  type ComponentType,
+  type LazyExoticComponent,
+} from 'react';
 import { AppShell } from '../shell/AppShell';
 import { navigate, useLocation } from './history';
 import { denyProtectedGuard, resolveRoute, type RouteDef, type RouteGuard } from './match';
@@ -25,7 +32,10 @@ interface RouterProps {
 export function Router({ routes, guard = denyProtectedGuard }: RouterProps) {
   const location = useLocation();
   const views = useMemo(() => buildViews(routes), [routes]);
-  const resolution = useMemo(() => resolveRoute(routes, location, guard), [routes, location, guard]);
+  const resolution = useMemo(
+    () => resolveRoute(routes, location, guard),
+    [routes, location, guard],
+  );
 
   useEffect(() => {
     if (resolution.kind === 'redirect') {
@@ -34,7 +44,11 @@ export function Router({ routes, guard = denyProtectedGuard }: RouterProps) {
   }, [resolution]);
 
   const title =
-    resolution.kind === 'view' ? resolution.route.title : resolution.kind === 'not-found' ? 'Page not found' : null;
+    resolution.kind === 'view'
+      ? resolution.route.title
+      : resolution.kind === 'not-found'
+        ? 'Page not found'
+        : null;
   useEffect(() => {
     if (title) {
       document.title = `${title} | Data World`;
@@ -56,7 +70,10 @@ export function Router({ routes, guard = denyProtectedGuard }: RouterProps) {
     return null;
   }
   return (
-    <AppShell variant={resolution.route.access === 'protected' ? 'app' : 'public'} routeKey={location.pathname}>
+    <AppShell
+      variant={resolution.route.access === 'protected' ? 'app' : 'public'}
+      routeKey={location.pathname}
+    >
       <Suspense fallback={<p role="status">Loading</p>}>
         {/* The lazy components are created once per route table (useMemo above), so identity is stable. */}
         {/* eslint-disable-next-line react-hooks/static-components */}

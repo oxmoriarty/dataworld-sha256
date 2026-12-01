@@ -29,7 +29,9 @@ describe('matchRoute', () => {
     const views = routes.filter((r) => 'access' in r);
     expect(views.filter((r) => r.access === 'public')).toHaveLength(7);
     expect(views.filter((r) => r.access === 'protected')).toHaveLength(9);
-    expect(views.filter((r) => r.access === 'protected').every((r) => r.path.startsWith('/app'))).toBe(true);
+    expect(
+      views.filter((r) => r.access === 'protected').every((r) => r.path.startsWith('/app')),
+    ).toBe(true);
   });
 });
 
@@ -40,13 +42,19 @@ describe('resolveRoute', () => {
   });
 
   it('reports unknown routes as not found', () => {
-    expect(resolveRoute(routes, { pathname: '/missing', search: '' }, allow)).toEqual({ kind: 'not-found' });
-    expect(resolveRoute(routes, { pathname: '/app/missing', search: '' }, allow)).toEqual({ kind: 'not-found' });
+    expect(resolveRoute(routes, { pathname: '/missing', search: '' }, allow)).toEqual({
+      kind: 'not-found',
+    });
+    expect(resolveRoute(routes, { pathname: '/app/missing', search: '' }, allow)).toEqual({
+      kind: 'not-found',
+    });
   });
 
   it('denies every protected path by default and redirects to login with next', () => {
     for (const route of routes.filter((r) => 'access' in r && r.access === 'protected')) {
-      expect(resolveRoute(routes, { pathname: route.path, search: '' }, denyProtectedGuard)).toEqual({
+      expect(
+        resolveRoute(routes, { pathname: route.path, search: '' }, denyProtectedGuard),
+      ).toEqual({
         kind: 'redirect',
         to: `/login?next=${encodeURIComponent(route.path)}`,
       });
@@ -54,7 +62,9 @@ describe('resolveRoute', () => {
   });
 
   it('does not reveal whether an unknown /app path exists to a denied visitor', () => {
-    expect(resolveRoute(routes, { pathname: '/app/secret', search: '' }, denyProtectedGuard).kind).toBe('redirect');
+    expect(
+      resolveRoute(routes, { pathname: '/app/secret', search: '' }, denyProtectedGuard).kind,
+    ).toBe('redirect');
   });
 
   it('resolves protected views when an allow guard is injected', () => {
@@ -68,7 +78,10 @@ describe('resolveRoute', () => {
       { path: '/older', redirectTo: '/new?x=1' },
       { path: '/new', access: 'public', title: 'New', load: View },
     ];
-    expect(resolveRoute(table, { pathname: '/old', search: '' }, allow)).toEqual({ kind: 'redirect', to: '/new?x=1' });
+    expect(resolveRoute(table, { pathname: '/old', search: '' }, allow)).toEqual({
+      kind: 'redirect',
+      to: '/new?x=1',
+    });
   });
 
   it('applies the guard to redirect targets', () => {
@@ -84,6 +97,8 @@ describe('resolveRoute', () => {
       { path: '/a', redirectTo: '/b' },
       { path: '/b', redirectTo: '/a' },
     ];
-    expect(resolveRoute(table, { pathname: '/a', search: '' }, allow)).toEqual({ kind: 'not-found' });
+    expect(resolveRoute(table, { pathname: '/a', search: '' }, allow)).toEqual({
+      kind: 'not-found',
+    });
   });
 });
