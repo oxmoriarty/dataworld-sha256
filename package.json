@@ -17,6 +17,7 @@
     "format:check": "prettier --check .",
     "check:boundaries": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/check-boundaries.ts",
     "check:secrets": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/check-secrets.ts",
+    "scan:dist": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/scan-dist.ts",
     "check:migrations": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/lint-migrations.ts",
     "check:security": "npm run check:boundaries && npm run check:secrets && npm run check:migrations"
   },

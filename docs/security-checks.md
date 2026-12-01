@@ -111,3 +111,24 @@ unquoted, statements split outside dollar-quoted bodies) and checks the normalis
   `count(` call and quota-style names, so a quota built another way (for example `row_number()`
   or a hand-written loop) needs the owner's review against `docs/migrations.md` (R-14.6 AC3).
   Policies without a `TO` clause are not flagged.
+
+## P1.7 Production output scan (`npm run scan:dist`)
+
+`npm run build && npm run scan:dist [-- <dist-dir>]` scans the built output (default `./dist`)
+with `scripts/lib/scan-dist.ts`. It exits 1 on any finding, a missing or non-directory path, or
+an empty directory. Output lists file, rule id and a fixed description, never a value.
+
+| Rule id                                                   | Meaning                                                                                                                                              |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1.3 rules (`supabase-secret-key`, `smtp-credential` ...) | All `SECRET_RULES` from `secrets.ts` run on every file, including private-key blocks and SMTP credentials. Lines over 20000 characters are windowed. |
+| `vite-name`                                               | Any `VITE_` name other than `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_REGISTRY_ADDRESS`, `VITE_RPC_URL`.                           |
+| `testing-path`, `testing-code`                            | A `src/testing` path, or a `src/testing/` string in a file.                                                                                          |
+| `prohibited-path`                                         | A `supabase`, `docs` or `migrations` directory, `supabase-*` files, or `.sql` files.                                                                 |
+| `env-file`                                                | Any `.env*` file, including `.env.example`.                                                                                                          |
+| `source-map`, `source-map-comment`                        | A `.map` file or a `sourceMappingURL` comment. `vite.config.ts` sets `build.sourcemap` to `false`.                                                   |
+| `symlink`, `dist-missing`, `dist-empty`                   | Symbolic links (not followed), or no output to scan.                                                                                                 |
+
+Limits: pattern based like the repository scan. Every file is read as latin1 text with no size
+cap. Windows of a long line are split at `;` or `,`, so a secret containing those characters
+across a split is only caught through the 300 character overlap. Encoded or obfuscated secrets
+are not found. A `VITE_` name that appears in a dependency's own text is also reported, by design.
