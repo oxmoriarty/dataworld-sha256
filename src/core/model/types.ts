@@ -1,0 +1,128 @@
+/** Core domain types (design 4.1). Independent of every adapter. */
+
+export type Hex = `0x${string}`;
+export type Address = `0x${string}`;
+
+export type Attributes = Readonly<Record<string, string>>;
+
+export interface Entity {
+  readonly key: string;
+  readonly type: string;
+  readonly typeLabel: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly attributes: Attributes;
+}
+
+export interface Relationship {
+  readonly key: string;
+  readonly type: string;
+  readonly typeLabel: string;
+  readonly source: string;
+  readonly destination: string;
+  readonly attributes: Attributes;
+}
+
+export interface World {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly sourceLabel: string;
+  readonly isSynthetic: boolean;
+  readonly schemaVersion: 1;
+  readonly flowTypes: readonly string[];
+  readonly entities: readonly Entity[];
+  readonly relationships: readonly Relationship[];
+  readonly datasetHash?: Hex;
+  readonly createdAt: number;
+  readonly revision: number;
+}
+
+export interface ScenarioChange {
+  readonly kind: 'set_state';
+  readonly entityKey: string;
+  readonly state: 'offline';
+}
+
+export interface Scenario {
+  readonly id: string;
+  readonly worldId: string;
+  readonly name: string;
+  readonly changes: readonly ScenarioChange[];
+  readonly flowTypes: readonly string[];
+  readonly revision: number;
+}
+
+export type ProvenanceEventType = 'scenario_report' | 'entity_state_change' | 'dataset_snapshot';
+export type Receipt = 'pending' | 'success' | 'reverted' | 'dropped';
+export type TerminalReceipt = Exclude<Receipt, 'pending'>;
+
+export interface AnchorTx {
+  readonly id: string;
+  readonly txHash: Hex;
+  readonly chainId: 84532;
+  readonly contract: Address;
+  readonly submitter: Address;
+  readonly submittedAt: number;
+  readonly receipt: Receipt;
+  readonly blockNumber?: string;
+  readonly restored?: boolean;
+}
+
+export interface VerificationCheck {
+  readonly id: string;
+  readonly checkedAt: number;
+  readonly chainId: 84532;
+  readonly contract: Address;
+  readonly submitter: Address;
+  readonly blockNumber: string;
+  readonly result: 'match' | 'mismatch' | 'not_found';
+  readonly onchainTimestamp?: string;
+}
+
+export interface ProvenanceEvent {
+  readonly id: string;
+  readonly type: ProvenanceEventType;
+  readonly worldId: string | null;
+  readonly entityKey?: string;
+  readonly schemaVersion: 1;
+  readonly canonicalJson: string;
+  readonly salt: Hex;
+  readonly eventHash: Hex;
+  readonly createdAt: number;
+  readonly transactions: readonly AnchorTx[];
+  readonly verifications: readonly VerificationCheck[];
+}
+
+/** Input types. Server-assigned fields are omitted. */
+export type NewWorld = Omit<World, 'revision' | 'createdAt'>;
+
+export type WorldSummary = Omit<World, 'entities' | 'relationships'> & {
+  readonly entityCount: number;
+  readonly relationshipCount: number;
+};
+
+export interface WorldMetadataPatch {
+  readonly name?: string;
+  /** `null` clears the description. */
+  readonly description?: string | null;
+  readonly flowTypes?: readonly string[];
+}
+
+export type NewScenario = Omit<Scenario, 'revision'>;
+
+export interface ScenarioPatch {
+  readonly name?: string;
+  readonly changes?: readonly ScenarioChange[];
+  readonly flowTypes?: readonly string[];
+}
+
+export type NewProvenanceEvent = Omit<
+  ProvenanceEvent,
+  'createdAt' | 'transactions' | 'verifications'
+>;
+
+export interface ReceiptUpdate {
+  readonly receipt: TerminalReceipt;
+  readonly blockNumber?: string;
+}

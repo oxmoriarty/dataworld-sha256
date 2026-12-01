@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import type { ProvenanceEvent, Scenario, WorldSummary } from '../core/model';
+import { createProvenanceStore, provenanceActions } from './provenance';
+import { createScenarioStore, scenarioActions } from './scenario';
+import { createSessionStore, sessionActions, sessionUserId } from './session';
+import { createSyncStore, syncActions } from './sync';
+import { createViewStore, viewActions } from './view';
+import { createWalletStore, walletActions } from './wallet';
+import { createWorldStore, worldActions } from './world';
+
+describe('session store', () => {
+  it('defaults to unauthenticated and accepts an initial state', () => {
+    expect(createSessionStore().getState()).toEqual({ status: 'unauthenticated' });
+    expect(createSessionStore(sessionActions.initializing()).getState().status).toBe(
+      'initializing',
+    );
+  });
+
+  it('exposes userId only for authenticated states', () => {
+    expect(sessionUserId(sessionActions.authenticated('u'))).toBe('u');
+    expect(sessionUserId(sessionActions.authenticatedOffline('u'))).toBe('u');
+    expect(sessionUserId(sessionActions.expired('u'))).toBeNull();
+    expect(sessionUserId(sessionActions.unauthenticated())).toBeNull();
+    expect(sessionUserId(sessionActions.initializing())).toBeNull();
+    expect(sessionUserId(sessionActions.recovery())).toBeNull();
+  });
+});
+
+describe('world store', () => {
+  it('starts idle and applies actions', () => {
+    const store = createWorldStore();
+    expect(store.getState()).toEqual({ worlds: [], activeWorldId: null, status: 'idle' });
+    worldActions.setStatus(store, 'loading');
+    expect(store.getState().status).toBe('loading');
+    const summary = { id: 'w1' } as WorldSummary;
+    worldActions.setWorlds(store, [{ summary, location: 'sample' }]);
+    expect(store.getState().status).toBe('ready');
+    expect(store.getState().worlds[0]?.location).toBe('sample');
+    worldActions.setActiveWorld(store, 'w1');
+    expect(store.getState().activeWorldId).toBe('w1');
+  });
+});
+
+describe('scenario store', () => {
+  it('applies actions', () => {
+    const store = createScenarioStore();
+    expect(store.getState()).toEqual({ scenarios: [], activeScenarioId: null });
+    scenarioActions.setScenarios(store, [{ id: 's1' } as Scenario]);
+    scenarioActions.setActiveScenario(store, 's1');
+    expect(store.getState().scenarios).toHaveLength(1);
+    expect(store.getState().activeScenarioId).toBe('s1');
+  });
+});
+
+describe('view store', () => {
+  it('applies actions', () => {
+    const store = createViewStore();
+    expect(store.getState()).toEqual({ selectedEntityKey: null, searchQuery: '' });
+    viewActions.selectEntity(store, 'e1');
+    viewActions.setSearchQuery(store, 'abc');
+    expect(store.getState()).toEqual({ selectedEntityKey: 'e1', searchQuery: 'abc' });
+  });
+});
+
+describe('provenance store', () => {
+  it('applies actions', () => {
+    const store = createProvenanceStore();
+    expect(store.getState().events).toEqual([]);
+    provenanceActions.addEvent(store, { id: 'a' } as ProvenanceEvent);
+    provenanceActions.addEvent(store, { id: 'b' } as ProvenanceEvent);
+    expect(store.getState().events.map((e) => e.id)).toEqual(['a', 'b']);
+    provenanceActions.setEvents(store, []);
+    expect(store.getState().events).toEqual([]);
+  });
+});
+
+describe('wallet store', () => {
+  it('connects and disconnects', () => {
+    const store = createWalletStore();
+    expect(store.getState()).toEqual({ status: 'disconnected' });
+    walletActions.connect(store, '0xabc', 84532);
+    expect(store.getState()).toEqual({ status: 'connected', address: '0xabc', chainId: 84532 });
+    walletActions.disconnect(store);
+    expect(store.getState()).toEqual({ status: 'disconnected' });
+  });
+});
+
+describe('sync store', () => {
+  it('applies actions', () => {
+    const store = createSyncStore();
+    expect(store.getState()).toEqual({ status: 'idle', pendingOperations: 0 });
+    syncActions.setStatus(store, 'offline');
+    syncActions.setPendingOperations(store, 3);
+    expect(store.getState()).toEqual({ status: 'offline', pendingOperations: 3 });
+  });
+});

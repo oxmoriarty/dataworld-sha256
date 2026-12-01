@@ -1,0 +1,76 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import {
+  createProtectedStoresManager,
+  type ProtectedStores,
+  type ProtectedStoresManager,
+} from './protectedStores';
+import { createSessionStore, type SessionState } from './session';
+import type { Store } from './store';
+
+const SessionContext = createContext<Store<SessionState> | null>(null);
+const ManagerContext = createContext<ProtectedStoresManager | null>(null);
+const BundleContext = createContext<ProtectedStores | null>(null);
+
+export function SessionStoreProvider({
+  store,
+  children,
+}: {
+  store?: Store<SessionState>;
+  children: ReactNode;
+}) {
+  const [created] = useState(() => store ?? createSessionStore());
+  return <SessionContext value={store ?? created}>{children}</SessionContext>;
+}
+
+export function useSessionStore(): Store<SessionState> {
+  const store = useContext(SessionContext);
+  if (!store) throw new Error('useSessionStore must be used inside SessionStoreProvider');
+  return store;
+}
+
+export function ProtectedStoresProvider({ children }: { children: ReactNode }) {
+  const session = useSessionStore();
+  const [manager] = useState(() => createProtectedStoresManager(session));
+
+  useEffect(() => {
+    manager.start();
+    return () => {
+      manager.stop();
+    };
+  }, [manager]);
+
+  const bundle = useSyncExternalStore(manager.subscribe, manager.getSnapshot, manager.getSnapshot);
+  return (
+    <ManagerContext value={manager}>
+      <BundleContext value={bundle}>{children}</BundleContext>
+    </ManagerContext>
+  );
+}
+
+/** Renders children only while a protected bundle exists. */
+export function ProtectedStoresGate({
+  fallback = null,
+  children,
+}: {
+  fallback?: ReactNode;
+  children: ReactNode;
+}) {
+  const manager = useContext(ManagerContext);
+  if (!manager) throw new Error('ProtectedStoresGate must be used inside ProtectedStoresProvider');
+  const bundle = useContext(BundleContext);
+  return bundle ? <>{children}</> : <>{fallback}</>;
+}
+
+/** Programming error to call outside a gate: throws. */
+export function useProtectedStores(): ProtectedStores {
+  const bundle = useContext(BundleContext);
+  if (!bundle) throw new Error('useProtectedStores must be used inside ProtectedStoresGate');
+  return bundle;
+}

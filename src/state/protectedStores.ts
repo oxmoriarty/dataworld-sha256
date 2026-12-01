@@ -1,0 +1,106 @@
+import { createProvenanceStore } from './provenance';
+import { createScenarioStore } from './scenario';
+import { sessionUserId, type SessionState } from './session';
+import type { Listener, ReadableStore } from './store';
+import { createSyncStore } from './sync';
+import { createViewStore } from './view';
+import { createWalletStore } from './wallet';
+import { createWorldStore } from './world';
+
+/** Stores that exist only while a user is signed in. */
+export interface ProtectedStores {
+  readonly userId: string;
+  readonly world: ReturnType<typeof createWorldStore>;
+  readonly scenario: ReturnType<typeof createScenarioStore>;
+  readonly view: ReturnType<typeof createViewStore>;
+  readonly provenance: ReturnType<typeof createProvenanceStore>;
+  readonly wallet: ReturnType<typeof createWalletStore>;
+  readonly sync: ReturnType<typeof createSyncStore>;
+  /** Destroys every member store so late async writes are dropped. */
+  destroy: () => void;
+}
+
+export function createProtectedStores(userId: string): ProtectedStores {
+  const world = createWorldStore();
+  const scenario = createScenarioStore();
+  const view = createViewStore();
+  const provenance = createProvenanceStore();
+  const wallet = createWalletStore();
+  const sync = createSyncStore();
+  const members: readonly { destroy: () => void }[] = [
+    world,
+    scenario,
+    view,
+    provenance,
+    wallet,
+    sync,
+  ];
+  return {
+    userId,
+    world,
+    scenario,
+    view,
+    provenance,
+    wallet,
+    sync,
+    destroy() {
+      for (const store of members) store.destroy();
+    },
+  };
+}
+
+export interface ProtectedStoresManager {
+  start: () => void;
+  stop: () => void;
+  getSnapshot: () => ProtectedStores | null;
+  subscribe: (listener: Listener) => () => void;
+}
+
+export function createProtectedStoresManager(
+  session: ReadableStore<SessionState>,
+  factory: (userId: string) => ProtectedStores = createProtectedStores,
+): ProtectedStoresManager {
+  let bundle: ProtectedStores | null = null;
+  let unsubscribeSession: (() => void) | null = null;
+  const listeners = new Set<Listener>();
+
+  const emit = (): void => {
+    for (const listener of [...listeners]) listener();
+  };
+
+  const sync = (): void => {
+    const userId = sessionUserId(session.getState());
+    if ((bundle?.userId ?? null) === userId) return;
+    const old = bundle;
+    bundle = userId === null ? null : factory(userId);
+    old?.destroy();
+    emit();
+  };
+
+  return {
+    start() {
+      if (unsubscribeSession) return;
+      unsubscribeSession = session.subscribe(sync);
+      sync();
+    },
+    stop() {
+      unsubscribeSession?.();
+      unsubscribeSession = null;
+      if (bundle) {
+        bundle.destroy();
+        bundle = null;
+        emit();
+      }
+    },
+    getSnapshot: () => bundle,
+    subscribe(listener) {
+      const entry: Listener = () => {
+        listener();
+      };
+      listeners.add(entry);
+      return () => {
+        listeners.delete(entry);
+      };
+    },
+  };
+}

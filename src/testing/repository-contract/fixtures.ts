@@ -1,0 +1,119 @@
+import type {
+  AnchorTx,
+  Hex,
+  NewProvenanceEvent,
+  NewScenario,
+  NewWorld,
+  VerificationCheck,
+} from '../../core/model/types';
+
+const ADDRESS_A: Hex = `0x${'a'.repeat(40)}`;
+const ADDRESS_B: Hex = `0x${'b'.repeat(40)}`;
+
+/** A 32-byte hash made from one hex digit, e.g. hash('1'). */
+export function hash(digit: string): Hex {
+  return `0x${digit.repeat(64)}`;
+}
+
+function attrs(values: Record<string, string>): Record<string, string> {
+  return Object.assign(Object.create(null) as Record<string, string>, values);
+}
+
+export function makeWorld(overrides: Partial<NewWorld> = {}): NewWorld {
+  return {
+    id: 'world-1',
+    name: 'Test world',
+    description: 'A small supply chain',
+    sourceLabel: 'Sample copy',
+    isSynthetic: true,
+    schemaVersion: 1,
+    flowTypes: ['goods'],
+    entities: [
+      {
+        key: 'a',
+        type: 'supplier',
+        typeLabel: 'Supplier',
+        name: 'Alpha',
+        attributes: attrs({ region: 'north' }),
+      },
+      { key: 'b', type: 'factory', typeLabel: 'Factory', name: 'Beta', attributes: attrs({}) },
+      { key: 'c', type: 'store', typeLabel: 'Store', name: 'Gamma', attributes: attrs({}) },
+    ],
+    relationships: [
+      {
+        key: 'r1',
+        type: 'supplies',
+        typeLabel: 'Supplies',
+        source: 'a',
+        destination: 'b',
+        attributes: attrs({}),
+      },
+      {
+        key: 'r2',
+        type: 'supplies',
+        typeLabel: 'Supplies',
+        source: 'b',
+        destination: 'c',
+        attributes: attrs({}),
+      },
+    ],
+    ...overrides,
+  };
+}
+
+export function makeScenario(overrides: Partial<NewScenario> = {}): NewScenario {
+  return {
+    id: 'scenario-1',
+    worldId: 'world-1',
+    name: 'Alpha offline',
+    changes: [{ kind: 'set_state', entityKey: 'a', state: 'offline' }],
+    flowTypes: ['goods'],
+    ...overrides,
+  };
+}
+
+/** `digit` makes the id and event hash unique: makeEvent('1') and makeEvent('2') never collide. */
+export function makeEvent(
+  digit = '1',
+  overrides: Partial<NewProvenanceEvent> = {},
+): NewProvenanceEvent {
+  return {
+    id: `event-${digit}`,
+    type: 'scenario_report',
+    worldId: 'world-1',
+    schemaVersion: 1,
+    canonicalJson: `{"n":"${digit}"}`,
+    salt: `0x${'11'.repeat(16)}`,
+    eventHash: hash(digit),
+    ...overrides,
+  };
+}
+
+export function makeTransaction(digit = '1', overrides: Partial<AnchorTx> = {}): AnchorTx {
+  return {
+    id: `tx-${digit}`,
+    txHash: hash(digit),
+    chainId: 84532,
+    contract: ADDRESS_A,
+    submitter: ADDRESS_B,
+    submittedAt: 1000,
+    receipt: 'pending',
+    ...overrides,
+  };
+}
+
+export function makeVerification(
+  digit = '1',
+  overrides: Partial<VerificationCheck> = {},
+): VerificationCheck {
+  return {
+    id: `check-${digit}`,
+    checkedAt: 2000,
+    chainId: 84532,
+    contract: ADDRESS_A,
+    submitter: ADDRESS_B,
+    blockNumber: '123',
+    result: 'match',
+    ...overrides,
+  };
+}

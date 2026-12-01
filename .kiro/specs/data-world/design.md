@@ -142,11 +142,14 @@ src/
   core/                  # pure TS: no React, viem, supabase, idb, papaparse, DOM, network
     model/ graph/ ingest/ simulation/ impact/ events/ backup/ layout/ (layout: override merge rules)
   adapters/
+    memory/              # in-memory test and development implementation of the repositories
     cloud/               # supabase client, auth, repositories, row mappers, storage, error classifier
     local/               # IndexedDB schema, per-user databases, repositories, outbox store
     chain/               # chain config, wallet discovery + session, publicClient, anchor, verify, errors
     csv/ layout/ flow/
+  state/                 # stores (session, world, scenario, view, provenance, wallet, sync) and React bindings
   services/
+    repositories/        # World, Scenario and Provenance repository interfaces
     auth/                # AuthService interface, session store, route guard logic, recovery flow
     sync/                # outbox runner, pull, conflict rules, status, leader election
     storage/             # reconciliation
@@ -201,7 +204,7 @@ Enforced rules: a dependency test blocks forbidden imports in `core/**` (R-3.1).
 ## 3. Application design
 
 ### 3.1 State
-Small context stores with `useSyncExternalStore` (no state library unless boilerplate grows, decided in P1.4): `SessionStore`, `WorldStore` (list of worlds with location and sync state, active world), `ScenarioStore`, `ViewStore`, `ProvenanceStore`, `WalletStore`, `SyncStore`. The core graph is immutable. Scenario results are derived: `simulate(world, disruptions, options)`. Protected stores are created only after the session store reports a user, and are destroyed when it does not.
+Small context stores with `useSyncExternalStore` (decided in P1.4: no state library, since the stores are small and plain external stores cover the need; see `docs/state-and-repositories.md`): `SessionStore`, `WorldStore` (list of worlds with location and sync state, active world), `ScenarioStore`, `ViewStore`, `ProvenanceStore`, `WalletStore`, `SyncStore`. The core graph is immutable. Scenario results are derived: `simulate(world, disruptions, options)`. Protected stores are created only after the session store reports a user, and are destroyed when it does not.
 
 ### 3.2 Navigation
 Single-page app. Public pages: landing, registration, verify email, login, forgot password, reset password, privacy notice. Protected area under `/app/`: Dashboard, Explorer, Import, Scenario Lab, Reports, Provenance, Verify (standalone verifier), Backup & Data, Account. A world switcher in the header lists the bundled sample, cloud worlds (with sync badge) and local drafts. A global sync indicator and a wallet chip sit in the header.

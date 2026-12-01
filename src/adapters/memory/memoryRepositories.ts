@@ -1,0 +1,316 @@
+/**
+ * In-memory repositories. TEMPORARY and NON-PERSISTENT: data lives only in the object returned by
+ * `createInMemoryRepositories` and is lost when it is dropped. This is never cloud or local
+ * persistence, and nothing stored here is an anchored transaction. Use it for tests, previews
+ * and as the reference implementation for the repository contract suite.
+ *
+ * Each call creates isolated state (no module-level mutable state). Stored values are deep-frozen
+ * copies, so callers can neither mutate stored data nor be affected by later changes to inputs.
+ */
+import { deepEqual, frozenCopy } from '../../core/model/immutable';
+import type {
+  AnchorTx,
+  ProvenanceEvent,
+  Scenario,
+  ScenarioChange,
+  World,
+  WorldSummary,
+} from '../../core/model/types';
+import {
+  validateAnchorTx,
+  validateNewProvenanceEvent,
+  validateNewScenario,
+  validateNewWorld,
+  validateReceiptUpdate,
+  validateScenarioPatch,
+  validateVerificationCheck,
+  validateWorldMetadataPatch,
+} from '../../core/model/validate';
+import { conflict, err, integrity, notFound, ok, validation } from '../../core/result';
+import type {
+  ProvenanceRepository,
+  RepositorySet,
+  ScenarioRepository,
+  WorldRepository,
+} from '../../services/repositories';
+
+export interface InMemoryOptions {
+  /** Clock for server-assigned `createdAt`. Defaults to `Date.now`. */
+  readonly now?: () => number;
+}
+
+interface State {
+  readonly now: () => number;
+  readonly worlds: Map<string, World>;
+  readonly scenarios: Map<string, Scenario>;
+  readonly events: Map<string, ProvenanceEvent>;
+}
+
+function withoutKeys<T extends object, K extends keyof T>(
+  value: T,
+  keys: readonly K[],
+): Omit<T, K> {
+  const out = { ...value };
+  for (const k of keys) Reflect.deleteProperty(out, k);
+  return out;
+}
+
+function summarize(w: World): WorldSummary {
+  const { entities, relationships, ...rest } = w;
+  return frozenCopy({
+    ...rest,
+    entityCount: entities.length,
+    relationshipCount: relationships.length,
+  });
+}
+
+function unknownEntities(world: World, changes: readonly ScenarioChange[]) {
+  const keys = new Set(world.entities.map((e) => e.key));
+  return changes.flatMap((c, i) =>
+    keys.has(c.entityKey)
+      ? []
+      : [{ field: `changes[${String(i)}].entityKey`, issue: 'unknown_entity' }],
+  );
+}
+
+function worldRepository(s: State): WorldRepository {
+  return {
+    createWorld: (input) => {
+      const v = validateNewWorld(input);
+      if (!v.ok) return Promise.resolve(v);
+      if (s.worlds.has(v.value.id))
+        return Promise.resolve(err(conflict('world', 'already_exists')));
+      const world = frozenCopy<World>({ ...v.value, revision: 1, createdAt: s.now() });
+      s.worlds.set(world.id, world);
+      return Promise.resolve(ok(world));
+    },
+    getWorld: (id) => {
+      const w = s.worlds.get(id);
+      return Promise.resolve(w ? ok(w) : err(notFound('world', id)));
+    },
+    listWorlds: () => Promise.resolve(ok([...s.worlds.values()].map(summarize))),
+    updateWorldMetadata: (id, patch, expectedRevision) => {
+      const v = validateWorldMetadataPatch(patch);
+      if (!v.ok) return Promise.resolve(v);
+      const w = s.worlds.get(id);
+      if (!w) return Promise.resolve(err(notFound('world', id)));
+      if (w.revision !== expectedRevision) {
+        return Promise.resolve(err(conflict('world', 'revision_mismatch')));
+      }
+      const rest = withoutKeys(w, ['description']);
+      const p = v.value;
+      const description =
+        p.description === undefined ? w.description : (p.description ?? undefined);
+      const next = frozenCopy<World>({
+        ...rest,
+        ...(description === undefined ? {} : { description }),
+        name: p.name ?? w.name,
+        flowTypes: p.flowTypes ?? w.flowTypes,
+        revision: w.revision + 1,
+      });
+      s.worlds.set(id, next);
+      return Promise.resolve(ok(summarize(next)));
+    },
+    deleteWorld: (id) => {
+      if (!s.worlds.delete(id)) return Promise.resolve(err(notFound('world', id)));
+      for (const [sid, sc] of s.scenarios) if (sc.worldId === id) s.scenarios.delete(sid);
+      for (const [eid, ev] of s.events) {
+        if (ev.worldId === id) s.events.set(eid, frozenCopy({ ...ev, worldId: null }));
+      }
+      return Promise.resolve(ok(undefined));
+    },
+  };
+}
+
+function scenarioRepository(s: State): ScenarioRepository {
+  return {
+    createScenario: (input) => {
+      const v = validateNewScenario(input);
+      if (!v.ok) return Promise.resolve(v);
+      const world = s.worlds.get(v.value.worldId);
+      if (!world) return Promise.resolve(err(notFound('world', v.value.worldId)));
+      const issues = unknownEntities(world, v.value.changes);
+      if (issues.length > 0) return Promise.resolve(err(validation(issues)));
+      if (s.scenarios.has(v.value.id)) {
+        return Promise.resolve(err(conflict('scenario', 'already_exists')));
+      }
+      const sc = frozenCopy<Scenario>({ ...v.value, revision: 1 });
+      s.scenarios.set(sc.id, sc);
+      return Promise.resolve(ok(sc));
+    },
+    getScenario: (id) => {
+      const sc = s.scenarios.get(id);
+      return Promise.resolve(sc ? ok(sc) : err(notFound('scenario', id)));
+    },
+    listScenarios: (worldId) => {
+      if (!s.worlds.has(worldId)) return Promise.resolve(err(notFound('world', worldId)));
+      return Promise.resolve(ok([...s.scenarios.values()].filter((x) => x.worldId === worldId)));
+    },
+    updateScenario: (id, patch, expectedRevision) => {
+      const v = validateScenarioPatch(patch);
+      if (!v.ok) return Promise.resolve(v);
+      const sc = s.scenarios.get(id);
+      if (!sc) return Promise.resolve(err(notFound('scenario', id)));
+      if (sc.revision !== expectedRevision) {
+        return Promise.resolve(err(conflict('scenario', 'revision_mismatch')));
+      }
+      const world = s.worlds.get(sc.worldId);
+      if (world && v.value.changes) {
+        const issues = unknownEntities(world, v.value.changes);
+        if (issues.length > 0) return Promise.resolve(err(validation(issues)));
+      }
+      const next = frozenCopy<Scenario>({
+        ...sc,
+        name: v.value.name ?? sc.name,
+        changes: v.value.changes ?? sc.changes,
+        flowTypes: v.value.flowTypes ?? sc.flowTypes,
+        revision: sc.revision + 1,
+      });
+      s.scenarios.set(id, next);
+      return Promise.resolve(ok(next));
+    },
+    deleteScenario: (id) =>
+      Promise.resolve(s.scenarios.delete(id) ? ok(undefined) : err(notFound('scenario', id))),
+  };
+}
+
+function eventContent(e: ProvenanceEvent): unknown {
+  return withoutKeys(e, ['createdAt', 'transactions', 'verifications']);
+}
+
+function findTransaction(
+  s: State,
+  id: string,
+): { event: ProvenanceEvent; tx: AnchorTx } | undefined {
+  for (const event of s.events.values()) {
+    const tx = event.transactions.find((t) => t.id === id);
+    if (tx) return { event, tx };
+  }
+  return undefined;
+}
+
+function provenanceRepository(s: State): ProvenanceRepository {
+  return {
+    appendEvent: (input) => {
+      const v = validateNewProvenanceEvent(input);
+      if (!v.ok) return Promise.resolve(v);
+      const existing = s.events.get(v.value.id);
+      if (existing) {
+        return Promise.resolve(
+          deepEqual(eventContent(existing), v.value)
+            ? ok(existing)
+            : err(integrity('provenance_event', v.value.id)),
+        );
+      }
+      if (v.value.worldId !== null && !s.worlds.has(v.value.worldId)) {
+        return Promise.resolve(err(notFound('world', v.value.worldId)));
+      }
+      for (const e of s.events.values()) {
+        if (e.eventHash === v.value.eventHash) {
+          return Promise.resolve(err(conflict('provenance_event', 'already_exists')));
+        }
+      }
+      const ev = frozenCopy<ProvenanceEvent>({
+        ...v.value,
+        createdAt: s.now(),
+        transactions: [],
+        verifications: [],
+      });
+      s.events.set(ev.id, ev);
+      return Promise.resolve(ok(ev));
+    },
+    getEvent: (id) => {
+      const e = s.events.get(id);
+      return Promise.resolve(e ? ok(e) : err(notFound('provenance_event', id)));
+    },
+    listEvents: (filter) => {
+      const all = [...s.events.values()];
+      const worldId = filter?.worldId;
+      return Promise.resolve(
+        ok(worldId === undefined ? all : all.filter((e) => e.worldId === worldId)),
+      );
+    },
+    deleteEvent: (id) =>
+      Promise.resolve(s.events.delete(id) ? ok(undefined) : err(notFound('provenance_event', id))),
+    addTransaction: (eventId, transaction) => {
+      const v = validateAnchorTx(transaction);
+      if (!v.ok) return Promise.resolve(v);
+      const event = s.events.get(eventId);
+      if (!event) return Promise.resolve(err(notFound('provenance_event', eventId)));
+      const found = findTransaction(s, v.value.id);
+      if (found) {
+        const same = found.event.id === eventId && deepEqual(found.tx, v.value);
+        return Promise.resolve(
+          same ? ok(found.tx) : err(integrity('anchor_transaction', v.value.id)),
+        );
+      }
+      for (const e of s.events.values()) {
+        if (e.transactions.some((t) => t.txHash === v.value.txHash)) {
+          return Promise.resolve(err(conflict('anchor_transaction', 'already_exists')));
+        }
+      }
+      const tx = frozenCopy(v.value);
+      s.events.set(eventId, frozenCopy({ ...event, transactions: [...event.transactions, tx] }));
+      return Promise.resolve(ok(tx));
+    },
+    updateTransactionReceipt: (transactionId, update) => {
+      const v = validateReceiptUpdate(update);
+      if (!v.ok) return Promise.resolve(v);
+      const found = findTransaction(s, transactionId);
+      if (!found) return Promise.resolve(err(notFound('anchor_transaction', transactionId)));
+      const { event, tx } = found;
+      if (tx.receipt !== 'pending') {
+        const same = tx.receipt === v.value.receipt && tx.blockNumber === v.value.blockNumber;
+        return Promise.resolve(
+          same ? ok(tx) : err(conflict('anchor_transaction', 'invalid_transition')),
+        );
+      }
+      const rest = withoutKeys(tx, ['blockNumber']);
+      const next = frozenCopy<AnchorTx>({
+        ...rest,
+        receipt: v.value.receipt,
+        ...(v.value.blockNumber === undefined ? {} : { blockNumber: v.value.blockNumber }),
+      });
+      s.events.set(
+        event.id,
+        frozenCopy({
+          ...event,
+          transactions: event.transactions.map((t) => (t.id === tx.id ? next : t)),
+        }),
+      );
+      return Promise.resolve(ok(next));
+    },
+    addVerification: (eventId, check) => {
+      const v = validateVerificationCheck(check);
+      if (!v.ok) return Promise.resolve(v);
+      const event = s.events.get(eventId);
+      if (!event) return Promise.resolve(err(notFound('provenance_event', eventId)));
+      for (const e of s.events.values()) {
+        const prior = e.verifications.find((x) => x.id === v.value.id);
+        if (prior) {
+          const same = e.id === eventId && deepEqual(prior, v.value);
+          return Promise.resolve(
+            same ? ok(prior) : err(integrity('verification_check', v.value.id)),
+          );
+        }
+      }
+      const vc = frozenCopy(v.value);
+      s.events.set(eventId, frozenCopy({ ...event, verifications: [...event.verifications, vc] }));
+      return Promise.resolve(ok(vc));
+    },
+  };
+}
+
+export function createInMemoryRepositories(options: InMemoryOptions = {}): RepositorySet {
+  const state: State = {
+    now: options.now ?? (() => Date.now()),
+    worlds: new Map(),
+    scenarios: new Map(),
+    events: new Map(),
+  };
+  return {
+    worlds: worldRepository(state),
+    scenarios: scenarioRepository(state),
+    provenance: provenanceRepository(state),
+  };
+}

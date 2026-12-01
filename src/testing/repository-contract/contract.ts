@@ -1,0 +1,591 @@
+/**
+ * Reusable repository contract suite. It registers vitest tests that use only the public
+ * repository interfaces and Result values, so any adapter (in-memory, IndexedDB, a Supabase fake)
+ * can run the same assertions. The factory must return a FRESH, isolated set for every call.
+ */
+import { describe, expect, it } from 'vitest';
+import type { AppError, Result } from '../../core/result';
+import type { RepositorySet } from '../../services/repositories';
+import {
+  hash,
+  makeEvent,
+  makeScenario,
+  makeTransaction,
+  makeVerification,
+  makeWorld,
+} from './fixtures';
+
+export type RepositoryFactory = () => RepositorySet | Promise<RepositorySet>;
+
+function value<T>(r: Result<T>): T {
+  if (!r.ok) throw new Error(`Expected ok, got ${r.error.kind}`);
+  return r.value;
+}
+
+function error<T>(r: Result<T>): AppError {
+  if (r.ok) throw new Error('Expected an error result');
+  return r.error;
+}
+
+function json<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
+/** Tries to mutate through a cast. It may throw (frozen) or succeed on a private copy. */
+function tryMutate(target: unknown, key: string): void {
+  try {
+    (target as Record<string, unknown>)[key] = 'mutated';
+  } catch {
+    // Frozen values throw in strict mode. Either outcome is allowed.
+  }
+}
+
+export function runWorldRepositoryContract(name: string, create: RepositoryFactory): void {
+  describe(`${name} WorldRepository contract`, () => {
+    it('creates and gets a world with server-assigned fields', async () => {
+      const { worlds } = await create();
+      const created = value(await worlds.createWorld(makeWorld()));
+      expect(created.revision).toBe(1);
+      expect(typeof created.createdAt).toBe('number');
+      expect(value(await worlds.getWorld('world-1'))).toEqual(created);
+      expect(created.entities).toHaveLength(3);
+    });
+
+    it('lists summaries in creation order with counts', async () => {
+      const { worlds } = await create();
+      value(await worlds.createWorld(makeWorld({ id: 'w-b', name: 'B' })));
+      value(await worlds.createWorld(makeWorld({ id: 'w-a', name: 'A' })));
+      const list = value(await worlds.listWorlds());
+      expect(list.map((w) => w.id)).toEqual(['w-b', 'w-a']);
+      expect(list[0]).toMatchObject({ entityCount: 3, relationshipCount: 2 });
+      expect('entities' in (list[0] ?? {})).toBe(false);
+    });
+
+    it('returns an empty list when there are no worlds', async () => {
+      const { worlds } = await create();
+      expect(value(await worlds.listWorlds())).toEqual([]);
+    });
+
+    it('rejects a duplicate id with conflict already_exists', async () => {
+      const { worlds } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      expect(error(await worlds.createWorld(makeWorld({ name: 'Other' })))).toMatchObject({
+        kind: 'conflict',
+        resource: 'world',
+        reason: 'already_exists',
+      });
+    });
+
+    it('returns not_found for a missing world', async () => {
+      const { worlds } = await create();
+      expect(error(await worlds.getWorld('nope'))).toMatchObject({
+        kind: 'not_found',
+        resource: 'world',
+      });
+      expect(error(await worlds.deleteWorld('nope')).kind).toBe('not_found');
+      expect(error(await worlds.updateWorldMetadata('nope', { name: 'x' }, 1)).kind).toBe(
+        'not_found',
+      );
+    });
+
+    it('rejects invalid worlds with validation issues that do not echo values', async () => {
+      const { worlds } = await create();
+      const secret = 'SECRET-VALUE-123';
+      const bad = makeWorld({ name: '', sourceLabel: secret.repeat(0) });
+      const e = error(await worlds.createWorld(bad));
+      expect(e.kind).toBe('validation');
+      if (e.kind === 'validation') expect(e.issues.some((i) => i.field === 'name')).toBe(true);
+      const badRel = makeWorld({
+        relationships: [
+          { key: 'r', type: 't', typeLabel: 'T', source: 'a', destination: secret, attributes: {} },
+        ],
+      });
+      const e2 = error(await worlds.createWorld(badRel));
+      expect(JSON.stringify(e2)).not.toContain(secret);
+      expect(error(await worlds.createWorld(makeWorld({ schemaVersion: 2 as never }))).kind).toBe(
+        'validation',
+      );
+      expect(value(await worlds.listWorlds())).toEqual([]);
+    });
+
+    it('updates metadata and increments revision', async () => {
+      const { worlds } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      const updated = value(await worlds.updateWorldMetadata('world-1', { name: 'Renamed' }, 1));
+      expect(updated).toMatchObject({ name: 'Renamed', revision: 2 });
+      const cleared = value(await worlds.updateWorldMetadata('world-1', { description: null }, 2));
+      expect(cleared.revision).toBe(3);
+      expect(cleared.description).toBeUndefined();
+      const world = value(await worlds.getWorld('world-1'));
+      expect(world).toMatchObject({ name: 'Renamed', revision: 3 });
+      expect(world.entities).toHaveLength(3);
+    });
+
+    it('rejects a stale revision and an empty patch without changing data', async () => {
+      const { worlds } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await worlds.updateWorldMetadata('world-1', { name: 'Two' }, 1));
+      expect(
+        error(await worlds.updateWorldMetadata('world-1', { name: 'Stale' }, 1)),
+      ).toMatchObject({
+        kind: 'conflict',
+        reason: 'revision_mismatch',
+      });
+      expect(error(await worlds.updateWorldMetadata('world-1', {}, 2)).kind).toBe('validation');
+      expect(
+        error(await worlds.updateWorldMetadata('world-1', { name: 'x'.repeat(121) }, 2)).kind,
+      ).toBe('validation');
+      expect(value(await worlds.getWorld('world-1'))).toMatchObject({ name: 'Two', revision: 2 });
+    });
+
+    it('deletes a world', async () => {
+      const { worlds } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await worlds.deleteWorld('world-1'));
+      expect(error(await worlds.getWorld('world-1')).kind).toBe('not_found');
+      expect(value(await worlds.listWorlds())).toEqual([]);
+    });
+
+    it('isolates separately created sets', async () => {
+      const one = await create();
+      const two = await create();
+      value(await one.worlds.createWorld(makeWorld()));
+      expect(value(await two.worlds.listWorlds())).toEqual([]);
+      expect(error(await two.worlds.getWorld('world-1')).kind).toBe('not_found');
+    });
+
+    it('does not let callers change stored data through returned values or inputs', async () => {
+      const { worlds } = await create();
+      const input = makeWorld();
+      const created = value(await worlds.createWorld(input));
+      tryMutate(created, 'name');
+      tryMutate(created.entities[0], 'name');
+      tryMutate(created.entities, '0');
+      (input as { name: string }).name = 'Changed after create';
+      const again = value(await worlds.getWorld('world-1'));
+      expect(again.name).toBe('Test world');
+      expect(again.entities[0]?.name).toBe('Alpha');
+      expect(again.entities).toHaveLength(3);
+    });
+
+    it('returns plain JSON-serializable data', async () => {
+      const { worlds } = await create();
+      const created = value(await worlds.createWorld(makeWorld()));
+      expect(json(created)).toEqual(created);
+      const list = value(await worlds.listWorlds());
+      expect(json(list)).toEqual(list);
+    });
+
+    it('is deterministic for the same operations', async () => {
+      const run = async () => {
+        const { worlds } = await create();
+        const results = [
+          await worlds.createWorld(makeWorld()),
+          await worlds.createWorld(makeWorld()),
+          await worlds.updateWorldMetadata('world-1', { name: 'N' }, 1),
+          await worlds.updateWorldMetadata('world-1', { name: 'M' }, 1),
+          await worlds.getWorld('missing'),
+        ];
+        return results.map((r) =>
+          r.ok ? { ok: true, revision: (r.value as { revision?: number }).revision } : r,
+        );
+      };
+      expect(await run()).toEqual(await run());
+    });
+  });
+}
+
+export function runScenarioRepositoryContract(name: string, create: RepositoryFactory): void {
+  describe(`${name} ScenarioRepository contract`, () => {
+    it('creates, gets and lists scenarios per world', async () => {
+      const { worlds, scenarios } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await worlds.createWorld(makeWorld({ id: 'world-2' })));
+      const created = value(await scenarios.createScenario(makeScenario()));
+      value(await scenarios.createScenario(makeScenario({ id: 'scenario-2', worldId: 'world-2' })));
+      value(await scenarios.createScenario(makeScenario({ id: 'scenario-3' })));
+      expect(created.revision).toBe(1);
+      expect(value(await scenarios.getScenario('scenario-1'))).toEqual(created);
+      const list = value(await scenarios.listScenarios('world-1'));
+      expect(list.map((s) => s.id)).toEqual(['scenario-1', 'scenario-3']);
+      expect(json(list)).toEqual(list);
+    });
+
+    it('returns not_found for a missing world or scenario', async () => {
+      const { scenarios } = await create();
+      expect(error(await scenarios.createScenario(makeScenario()))).toMatchObject({
+        kind: 'not_found',
+        resource: 'world',
+      });
+      expect(error(await scenarios.listScenarios('nope'))).toMatchObject({
+        kind: 'not_found',
+        resource: 'world',
+      });
+      expect(error(await scenarios.getScenario('nope'))).toMatchObject({
+        kind: 'not_found',
+        resource: 'scenario',
+      });
+      expect(error(await scenarios.deleteScenario('nope')).kind).toBe('not_found');
+      expect(error(await scenarios.updateScenario('nope', { name: 'x' }, 1)).kind).toBe(
+        'not_found',
+      );
+    });
+
+    it('rejects an unknown entity key, an invalid change and a duplicate id', async () => {
+      const { worlds, scenarios } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      const unknown = makeScenario({
+        changes: [{ kind: 'set_state', entityKey: 'zzz', state: 'offline' }],
+      });
+      expect(error(await scenarios.createScenario(unknown)).kind).toBe('validation');
+      const invalid = makeScenario({
+        changes: [{ kind: 'set_state', entityKey: 'a', state: 'online' as never }],
+      });
+      expect(error(await scenarios.createScenario(invalid)).kind).toBe('validation');
+      expect(error(await scenarios.createScenario(makeScenario({ name: '' }))).kind).toBe(
+        'validation',
+      );
+      value(await scenarios.createScenario(makeScenario()));
+      expect(error(await scenarios.createScenario(makeScenario()))).toMatchObject({
+        kind: 'conflict',
+        reason: 'already_exists',
+      });
+      expect(value(await scenarios.listScenarios('world-1'))).toHaveLength(1);
+    });
+
+    it('updates with revision checks', async () => {
+      const { worlds, scenarios } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await scenarios.createScenario(makeScenario()));
+      const updated = value(await scenarios.updateScenario('scenario-1', { name: 'Renamed' }, 1));
+      expect(updated).toMatchObject({ name: 'Renamed', revision: 2 });
+      expect(updated.changes).toHaveLength(1);
+      expect(
+        error(await scenarios.updateScenario('scenario-1', { name: 'Stale' }, 1)),
+      ).toMatchObject({
+        kind: 'conflict',
+        reason: 'revision_mismatch',
+      });
+      expect(error(await scenarios.updateScenario('scenario-1', {}, 2)).kind).toBe('validation');
+      expect(
+        error(
+          await scenarios.updateScenario(
+            'scenario-1',
+            { changes: [{ kind: 'set_state', entityKey: 'zzz', state: 'offline' }] },
+            2,
+          ),
+        ).kind,
+      ).toBe('validation');
+      expect(value(await scenarios.getScenario('scenario-1'))).toMatchObject({
+        name: 'Renamed',
+        revision: 2,
+      });
+    });
+
+    it('deletes a scenario and cascades when its world is deleted', async () => {
+      const { worlds, scenarios } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await scenarios.createScenario(makeScenario()));
+      value(await scenarios.createScenario(makeScenario({ id: 'scenario-2' })));
+      value(await scenarios.deleteScenario('scenario-2'));
+      expect(error(await scenarios.getScenario('scenario-2')).kind).toBe('not_found');
+      value(await worlds.deleteWorld('world-1'));
+      expect(error(await scenarios.getScenario('scenario-1')).kind).toBe('not_found');
+      expect(error(await scenarios.listScenarios('world-1')).kind).toBe('not_found');
+    });
+
+    it('does not let callers change stored scenarios', async () => {
+      const { worlds, scenarios } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      const input = makeScenario();
+      const created = value(await scenarios.createScenario(input));
+      tryMutate(created, 'name');
+      tryMutate(created.changes[0], 'entityKey');
+      (input as { name: string }).name = 'Changed';
+      expect(value(await scenarios.getScenario('scenario-1'))).toMatchObject({
+        name: 'Alpha offline',
+        changes: [{ entityKey: 'a' }],
+      });
+    });
+  });
+}
+
+export function runProvenanceRepositoryContract(name: string, create: RepositoryFactory): void {
+  describe(`${name} ProvenanceRepository contract`, () => {
+    it('appends, gets and lists events in append order', async () => {
+      const { worlds, provenance } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      const e1 = value(await provenance.appendEvent(makeEvent('1')));
+      value(await provenance.appendEvent(makeEvent('2')));
+      expect(e1).toMatchObject({ transactions: [], verifications: [] });
+      expect(typeof e1.createdAt).toBe('number');
+      expect(value(await provenance.getEvent('event-1'))).toEqual(e1);
+      expect(value(await provenance.listEvents()).map((e) => e.id)).toEqual(['event-1', 'event-2']);
+      expect(json(e1)).toEqual(e1);
+    });
+
+    it('filters by worldId, including null', async () => {
+      const { worlds, provenance } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await worlds.createWorld(makeWorld({ id: 'world-2' })));
+      value(await provenance.appendEvent(makeEvent('1')));
+      value(await provenance.appendEvent(makeEvent('2', { worldId: 'world-2' })));
+      value(await provenance.appendEvent(makeEvent('3', { worldId: null })));
+      const ids = async (f?: { worldId?: string | null }) =>
+        value(await provenance.listEvents(f)).map((e) => e.id);
+      expect(await ids({ worldId: 'world-1' })).toEqual(['event-1']);
+      expect(await ids({ worldId: 'world-2' })).toEqual(['event-2']);
+      expect(await ids({ worldId: null })).toEqual(['event-3']);
+      expect(await ids({})).toHaveLength(3);
+    });
+
+    it('treats an identical append as idempotent and different content as integrity', async () => {
+      const { worlds, provenance } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      const first = value(await provenance.appendEvent(makeEvent('1')));
+      const again = value(await provenance.appendEvent(makeEvent('1')));
+      expect(again).toEqual(first);
+      expect(value(await provenance.listEvents())).toHaveLength(1);
+      expect(
+        error(await provenance.appendEvent(makeEvent('1', { canonicalJson: '{"changed":true}' }))),
+      ).toMatchObject({ kind: 'integrity', resource: 'provenance_event' });
+      expect(value(await provenance.getEvent('event-1'))).toEqual(first);
+    });
+
+    it('rejects a different id with the same event hash', async () => {
+      const { worlds, provenance } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await provenance.appendEvent(makeEvent('1')));
+      expect(
+        error(await provenance.appendEvent(makeEvent('2', { eventHash: hash('1') }))),
+      ).toMatchObject({
+        kind: 'conflict',
+        reason: 'already_exists',
+      });
+    });
+
+    it('rejects a missing world and invalid events', async () => {
+      const { provenance } = await create();
+      expect(error(await provenance.appendEvent(makeEvent('1')))).toMatchObject({
+        kind: 'not_found',
+        resource: 'world',
+      });
+      expect(
+        error(
+          await provenance.appendEvent(makeEvent('1', { worldId: null, salt: 'nothex' as never })),
+        ).kind,
+      ).toBe('validation');
+      expect(
+        error(await provenance.appendEvent(makeEvent('1', { worldId: null, eventHash: '0x12' })))
+          .kind,
+      ).toBe('validation');
+      expect(
+        error(await provenance.appendEvent(makeEvent('1', { worldId: null, canonicalJson: '' })))
+          .kind,
+      ).toBe('validation');
+      expect(error(await provenance.getEvent('nope'))).toMatchObject({
+        kind: 'not_found',
+        resource: 'provenance_event',
+      });
+    });
+
+    it('keeps events with worldId null when the world is deleted', async () => {
+      const { worlds, provenance } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await provenance.appendEvent(makeEvent('1')));
+      value(await provenance.addTransaction('event-1', makeTransaction('1')));
+      value(await worlds.deleteWorld('world-1'));
+      const event = value(await provenance.getEvent('event-1'));
+      expect(event.worldId).toBeNull();
+      expect(event.transactions).toHaveLength(1);
+    });
+
+    it('records transactions and verifications on an event', async () => {
+      const { worlds, provenance } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await provenance.appendEvent(makeEvent('1')));
+      const tx = value(await provenance.addTransaction('event-1', makeTransaction('1')));
+      const check = value(await provenance.addVerification('event-1', makeVerification('1')));
+      expect(tx.receipt).toBe('pending');
+      const event = value(await provenance.getEvent('event-1'));
+      expect(event.transactions).toEqual([tx]);
+      expect(event.verifications).toEqual([check]);
+      expect(json(event)).toEqual(event);
+    });
+
+    it('validates and guards transaction recording', async () => {
+      const { provenance } = await create();
+      value(await provenance.appendEvent(makeEvent('1', { worldId: null })));
+      value(await provenance.appendEvent(makeEvent('2', { worldId: null })));
+      expect(error(await provenance.addTransaction('nope', makeTransaction('1')))).toMatchObject({
+        kind: 'not_found',
+        resource: 'provenance_event',
+      });
+      expect(
+        error(
+          await provenance.addTransaction('event-1', makeTransaction('1', { chainId: 1 as never })),
+        ).kind,
+      ).toBe('validation');
+      expect(
+        error(
+          await provenance.addTransaction('event-1', makeTransaction('1', { contract: '0xABC' })),
+        ).kind,
+      ).toBe('validation');
+      const tx = value(await provenance.addTransaction('event-1', makeTransaction('1')));
+      expect(value(await provenance.addTransaction('event-1', makeTransaction('1')))).toEqual(tx);
+      expect(
+        error(await provenance.addTransaction('event-1', makeTransaction('1', { submittedAt: 5 })))
+          .kind,
+      ).toBe('integrity');
+      expect(
+        error(
+          await provenance.addTransaction('event-2', makeTransaction('9', { txHash: hash('1') })),
+        ),
+      ).toMatchObject({ kind: 'conflict', reason: 'already_exists' });
+      expect(value(await provenance.getEvent('event-1')).transactions).toHaveLength(1);
+      expect(value(await provenance.getEvent('event-2')).transactions).toHaveLength(0);
+    });
+
+    it('guards verification recording', async () => {
+      const { provenance } = await create();
+      value(await provenance.appendEvent(makeEvent('1', { worldId: null })));
+      expect(error(await provenance.addVerification('nope', makeVerification('1'))).kind).toBe(
+        'not_found',
+      );
+      expect(
+        error(
+          await provenance.addVerification(
+            'event-1',
+            makeVerification('1', { result: 'x' as never }),
+          ),
+        ).kind,
+      ).toBe('validation');
+      const check = value(await provenance.addVerification('event-1', makeVerification('1')));
+      expect(value(await provenance.addVerification('event-1', makeVerification('1')))).toEqual(
+        check,
+      );
+      expect(
+        error(
+          await provenance.addVerification(
+            'event-1',
+            makeVerification('1', { result: 'mismatch' }),
+          ),
+        ).kind,
+      ).toBe('integrity');
+      expect(value(await provenance.getEvent('event-1')).verifications).toHaveLength(1);
+    });
+
+    it('moves receipts from pending to a terminal value only', async () => {
+      const { provenance } = await create();
+      value(await provenance.appendEvent(makeEvent('1', { worldId: null })));
+      value(await provenance.addTransaction('event-1', makeTransaction('1')));
+      const done = value(
+        await provenance.updateTransactionReceipt('tx-1', {
+          receipt: 'success',
+          blockNumber: '42',
+        }),
+      );
+      expect(done).toMatchObject({
+        receipt: 'success',
+        blockNumber: '42',
+        txHash: hash('1'),
+        submittedAt: 1000,
+      });
+      expect(
+        value(
+          await provenance.updateTransactionReceipt('tx-1', {
+            receipt: 'success',
+            blockNumber: '42',
+          }),
+        ),
+      ).toEqual(done);
+      for (const update of [
+        { receipt: 'reverted' as const, blockNumber: '42' },
+        { receipt: 'success' as const, blockNumber: '43' },
+        { receipt: 'success' as const },
+        { receipt: 'dropped' as const },
+      ]) {
+        expect(error(await provenance.updateTransactionReceipt('tx-1', update))).toMatchObject({
+          kind: 'conflict',
+          reason: 'invalid_transition',
+        });
+      }
+      expect(value(await provenance.getEvent('event-1')).transactions).toEqual([done]);
+    });
+
+    it('rejects invalid or unknown receipt updates', async () => {
+      const { provenance } = await create();
+      value(await provenance.appendEvent(makeEvent('1', { worldId: null })));
+      value(await provenance.addTransaction('event-1', makeTransaction('1')));
+      expect(
+        error(await provenance.updateTransactionReceipt('nope', { receipt: 'success' })),
+      ).toMatchObject({
+        kind: 'not_found',
+        resource: 'anchor_transaction',
+      });
+      expect(
+        error(await provenance.updateTransactionReceipt('tx-1', { receipt: 'pending' as never }))
+          .kind,
+      ).toBe('validation');
+      expect(
+        error(
+          await provenance.updateTransactionReceipt('tx-1', {
+            receipt: 'success',
+            blockNumber: 'abc',
+          }),
+        ).kind,
+      ).toBe('validation');
+      expect(value(await provenance.getEvent('event-1')).transactions[0]?.receipt).toBe('pending');
+    });
+
+    it('deletes an event with its transactions and verifications', async () => {
+      const { provenance } = await create();
+      value(await provenance.appendEvent(makeEvent('1', { worldId: null })));
+      value(await provenance.addTransaction('event-1', makeTransaction('1')));
+      value(await provenance.addVerification('event-1', makeVerification('1')));
+      value(await provenance.deleteEvent('event-1'));
+      expect(error(await provenance.getEvent('event-1')).kind).toBe('not_found');
+      expect(
+        error(await provenance.updateTransactionReceipt('tx-1', { receipt: 'success' })).kind,
+      ).toBe('not_found');
+      expect(error(await provenance.deleteEvent('event-1')).kind).toBe('not_found');
+      // The hash and transaction hash are free again.
+      value(await provenance.appendEvent(makeEvent('2', { worldId: null, eventHash: hash('1') })));
+      const event = value(await provenance.appendEvent(makeEvent('3', { worldId: null })));
+      value(await provenance.addTransaction(event.id, makeTransaction('1')));
+    });
+
+    it('has no way to update an event', async () => {
+      const { provenance } = await create();
+      for (const method of ['updateEvent', 'editEvent', 'setEventStatus', 'submitTransaction']) {
+        expect(method in provenance).toBe(false);
+      }
+    });
+
+    it('does not let callers change stored events', async () => {
+      const { provenance } = await create();
+      const input = makeEvent('1', { worldId: null });
+      const event = value(await provenance.appendEvent(input));
+      tryMutate(event, 'canonicalJson');
+      tryMutate(event.transactions, 'length');
+      (input as { canonicalJson: string }).canonicalJson = 'changed';
+      expect(value(await provenance.getEvent('event-1'))).toMatchObject({
+        canonicalJson: '{"n":"1"}',
+      });
+    });
+
+    it('isolates separately created sets', async () => {
+      const one = await create();
+      const two = await create();
+      value(await one.provenance.appendEvent(makeEvent('1', { worldId: null })));
+      expect(value(await two.provenance.listEvents())).toEqual([]);
+      value(await two.provenance.appendEvent(makeEvent('1', { worldId: null })));
+    });
+  });
+}
+
+export function runRepositoryContracts(name: string, create: RepositoryFactory): void {
+  runWorldRepositoryContract(name, create);
+  runScenarioRepositoryContract(name, create);
+  runProvenanceRepositoryContract(name, create);
+}
