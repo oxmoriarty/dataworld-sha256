@@ -1,6 +1,6 @@
-# Data World: Technical Design (Revision 3)
+# Data World: Technical Design (Revision 4)
 
-Status: DRAFT for review. Refers to requirement IDs in `requirements.md` and task IDs in `tasks.md`. No code, Supabase project, table, or contract exists yet. SQL and TypeScript shown here are illustrative design notes, not implementation, and have not been executed.
+Status: DRAFT for review. Refers to requirement IDs in `requirements.md` and task IDs in `tasks.md`. No code, Supabase project, table, Gmail account, SMTP configuration, or contract exists yet. Decisions D1 to D5 are defined in `requirements.md` section 21, and open technical issues OT-1 to OT-5 in section 20. SQL and TypeScript shown here are illustrative design notes, not implementation, and have not been executed.
 
 ## 1. Stack
 
@@ -40,8 +40,9 @@ Re-evaluate TypeScript 7 when `typescript-eslint` supports it. The contracts wor
 | Contracts | Solidity (pinned 0.8.x, to select in P9.1), Hardhat 3.23.0 | | |
 | Hardhat plugins | @nomicfoundation/hardhat-toolbox-viem 5.0.7 | | Its peers include `hardhat ^3.8.0`, `viem ^2.47.6`, hardhat-viem, ignition (+viem), verify, keystore, network-helpers, viem-assertions, node-test-runner. |
 | Static analysis | Slither | | Run locally. |
-| Database tooling | Supabase CLI (`supabase` 3.4.0 on npm) | | Optional. Migrations are plain SQL and can also be applied from the dashboard SQL editor (Q3). |
-| Web deploy | Vercel (static, with SPA rewrite to `index.html`) | | No server functions. |
+| Database tooling | Supabase CLI (`supabase` 3.4.0 on npm) | | Optional. Migrations are plain SQL that the project owner applies with this CLI or the dashboard SQL editor (D3). No CI job or deployment holds database credentials. |
+| Web deploy | Vercel (static, with SPA rewrite to `index.html`), default Vercel domain | | No server functions. No custom domain is purchased. Output directory is the build output only. |
+| Auth email | Gmail SMTP (`smtp.gmail.com`, port 587, STARTTLS) configured in Supabase Auth | n/a | No package and no code. The project owner enters the settings in the dashboard (D1, R-13.10). |
 
 No new package is added for authentication, wallet management, sync coordination (Web Locks and BroadcastChannel are browser APIs) or reconciliation.
 
@@ -65,6 +66,10 @@ Read on 2026-12-01. Search-result content was paraphrased.
 | Storage policies use RLS on `storage.objects`; helper functions exist for policies; deleting storage rows by SQL orphans the objects; `list()` slows with many objects, so listings should be prefix-scoped. | [Storage Access Control](https://supabase.com/docs/guides/storage/security/access-control), [Helper functions](https://supabase.com/docs/guides/storage/schema/helper-functions), [orphaned objects KB](https://supabase.com/kb/troubleshooting/storage-unexpectedly-high-usage-or-exceed_storage_size_quota-errors-ae21a5), [Storage optimizations](https://supabase.com/docs/guides/storage/production/scaling) |
 | A free database at its size cap reportedly still serves reads and refuses writes that would grow it. A free project over its storage quota reportedly has Storage API calls return HTTP 402, including deletes. | Secondary sources: [Prisma overview](https://www.prisma.io/postgres/free-database-out-of-storage), [GitHub discussion 51513](https://github.com/orgs/supabase/discussions/51513). **Not official. Verify.** |
 | Hardhat 3: networks `edr-simulated` or `http`; `chainType` `l1`, `op` or `generic`; secrets via `configVariable`; keystore plugin; Ignition recommended; Ledger via plugin; verification is a separate plugin. | [Hardhat configuration](https://hardhat.org/docs/reference/configuration), [Configuration variables](https://hardhat.org/docs/guides/configuration-variables), [Deployment](https://hardhat.org/docs/guides/deployment), [Ignition with Ledger](https://hardhat.org/ignition/docs/guides/ledger) |
+| Gmail outgoing SMTP: `smtp.gmail.com` port 465 with implicit SSL/TLS, or port 587 with STARTTLS. Gmail's daily sending limit is up to 500 messages for a personal account (2,000 for a paid Workspace account), up to 100 recipients per message over SMTP, over a rolling 24 hours, per user and shared across all clients using the account. | [Google: IMAP, POP and SMTP for Gmail](https://developers.google.com/workspace/gmail/imap/imap-smtp) |
+| After a send limit is reached, sending can resume within about 1 to 24 hours. | [Google: Limits for sending and getting mail](https://support.google.com/mail/answer/22839) |
+| An app password is a 16-digit passcode that needs 2-Step Verification. Google says app passwords are not recommended and unnecessary in most cases (it recommends "Sign in with Google"). They cannot be created for accounts with 2-Step Verification only for security keys, work or school accounts, or accounts with Advanced Protection. They are revoked when the Google account password changes. Each is shown once. | [Google: Sign in with app passwords](https://support.google.com/accounts/answer/185833) |
+| Supabase custom SMTP takes host, port, user, password and sender (also settable through the Management API). After custom SMTP is enabled a project limit of 30 messages per hour applies and can be changed. Supabase advises short transactional emails, avoiding user-provided data and application or blockchain wording (spam classification), and recommends CAPTCHA against sign-up abuse (not adopted here because it adds a third-party service). | [Supabase: custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) |
 
 **Not yet verified, to check at the task shown:**
 
@@ -83,9 +88,16 @@ Read on 2026-12-01. Search-result content was paraphrased.
 | Base Sepolia chain id (84532), public RPC URL, explorer URL, faucet pointers | P9.1 |
 | vite-plugin-pwa runtime behaviour with Vite 8 | P1.6 |
 | Wrapping `auth.uid()` as `(select auth.uid())` in policies | P16.2 |
+| Supabase Auth's SMTP client completes STARTTLS with `smtp.gmail.com:587` and accepts a Google App Password (OT-3) | P15.12 |
+| Exact Supabase Auth error codes and messages for rate limit, unauthorized address and SMTP failure on `signUp`, `resend` and `resetPasswordForEmail` (the table in 3.5.2 is provisional) (OT-3) | P15.10, P15.13 |
+| Expiry of verification codes and recovery links | P15.9 |
+| Whether authentication mail from a free Gmail sender reaches the inbox, and typical delay (OT-2) | P15.13, P15.14 |
+| Whether the chosen Google account is eligible for an App Password and the current Google guidance (OT-1) | P15.11 |
+| Free-plan pause and restore window, any backup or export, and what counts as activity (OT-4) | P16.16, P14.5 |
+| Order of the administrator account-removal procedure, in particular that removing the Auth user cascades to application rows and leaves Storage objects (R-19.8 AC5) | P14.7 |
 
 ### 1.4 Libraries deliberately not used
-wagmi, RainbowKit, WalletConnect (one wallet type suffices), Redux (small state), react-router (see 1.2), a UI kit, Zod (hand-written validators at boundaries), `@supabase/ssr` (server-side rendering helpers, not needed for a static SPA), Supabase Realtime, Edge Functions, any ORM, any third-party auth provider, any breach-check API, any CAPTCHA service.
+wagmi, RainbowKit, WalletConnect (one wallet type suffices), Redux (small state), react-router (see 1.2), a UI kit, Zod (hand-written validators at boundaries), `@supabase/ssr` (server-side rendering helpers, not needed for a static SPA), Supabase Realtime, Edge Functions, any ORM, any third-party auth provider, any breach-check API, any CAPTCHA service, any email API or SDK (authentication email goes only through the SMTP setting in Supabase Auth).
 
 ## 2. Architecture
 
@@ -110,6 +122,8 @@ wagmi, RainbowKit, WalletConnect (one wallet type suffices), Redux (small state)
 ```
 
 No server code of our own. No Edge Functions, Realtime or scheduled jobs. All authorization of data is enforced by Postgres RLS and Storage policies, never by the client.
+
+**Outbound email.** Supabase Auth sends verification and recovery emails over SMTP (port 587, STARTTLS) through the dedicated Gmail account entered in the project's protected Auth SMTP settings. The browser never talks to Gmail, and the credentials exist only in that Supabase configuration and the owner's password manager (D1, R-13.10).
 
 ### 2.2 Module boundaries (one-way dependencies)
 
@@ -149,7 +163,12 @@ supabase/
   migrations/            # ordered SQL files: schema, RLS, grants, triggers, storage
   tests/                 # access-control tests (R-19.1)
 docs/
-  auth-configuration.md  # dashboard settings that SQL cannot express (R-13.9)
+  auth-configuration.md  # dashboard settings that SQL cannot express, no credentials (R-13.9)
+  smtp-operations.md     # Gmail SMTP limits, restrictions, App Password rotation runbook (R-13.10 AC11)
+  migrations.md          # review checklist and application log kept by the project owner (R-14.6)
+  support-and-account-removal.md  # administrator procedure and user-facing guidance (R-19.8)
+scripts/
+  scan-dist              # public-asset scan of the build output (R-19.7)
 ```
 
 Enforced rules: a dependency test blocks forbidden imports in `core/**` (R-3.1). A build check fails if anything under `src/testing/` is reachable from the production entry point (R-13.5 AC4). `adapters/cloud` and `adapters/local` expose the same repository interfaces defined in `services`. Only `services/sync` imports both. UI code never imports `supabase-js` or `idb`. `app/public` never imports `app/protected`.
@@ -222,7 +241,7 @@ interface AuthService {
 | `expired` | Refresh failed for an authentication reason (revoked, signed out elsewhere, invalid refresh token) | none; "Sign in again"; database for U sealed |
 | `recovery` | Arrived from a password-recovery email | only the "Choose a new password" form |
 
-Transitions are driven by `onAuthStateChange` events, network status, and explicit actions. `getSession()` behaviour when offline with an expired token is unverified (1.3). If it errors on network failure the store keeps `authenticated-offline` provided a stored session record exists, and otherwise `unauthenticated`.
+Transitions are driven by `onAuthStateChange` events, network status, and explicit actions. `getSession()` behaviour when offline with an expired token is unverified (1.3). If it errors on network failure the store keeps `authenticated-offline` provided a stored session record exists, and otherwise `unauthenticated`. A refresh that fails because the Auth endpoint is unreachable or answers with server errors (outage, or a paused project) is treated like a network failure: the state stays `authenticated-offline` with a "Cloud unavailable" notice, and the cache is untouched. Only a definitive rejection (invalid or revoked refresh token) moves to `expired` (R-13.3 AC9, R-14.8 AC4).
 
 **Registration and verification flow.**
 1. Form validation (trimmed full name 1 to 100 characters, email format, password length and confirmation). The password never leaves the form component except in the `signUp` call.
@@ -249,7 +268,32 @@ Transitions are driven by `onAuthStateChange` events, network status, and explic
 **Account page.** Name edit (`updateUser({ data })`), change password (`updateUser`), sign out, sign out of all devices, Wallet panel, Data and Storage panel (stored-files check, delete data), privacy notice link. The password and tokens are never rendered.
 
 #### 3.5.1 Cache ownership
-`openUserDatabase(userId)` is the only way to open IndexedDB and requires a `SessionStore` value of `authenticated` or `authenticated-offline` for that exact id. No code path opens a database before a session exists (test: R-16.2 AC1). The database name is `dataworld:<userId>` (user ids are UUIDs, never emails or names). The outbox is inside it, each operation stamped with `userId`. The runner compares the stamp with the session user before executing (R-17.1 AC4). Sealing means "the app will not open this database". It is not encryption (Q4).
+`openUserDatabase(userId)` is the only way to open IndexedDB and requires a `SessionStore` value of `authenticated` or `authenticated-offline` for that exact id. No code path opens a database before a session exists (test: R-16.2 AC1). The database name is `dataworld:<userId>` (user ids are UUIDs, never emails or names). The outbox is inside it, each operation stamped with `userId`. The runner compares the stamp with the session user before executing (R-17.1 AC4). Sealing means "the app will not open this database". It is not encryption (D4).
+
+#### 3.5.2 Authentication email delivery (R-13.10, D1)
+
+**Configuration (a human action by the project owner, not performed by the app or the agent).** In the Supabase dashboard (Authentication, SMTP settings) the owner enters: host `smtp.gmail.com`, port `587`, STARTTLS, username `<dedicated-gmail-address>`, password the Google App Password, sender address `<dedicated-gmail-address>`, and a sender name. The Management API route is not used, because it would need an access token outside the dashboard. After saving, the owner reviews the Auth email rate limit in the dashboard (a default of 30 messages per hour applies and is adjustable) and keeps it low enough for the Gmail daily limit. The non-secret facts (which settings are on, the values of host, port and sender placeholder, the rate limit) are recorded in `docs/auth-configuration.md`. The App Password is never written there.
+
+**Prerequisites that Google controls (OT-1).** The Gmail account is an ordinary personal account with 2-Step Verification by phone or authenticator (not security-key-only, no Advanced Protection), and the App Password is created from the Google Account security page. Changing that Google account's password revokes the App Password, so the runbook (`docs/smtp-operations.md`) says to create a new one and update the Supabase setting. Nothing here works around a Google restriction. If Google stops offering app passwords or the account is ineligible, the issue is escalated as a new decision.
+
+**Message content.** Two templates only (confirmation and recovery), each short and neutral. Illustrative confirmation text: "Your verification code is {{ .Token }}. It expires soon. If you did not ask for this, ignore this email." plus one link to the app's verification page. No full name or other user data, no tagline, no marketing, no mention of blockchain or application features, and a short subject. The templates change rarely and in one step (Supabase guidance). Template text lives in `docs/auth-configuration.md` and is pasted into the dashboard by the owner.
+
+**Capacity.** The Gmail limit (about 500 messages per day for a personal account, shared across all clients) and Supabase's rate limit bound registrations and recoveries. Each registration uses one message, and each resend or recovery request uses another. The client cooldown (60 s) limits repeat requests from one browser. No CAPTCHA is added (Supabase recommends it against bots, but it would add a third-party service). The accepted consequence is that a burst of sign-up attempts can exhaust the day's allowance and delay legitimate users. The runbook states this and what to do.
+
+**Failure mapping** (`mapAuthEmailError`, in `adapters/cloud/auth`; the table is provisional until P15.10 and P15.13 confirm the real shapes, OT-3):
+
+| Signal | Applies to | Message shown | Notes |
+|---|---|---|---|
+| HTTP 429 or `over_email_send_rate_limit` | register, resend, recovery | "Too many emails have been sent right now. Wait a few minutes and try again." | Safe to show: not account dependent |
+| `email_address_not_authorized` or "Email address not authorized" | register, resend, recovery | "Registration is not open for this address yet." | Occurs only while custom SMTP is not configured |
+| No response (network error) | all | "We could not reach the service. Check your connection and try again." | Distinct from "Cloud unavailable" when the project answers with 5xx |
+| HTTP 5xx or SMTP failure (for example "Error sending confirmation email") | register, resend, recovery | "We could not confirm that the email was sent. If it does not arrive within a few minutes, use Resend or try again later. If it keeps failing, contact the administrator." | **Same text whether or not the account exists**, so a failure never acts as an account-existence oracle |
+| Invalid, expired or reused code | verify | specific message per case | |
+| Anything else | all | the same neutral text as the 5xx row | The raw error is never shown |
+
+The verification and recovery screens always show Resend (60 s cooldown), a line that the email can take a few minutes and may be in the spam folder, and no success claim until a valid code or link is used. Administrators see delivery failures in Supabase Auth logs and in notices sent to the Gmail account, and the runbook lists both.
+
+**Live tests** (P15.13, P15.14): register and recover with an address outside the project team and with an address at a different mail provider; record arrival time, spam placement, and the error shapes observed when a rate limit or a bad setting is provoked. Results are observations, not guarantees (OT-2).
 
 ### 3.6 Routes and route guard
 
@@ -381,7 +425,7 @@ Triggers (all `SECURITY INVOKER`; each has tests):
 
 There is **no** counting trigger, per-user limit, or quota function (R-14.5 AC1). A migration lint test greps for per-user count patterns and fails if one appears.
 
-`SECURITY DEFINER` functions: at most one, `delete_my_account()` **[PENDING Q2]**: `set search_path = ''`, deletes from `auth.users` where `id = auth.uid()` (cascade removes app data), `revoke execute ... from public, anon`, `grant execute ... to authenticated`. Storage objects must be removed beforehand through the Storage API, because Storage objects are not removed by database cascades.
+`SECURITY DEFINER` functions: none in version one. Account removal is administrator-handled (D2, R-19.8, procedure in 12.9). Removing the `auth.users` row cascades to every user-owned table through the `user_id` foreign keys, but Storage objects are not removed by database cascades, so the procedure removes objects through the Storage API first. Any later function with elevated privileges needs a design change, a listing here with its purpose, `set search_path = ''`, execute revoked from `public` and `anon`, and review.
 
 ### 4.4 Storage buckets and policies
 
@@ -476,7 +520,7 @@ Classification of a failed cloud call, by `classifyCloudError(err)` in `adapters
 | `unknown` | anything else | treated as `transient` three times, then `failed` |
 
 - Uploading worlds: on each sync, a world in `uploading` state with remaining local chunks gets those chunks enqueued. A cloud world in `uploading` state with no local copy, no outbox operations, and older than 24 hours is deleted by the owning client. A world blocked by capacity is never deleted for staleness.
-- Paused or unreachable Supabase: the first failing request after `online` yields `cloud_unavailable`, distinct from `offline`.
+- Paused or unreachable Supabase: the first failing request after `online` yields `cloud_unavailable`, distinct from `offline`. The same classification applies to Auth refresh failures that are network errors or server errors, so a paused project never turns into `expired` and never seals or purges the cache (3.5, R-13.3 AC9, R-14.8 AC4). While `cloud_unavailable`, the runner backs off as for `transient` and the UI shows "Cloud unavailable. The project may be paused or down."
 - Corrupt outbox record: moved to `quarantined`, listed in the diagnostics panel.
 - Persistent storage and quota handling per R-16.6.
 
@@ -500,7 +544,7 @@ A verification check marked restored is shown as historical and never as 'verifi
 Workbox (via vite-plugin-pwa) precaches only the public shell (landing and authentication pages). Protected bundles and the sample CSVs are cached by a runtime cache-first rule for same-origin static asset URLs only, after they are first loaded by an authenticated session. Runtime caching rules exclude every request to the Supabase host, the RPC host, and any `/auth/` path. Navigation requests fall back to the cached `index.html`. Update flow: "new version ready" toast; never auto-reload during sync. A test asserts there are no routes caching Supabase or RPC traffic.
 
 ### 5.8 Logout, expiry and user switching (R-13.3, R-16.5, R-16.7)
-`SessionStore` owns the active user id. On logout: dialog if the outbox is non-empty (export backup, logout anyway, cancel). After confirmation, close the database, then delete `dataworld:<userId>` (default) or seal it (option). Clear in-memory stores and wallet state. A BroadcastChannel message makes other tabs close their databases and rerun the route guard. On login of a different user, open that user's database; the previous user's database is not opened. The app can detect that another `dataworld:*` database exists using the list of database names (a name list is not a read of its content) and shows a neutral notice with a delete action.
+`SessionStore` owns the active user id. On logout: dialog if the outbox is non-empty (export backup, logout anyway, cancel). If the cloud is unreachable (offline, outage or a paused project), the dialog changes the default from purge to "keep on this device (sealed)", states that a purged cache cannot be rebuilt until the cloud returns, and purges only after explicit confirmation of that (R-16.5 AC5). After confirmation, close the database, then delete `dataworld:<userId>` (default) or seal it (option). Clear in-memory stores and wallet state. A BroadcastChannel message makes other tabs close their databases and rerun the route guard. On login of a different user, open that user's database; the previous user's database is not opened. The app can detect that another `dataworld:*` database exists using the list of database names (a name list is not a read of its content) and shows a neutral notice with a delete action.
 
 ### 5.9 Layout conflict resolution (R-4.2, R-17.4)
 
@@ -586,14 +630,43 @@ Each stage is a task group with its own tests. No stage starts before the previo
 | Stage | Scope | Acceptance (summary) |
 |---|---|---|
 | 1. Authenticated local persistence and cache ownership | Per-user IndexedDB, repositories, local drafts, cache-through reads, logout purge, expiry sealing, account switching, foreign-database notice | R-16.2, R-16.5, R-16.7 tests; user B never reads user A's data; no database before a session |
-| 2. Basic cloud persistence and retrieval | Online write-through saves and reads to Supabase (P16), chunked upload with `import_status`, row mappers, dataset hash check | Saves fail visibly when offline instead of queueing; integration tests on the test project |
+| 2. Basic cloud persistence and retrieval | Online write-through saves and reads to Supabase (P16), chunked upload with `import_status`, row mappers, dataset hash check | Saves fail visibly when offline instead of queueing; integration tests on the project with namespaced test accounts |
 | 3. Outbox and idempotent synchronization | Outbox store, operation registry, single-tab runner with "Sync now", push handlers, pull by revision, sync status UI | Replaying any operation twice leaves the same cloud state; offline edits appear after reconnect |
 | 4. Retry and failure handling | Error classifier, backoff, auth pause, capacity block, adaptive chunking, quarantine, abandoned-upload rules | Fault-injection tests for each class |
 | 5. Conflict detection and resolution | Revision CAS for metadata and scenarios, dialogs, layout rebase and previous-version recovery | Two-device tests for every class |
 | 6. Multi-tab coordination and recovery | Web Locks leader election, BroadcastChannel, requeue of abandoned `in_progress` operations, cross-tab logout | Two-tab tests: single runner, leader handover, no duplicates |
-| 7. Comprehensive integration testing | Fault injection end to end, two devices, account switching with queued operations, offline end-to-end, capacity scenarios | R-17.5 AC7, R-16.7 AC5, R-16.3 AC1 pass on the test project |
+| 7. Comprehensive integration testing | Fault injection end to end, two devices, account switching with queued operations, offline end-to-end, capacity scenarios | R-17.5 AC7, R-16.7 AC5, R-16.3 AC1 pass on the project with namespaced test accounts; includes a simulated multi-day project outage (R-14.8) |
 
 Stage 1 and stage 2 together deliver the "Supabase persistence" and "IndexedDB caching and offline behavior" milestones without the outbox. They must not contain any hidden queueing: a failed online save in stage 2 is reported, and the user's edit stays in the unsaved UI state or the local draft.
+
+### 5.13 Single Supabase project, migrations and project pausing (R-14.6, R-14.8, D3)
+
+**One project.** Auth, PostgreSQL, Storage and the SMTP setting live in a single free-plan project. There is no second environment to rehearse in, so risk is handled by process:
+- **Test accounts on the live project.** The access-control suite (R-19.1) runs on the project from the owner's machine. It creates users with the Auth admin API using a secret key that exists only in the owner's environment (never shared with the agent, never in CI), behind an explicit confirmation flag. Every account it creates has a recognizable prefix, every row and object it creates belongs to those accounts, and cleanup runs in a `finally` block. It records the ids it created and touches nothing else. It runs before real users exist and afterwards on demand around migrations.
+- **Optional rehearsal.** A local Supabase stack (needs Docker) may be used by the owner to rehearse a migration. It is optional and no task depends on it.
+
+**Migration process (no automation).**
+1. A migration file is written in `supabase/migrations/` and reviewed in a pull request. CI runs only static checks that need no database: RLS statements present for every new table, no `anon` grants, no counting trigger or constant, no `SECURITY DEFINER`, and a numeric order prefix.
+2. The owner reads the SQL against the checklist in `docs/migrations.md` (R-14.6 AC3).
+3. If the migration drops or rewrites data, the owner first exports the affected data (the app's "Export backup", or a database dump) and records that it exists. Whether the free plan has automatic backups is not assumed (OT-4).
+4. The owner applies it with the Supabase CLI or the dashboard SQL editor, in order, one migration at a time, and notes the result in the log in `docs/migrations.md`.
+5. The owner runs the access-control suite and records the result. Only then is the migration marked applied.
+6. Migrations are forward-only. A mistake is corrected by a new reviewed migration. No credential that can change the database is stored in CI, the repository, or the Vercel project.
+
+**Project pausing.** A free project pauses after a week of inactivity (R-14.7 AC1). Effects and behaviour:
+
+| Capability | While the project is paused | App behaviour |
+|---|---|---|
+| Registration, email verification, login, password recovery | Unavailable; no email is sent | Specific message; "Cloud unavailable" (not "Offline") |
+| Existing session | Refresh fails | State stays `authenticated-offline`; the user is not logged out and the cache is not sealed or purged (3.5) |
+| Cloud reads and writes, Storage, sync | Unavailable | Outbox waits; classification `cloud_unavailable`; cloud operations disabled with a reason (R-16.4) |
+| Local compute on cached worlds, reports, backup export | Works | Unchanged |
+| Event record creation | Works locally (queued) | Submit to Base Sepolia stays disabled, because persist-before-sign needs the cloud (R-8.9 AC2) |
+| Bundle verification | Works | Needs only the RPC |
+| Logout | Works | Default becomes keep-sealed (R-16.5 AC5) |
+| IndexedDB cache | Preserved | Shown as a local copy that is not backed up; the browser may evict it; "Export backup" is offered; `navigator.storage.persist` is requested (R-16.6) |
+
+The local cache is never presented as a replacement for the cloud backend. When the owner restores the project in the dashboard, sessions refresh (refresh tokens do not expire, 1.3), sync resumes, and the outbox drains with idempotent operations (R-17.1). If a project cannot be restored, the only copies are the user's exports and the cache. No keep-alive, scheduled ping or job is added (D3). The restore window is not promised (OT-4).
 
 ## 6. Ingestion pipeline
 
@@ -736,9 +809,9 @@ Optionally gzipped through the browser's `CompressionStream`. SHA-256 is for cor
 | Threat | Mitigation |
 |---|---|
 | Publishable key is public by design | Every table has RLS plus explicit grants; `anon` has none; access-control test suite (R-19.1). |
-| Secret or service-role key leak | Never in `src/`, never `VITE_`; CI secret scan for `sb_secret_` and service-role JWT shapes; test harness keys live outside the web build and target a non-production project. |
+| Secret or service-role key leak | Never in `src/`, never `VITE_`; CI secret scan for `sb_secret_` and service-role JWT shapes; test harness keys live only in the owner's environment, outside the web build and CI, behind a confirmation flag, because there is one project (5.13). |
 | Cross-tenant write via foreign keys | Composite FKs `(world_id, user_id)`; policies with `WITH CHECK`; tests insert into other users' worlds. |
-| Privilege escalation via `SECURITY DEFINER` | At most one function; `search_path = ''`; execute revoked from `public`/`anon`; listed and reviewed. |
+| Privilege escalation via `SECURITY DEFINER` | None in version one; migration lint rejects any. A later function needs a design change, `search_path = ''`, execute revoked from `public`/`anon`, listing and review. |
 | Views bypassing RLS | No views; if any are added, `security_invoker = true`. |
 | Storage path traversal or other-user folder access | First path segment equals `auth.uid()` in the policy; reserve-then-upload metadata check; no UPDATE policy; no public buckets; client `assertOwnPath` guard. |
 | Resource exhaustion by one account | Technical safeguards (5.10) and platform limits. No per-user quota. A single account can still consume shared capacity. This is accepted and handled by 5.10, with an administrator runbook. |
@@ -748,7 +821,12 @@ Optionally gzipped through the browser's `CompressionStream`. SHA-256 is for cor
 | Weak or breached passwords | Minimum length enforced by the project; leaked-password protection is paid and unavailable. Accepted and documented. |
 | Redirect abuse | Auth redirect URL allow-list limited to the app's origins; `next` parameter limited to `/app/` paths. Review wildcard preview URLs carefully. |
 | Free project paused or down | Cache-based offline use; "Cloud unavailable" state; backup exports. |
-| Salt and payloads readable by project admins | Documented (Q4), private from other users and the public. |
+| Salt and payloads readable by project admins | Accepted and disclosed (D4, 12.7): private from other users and the public, readable by authorized project administrators and the platform. No end-to-end encryption claim. |
+| SMTP credential exposure (Gmail address password, App Password) | Entered only in Supabase's protected Auth SMTP settings and the owner's password manager; never in repo, `VITE_` variables, CI, logs, docs, screenshots or messages to the agent; secret scan includes SMTP credential patterns (R-13.5 AC5, R-19.7). |
+| Compromise of the dedicated Gmail account | Dedicated to Auth email only, 2-Step Verification on, App Password revocable from the Google Account page, runbook for rotation (`docs/smtp-operations.md`). The account holds the recipient addresses of recent auth emails in its sent mail, which the privacy notice discloses. |
+| Auth email exhaustion by sign-up abuse | Supabase rate limits, UI cooldown, Gmail daily limit as a ceiling. No CAPTCHA (third-party). Accepted: a burst can delay legitimate registrations. Runbook explains how to respond without disabling email confirmation. |
+| Secrets or private data in public build output | `scan-dist` in CI and on the deployed site; allowlist of public `VITE_` values; no source maps; only the build output directory is deployed (12.8). |
+| Enumeration through email failures | One neutral message for server-side email failures, identical for existing and new accounts (3.5.2). |
 | Data at rest on device | IndexedDB is unencrypted; sealed per user; documented; logout purges by default. |
 
 ### 12.2 CSV, backups and bundles
@@ -763,7 +841,7 @@ Minimal surface, custom errors, pinned compiler, tests for duplicates and front-
 ### 12.5 Web delivery
 CSP: `default-src 'self'`, `connect-src 'self' https://<project-ref>.supabase.co <rpc-host>`, `img-src 'self' data:`, `frame-ancestors 'none'`; plus `X-Content-Type-Options`, `Referrer-Policy`. Lockfile committed, exact pins, `npm audit` in CI. Environment variables with `VITE_` are public: only `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_REGISTRY_ADDRESS`, `VITE_BASE_RPC_URL`.
 
-### 12.6 Limits of client-side gating (documented contradiction, for review)
+### 12.6 Limits of client-side gating (accepted limitation, D5)
 The requirement that no application functionality is anonymously accessible cannot be met literally by a static single-page app. What is enforced, and what is not:
 
 | Layer | Enforced | Mechanism |
@@ -773,7 +851,44 @@ The requirement that no application functionality is anonymously accessible cann
 | Offline cache | Yes against other app users | Per-user databases, sealing (R-16.7) |
 | Application code and bundled sample CSVs | **No** | Static files served by Vercel. Anyone with the URL can download them. They hold no user data. |
 
-Mitigations: protected code is in lazy chunks the public pages do not load; the service worker does not precache them; the sample files are loaded only from protected code. Making the code itself private would need server-side logic or paid hosting features, both out of scope. This is open question Q5.
+Mitigations: protected code is in lazy chunks the public pages do not load; the service worker does not precache them; the sample files are loaded only from protected code. These reduce casual exposure and are not security controls. Making the code itself private would need server-side logic or paid hosting features, both out of scope. The limitation is accepted (D5): frontend assets and synthetic sample files are public, hold no secrets or private data, and no control relies on their secrecy.
+
+### 12.7 Privacy notice design (R-19.5, D4)
+
+Each statement in the notice has a source in this design, and P14.2 checks each one before release. A statement with no source is removed.
+
+| Notice statement | Source in this design |
+|---|---|
+| Account email and password hash held by Supabase Auth; full name in user metadata; no `profiles` table | 3.5, 4.2 |
+| Worlds, entities, relationships, layouts, scenarios, results, reports in Supabase | 4.2 |
+| Provenance event payloads and salts in Supabase, readable by the owner and by authorized project administrators | 4.2, 12.1 |
+| Optional original CSV files and cloud backups in private buckets | 4.4 |
+| Session in browser storage; per-user IndexedDB cache including salts, outbox and import state; not end-to-end encrypted; sealing and purge limits | 3.5.1, 5.1, 5.8 |
+| Static application files cached by the service worker; no private data in the service worker cache | 5.7 |
+| On Base Sepolia: only the 32-byte event hash plus the submitting address, contract address, transaction hash and block time | 10.1, 10.4 |
+| Public, permanent, undeletable chain data; address linkability across anchors; dedicated wallet advice; verification bundles reveal payload and salt | 10.1, 10.7 |
+| HTTPS in transit; authentication, RLS and private Storage between users; no end-to-end encryption; no claim that administrators or hosts cannot read data | 12.1, 12.5 |
+| Verification and recovery emails sent through a Gmail account run by the administrator, so Google sees the recipient and content | 3.5.2 |
+| Hosting, Supabase and RPC providers may log IP addresses | 12.5, 10.3 |
+| Logout cache behaviour, data deletion, and the difference between deleting data and removing the account | 5.8, 12.9 |
+
+### 12.8 Public assets (R-19.7, D5)
+
+- **What ships.** Only the build output directory is deployed. It contains the HTML, JavaScript, CSS, fonts, images, the service worker, and the synthetic sample CSVs. It never contains `docs/`, `supabase/`, `contracts/` sources or artifacts, `src/testing/`, `.env`-style files, or source maps (not published, by decision).
+- **Public configuration.** The only environment values compiled into the bundle are `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_REGISTRY_ADDRESS` and `VITE_BASE_RPC_URL`. A public support-contact string may be added once the owner supplies it (OT-5). It is not a secret.
+- **Scan.** `scripts/scan-dist` walks the build output and fails on: the secret patterns used by the repository scan (`sb_secret_`, service-role JWT shape, private-key blocks, mnemonic shapes), SMTP credential keys and values (`smtp_pass`, `SMTP_PASSWORD`, app-password assignments), any `VITE_` value outside the allowlist, any path from the excluded directories, any `.env`-style or `.map` file. CI runs it after each build. P14.8 runs the same checks by crawling the deployed site's HTML and linked assets.
+- **No reliance on obscurity.** Every control that protects private data sits in the data layer (RLS, Storage policies) or in the wallet, never in the secrecy of client code.
+
+### 12.9 Account removal procedure (R-19.8, D2)
+
+Application data and the authentication account are separate. The user deletes application data (5.11, R-19.6). Only the administrator removes the account. Documented in `docs/support-and-account-removal.md`:
+
+1. The user runs "Delete all my data". This removes Storage objects through the Storage API, then database rows. The UI states that the account remains.
+2. The administrator removes the user in the Supabase dashboard (Authentication, Users), or with the Auth admin API from the administrator's own protected environment using the secret key. The cascade removes any remaining user-owned rows through the `user_id` foreign keys. Provenance events are included, because they carry `user_id`.
+3. The administrator checks Storage for leftover objects under `<user_id>/` and removes them through the Storage API or dashboard, never by SQL (SQL deletes orphan objects, 1.3).
+4. The administrator confirms to the user, and reminds them that on-chain anchors, backups and bundles they hold, and browser caches remain (the user can run "Clear local data").
+
+No Edge Function, Cloud Function, or database function is involved. P14.7 exercises this once on a throwaway account and corrects the document if the real behaviour differs.
 
 ## 13. Testing strategy
 
@@ -782,36 +897,47 @@ Mitigations: protected code is in lazy chunks the public pages do not load; the 
 | Core unit and property | Vitest, fast-check | Normalize, validate, build, BFS, simulation, alternatives, compare, report, canonicalization, hash, status derivation, backup build/validate, layout merge | R-2, R-3, R-6, R-7, R-8, R-17.4, R-18 |
 | Row mappers and error classifier | Vitest | Round trip core ↔ rows, hostile strings, size limits; classifier table with recorded error shapes | R-3.2 AC4, R-14, R-17.5 |
 | Auth (mocked) | Component tests with the auth test double | Registration validation, verification code, resend cooldown, login errors, recovery states, session state machine, route guard, return-path sanitising, logout dialogs, account switching | R-13 |
-| Auth (live) | Manual checklist plus Playwright where mail can be read, on the test project | Register, verify, login, logout, recovery, unverified login refused, duplicate registration outcome, password limits | R-13.1, R-13.6, R-13.7, R-13.9 |
+| Auth (live) | Manual checklist (owner-assisted) plus Playwright where mail can be read, on the project | Register, verify, login, logout, recovery, unverified login refused, duplicate registration outcome, password limits | R-13.1, R-13.6, R-13.7, R-13.9 |
+| Email delivery (live) | Manual checklist, owner-assisted | Verification and recovery emails to an address outside the team and to a different mail provider; arrival time, spam placement; rate-limit and failure messages; observations only, no guarantees | R-13.10 |
+| Email failure mapping | Component tests with the auth double | Each mapped error shows the specified message; server-side failures show the same neutral text for existing and new accounts; no raw error is rendered | R-13.10 AC8, AC9 |
+| Public assets | `scripts/scan-dist` in CI and against the deployed site | No secret patterns, no SMTP credentials, only allowlisted `VITE_` values, no testing code, no source maps, no excluded directories | R-19.7 |
+| Deletion wording | Component tests | No control or message implies that deleting application data deletes the account, or the reverse | R-19.8 AC3 |
 | Anonymous denial | Playwright; supabase-js script | Every protected route without session redirects and renders no application UI; no IndexedDB database created; requests with only the publishable key are denied for every table and bucket | R-13.2, R-19.1 |
 | Local storage | fake-indexeddb | Stores, per-user databases, schema guard, quota fallback, logout purge, sealing, foreign database notice | R-1.2, R-16 |
 | Sync engine | Vitest with an in-memory fake of the Supabase repositories, fake-indexeddb; staged suites for stages 3 to 6 | Idempotent replay, chunk resume, dependency blocking, conflict classes with two simulated devices (including layout), backoff, auth expiry, capacity, too-large, quarantine, leader election and handover | R-17 |
-| RLS and Storage | Test project (non-production), two users + publishable-key-only requests | Every table and bucket; forged `user_id`; immutability; catalog checks; cascade and set-null; no counting triggers | R-14, R-15, R-19.1 |
-| Reconciliation | Vitest with a fake Storage; live test on the test project with two users | Classification, grace period, own-prefix guard, no cross-user effect | R-15.5 |
+| RLS and Storage | The single project, owner-run, namespaced test accounts, two users + publishable-key-only requests | Every table and bucket; forged `user_id`; immutability; catalog checks; cascade and set-null; no counting triggers | R-14, R-15, R-19.1 |
+| Reconciliation | Vitest with a fake Storage; live test on the project with two namespaced test accounts | Classification, grace period, own-prefix guard, no cross-user effect | R-15.5 |
 | Wallet (mocked) | Vitest + mocked EIP-1193/6963 providers | No wallet present, multiple providers, connect, wrong network, switch/add chain, disconnect, no transaction on connect, exactly one transaction after one Submit, account change, reset on logout | R-9 |
 | Chain adapter (mocked) | Vitest | Reject 4001, insufficient funds, revert, timeout, tx persisted when Supabase write fails, persist-before-sign ordering | R-8.9, R-9 |
 | Component | Testing Library | Mapping UI, preview, inspector, assumptions block, status text, sync indicator, XSS payloads, offline disabled states, capacity message wording | R-2, R-5, R-6.7, R-14.7, R-16.4, R-17.3 |
 | E2E | Playwright | Login then sample flow with request recording; offline after sync (`setOffline`); second profile sees data; fresh-profile restore; bundle verification with Supabase data endpoints blocked while logged in; axe checks | R-1.1, R-13, R-16, R-18, R-10.1 AC6 |
 | Contract | Hardhat 3 tests, Slither | R-11.1 ACs, gas | R-11.1 |
 | Chain, live | Opt-in scripted run (`RUN_LIVE_TESTS=1`) by the user's key or via UI | Anchor, read, duplicate revert, logs, app verify | R-11.2, R-10.1 |
-| Static checks | CI | Dependency boundaries, test doubles unreachable from production, secret scan, forbidden words, "Verified" gating, no runtime SW caching of Supabase/RPC, no quota patterns in migrations | R-3.1, R-13.5, R-1.4, R-8.7, R-16.1, R-14.5 |
+| Static checks | CI | Dependency boundaries, test doubles unreachable from production, secret scan (including SMTP credential patterns), forbidden words, "Verified" gating, no runtime SW caching of Supabase/RPC, no quota patterns in migrations, migration lint (RLS present, no `anon` grants, no `SECURITY DEFINER`) | R-3.1, R-13.5, R-1.4, R-8.7, R-16.1, R-14.5 |
 
-Test environment: the access-control suite, live auth tests and sign-in E2E need a non-production Supabase project (Q3). A local Supabase stack needs Docker and may not be available in every environment. Until a test project exists, those suites are written but not run, and the task records that fact. A passing build is never accepted as evidence for any requirement.
+Test environment: there is one Supabase project (D3). The access-control suite, live auth tests, email delivery tests and sign-in E2E run on that project from the owner's machine with namespaced test accounts (5.13). CI runs only suites that need no Supabase project. A local Supabase stack needs Docker, is optional, and no task depends on it. Until the project exists, those suites are written but not run, and the task records that fact. A passing build is never accepted as evidence for any requirement.
 
 ## 14. Technical risks
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Built-in Supabase email cannot serve public users | Registration unusable beyond team members | SMTP sender (Q1); documented until then |
+| Built-in Supabase email cannot serve public users | Registration unusable beyond team members | Gmail SMTP (D1); documented until it is configured |
+| Gmail limits and restrictions (about 500 messages per day, shared; temporary restrictions) | Delayed or refused verification and recovery emails | Documented limits, Supabase rate limit, UI cooldown, runbook, no delivery guarantee (OT-2) |
+| Google discourages app passwords and may withdraw them or exclude the account type | Configuration cannot work | Dedicated ordinary personal account with 2-Step Verification; check at P15.11; escalate as a new decision, no workaround (OT-1) |
+| Changing the Gmail account password revokes the App Password | Auth email stops | Runbook step: create a new App Password and update Supabase (P15.15) |
+| Test accounts and data live in the only project | Test residue or accidental effect on real data | Namespaced accounts, confirmation flag, cleanup in `finally`, run before onboarding and on demand (5.13) |
+| A migration error in the only project | Data or access-control damage with no staging copy | Owner review checklist, export before destructive changes, forward-only fixes, suite after each migration (5.13) |
 | Free plan shared capacity (500 MB DB, 1 GB storage) | One user can degrade others | No quota by decision; reactive handling and administrator banner (5.10); documented |
 | Capacity error shapes unverified | Misclassified failures | Provisional classifier, `unknown` fallback ends visibly, recorded shapes in P16.13 |
 | Deletion refused when over storage limit | User cannot free space | Message states administrator action; local work and exports unaffected |
-| Free project pause after 7 days inactive | App cloud features fail | Cache and offline mode, "Cloud unavailable" state, documented; keep-alive not approved (Q3) |
+| Free project pause after 7 days inactive | Auth, persistence, Storage and sync fail | Cache preserved, session kept, "Cloud unavailable" state, keep-sealed logout default, Export backup, documented; no keep-alive (D3, 5.13); restore window unconfirmed (OT-4) |
 | RLS or grants misconfiguration | Data exposure | Catalog checks, two-user test suite, migrations only, review per change |
 | Client-side gating mistaken for server enforcement | False sense of access control | Section 12.6; RLS is the real control; tests |
 | Sign-in flow differences (OTP type, recovery code, flow type, offline refresh) | Rework in auth UI | Verification list in 1.3, P15.3 spikes |
 | Sync data loss through bugs | Lost user changes | Staged delivery with tests per stage; outbox never drops silently; export before destructive actions |
-| Cached data exposed to another account | Privacy breach | Per-user databases, sealing, tests with two users; limits documented (Q4) |
+| Cached data exposed to another account | Privacy breach | Per-user databases, sealing, tests with two users; limits documented (D4) |
+| Public frontend assets mistaken for private, or secrets shipped in them | Credential or data leak | `scan-dist` in CI and on the deployed site; allowlisted public values; no source maps; no reliance on obscurity (D5, 12.8) |
+| Users confuse deleting data with deleting the account | False expectation of erasure | Distinct wording and wording tests; administrator procedure documented (D2, 12.9) |
 | Salt or payload lost before anchoring | Unverifiable anchor | Persist-before-sign; bundle export; backup |
 | Restore misunderstood as restoring chain state | False trust | Status cap and explicit notices (R-18.4) |
 | Event hash mismatch from canonicalization bug | False mismatch or verification | Known-answer tests, cross-check, restricted types |
@@ -851,4 +977,4 @@ P1 ──► P9 ──► P10 (user-controlled) ; P11.1–P11.3 after P2 ; P11 U
 P12 needs P11 ; P13 needs most ; P14 last
 ```
 
-Core graph and simulation work is never blocked by infrastructure that needs your action: pure modules and UI development use the auth and Supabase test doubles in `src/testing` (never shipped), and the real project is wired in when it exists.
+Core graph and simulation work is never blocked by infrastructure that needs your action: pure modules and UI development use the auth and Supabase test doubles in `src/testing` (never shipped), and the real project is wired in when it exists. The Gmail account and SMTP setup (P15.11 to P15.15), migration administration (P16.16) and privacy and support documentation (P14.2, P14.7) are owner-action or documentation tasks. They never block M3 to M6.

@@ -1,21 +1,26 @@
-# Data World: Requirements (Revision 3)
+# Data World: Requirements (Revision 4)
 
-Status: DRAFT for review. No application code, Supabase project, database table, contract, or deployment exists yet.
+Status: DRAFT for review. No application code, Supabase project, database table, Gmail account, SMTP configuration, contract, or deployment exists yet. Nothing described here has been configured or executed.
 
-Revision 3 makes authentication mandatory for all application functionality, replaces passwordless sign-in with email and password registration, separates wallet connection from accounts, removes per-user quotas, and resolves four open design issues (layout conflicts, shared Supabase capacity, storage reconciliation, incremental synchronization). Section 21 lists what changed.
+Revision 4 records five approved decisions (section 21, D1 to D5): Gmail SMTP for authentication emails, administrator-handled Auth account removal, a single Supabase project with owner-controlled migrations and tolerance of project pausing, the existing version-one security and privacy model with accurate disclosure, and publicly delivered frontend assets. It adds requirements R-13.10, R-14.8, R-19.7 and R-19.8 and replaces the five open questions with open technical issues (section 20).
+
+Revision 3 made authentication mandatory for all application functionality, replaces passwordless sign-in with email and password registration, separates wallet connection from accounts, removes per-user quotas, and resolves four open design issues (layout conflicts, shared Supabase capacity, storage reconciliation, incremental synchronization). Section 21 lists what changed.
 
 ## 0. How to read this document
 
-- Requirement IDs (R-x.y) are referenced by `design.md` and `tasks.md`. IDs from Revisions 1 and 2 are preserved. New IDs in this revision: R-9.5, R-13.6 to R-13.9, R-14.7, R-16.7, R-17.7, R-17.8.
+- Requirement IDs (R-x.y) are referenced by `design.md` and `tasks.md`. IDs from Revisions 1 and 2 are preserved. IDs new in Revision 3: R-9.5, R-13.6 to R-13.9, R-14.7, R-16.7, R-17.7, R-17.8. IDs new in Revision 4: R-13.10, R-14.8, R-19.7, R-19.8.
 - "SHALL" marks a testable requirement. Each has numbered acceptance criteria (AC).
-- **[DECISION]** marks a choice I made within the authorized scope. **[PENDING Qn]** marks something that depends on an open question in section 20.
+- **[DECISION]** marks a choice I made within the authorized scope. **[Dn]** points to an approved decision in section 21. **[OT-n]** marks something that depends on an open technical issue in section 20.
 - **[VERIFY]** marks a platform behaviour taken from documentation or secondary sources that must be confirmed when the work starts (the list is in `design.md` section 1.3).
 
 ## 1. Glossary
 
 | Term | Meaning |
 |---|---|
-| Account | A Supabase Auth user, created by email and password registration and verified by email. |
+| Account (authentication account) | A Supabase Auth user, created by email and password registration and verified by email. It holds the email address, a password hash, and the full name in user metadata. Only the administrator can remove it (R-19.8). |
+| Application data | Everything the user creates in the app: worlds, scenarios, reports, provenance records, retained files, backups, and the local cache. The user can delete it (R-19.6). Deleting it does not delete the account. |
+| Administrator / project owner | The person who owns the single Supabase project, the Vercel project, and the dedicated Gmail account. Performs dashboard configuration, applies migrations, restores a paused project, and handles account removal. |
+| Auth email sender | The dedicated Gmail account configured as Supabase Auth's custom SMTP server (R-13.10). |
 | Authenticated session | A Supabase Auth session for a verified account, held by the browser. |
 | Public pages | The landing page, registration, email verification, login, and password recovery screens. These are the only pages reachable without a session. |
 | Protected application | Everything else: import, worlds, graph, inspector, scenarios, reports, persistence, drafts, offline workspaces, provenance, backup and restore, anchoring, and standalone verification. |
@@ -45,9 +50,9 @@ Revision 3 makes authentication mandatory for all application functionality, rep
 
 In scope: everything in the product brief, including real Base Sepolia anchoring, Supabase Auth with email and password, PostgreSQL and Storage, local caching with synchronization, and backup and restore. Nothing has been removed from the product vision.
 
-Out of scope: tokens, NFTs, payments, multi-chain, 3D, collaboration or sharing between users, anonymous use, third-party authentication providers, paid services, paid AI APIs, Supabase Edge Functions, other cloud functions, Supabase Realtime, scheduled jobs, claims of inventory, production, delay or financial impact.
+Out of scope: tokens, NFTs, payments, multi-chain, 3D, collaboration or sharing between users, anonymous use, third-party authentication providers, paid services, paid AI APIs, Supabase Edge Functions, other cloud functions, Supabase Realtime, scheduled jobs, self-service deletion of the authentication account, end-to-end encryption, separate development and production Supabase projects, a purchased or custom domain, claims of inventory, production, delay or financial impact.
 
-Services used: Supabase free plan (Auth, PostgreSQL, Storage), Vercel, a Base Sepolia RPC endpoint, the user's own wallet, and an SMTP sender for Supabase Auth emails if open question Q1 requires one. No service is mandatory if it is paid.
+Services used: one Supabase free-plan project (Auth, PostgreSQL, Storage), Vercel on its default domain, a Base Sepolia RPC endpoint, the user's own wallet, and a dedicated Gmail account as the SMTP sender for Supabase Auth emails (D1). No service is paid and none is mandatory if it is paid.
 
 ## 3. Cross-cutting requirements
 
@@ -140,7 +145,7 @@ All of module 4.2 is part of the protected application (R-13.2).
 - AC4: Includes designed test conditions: a component with two alternative suppliers, a single-source component supplier, an assembly facility fed by multiple suppliers of the same type, and a multi-hop path of 5 or more edges.
 - AC5: Internally consistent: every relationship type connects entity types that make sense (an allowed type-pair table is asserted in tests).
 - AC6: Shipped as CSV files in the repo and imported through the normal importer path. It is not special-cased.
-- AC7: The sample files are static assets that are loaded only after authentication and are cached for offline use after that first authenticated load (R-16.1). They contain no user data.
+- AC7: The sample files are static assets that are loaded only after authentication and are cached for offline use after that first authenticated load (R-16.1). They contain no user data. They are synthetic and intended for distribution, so they are public: anyone who knows their URLs can download them (D5, R-19.7). The application loads them into a world only for an authenticated user.
 - AC8: The user can save a copy of the sample into their account ("Save a copy to my account"), subject only to platform limits (R-14.7).
 
 **R-2.8 Export.** Users SHALL be able to export the current World as the same CSV pair, and a report as JSON and Markdown.
@@ -425,7 +430,7 @@ Separate failure outcomes that are never styled as success: `failed` (transactio
 - AC4: The wallet address is never stored as an account attribute, never used for authentication or authorization, and never linked to the user in any table other than as the `submitter_address` fact in that user's own transaction and verification records. The same address can appear in more than one account's records.
 - AC5: Wallet connection is managed from Account settings (connect, disconnect, switch wallet, network status) independently of profile and password settings, and also from the header.
 - AC6: Logging out or switching accounts resets the app's wallet state to `disconnected`.
-- AC7: Account deletion or password changes do not touch the wallet, and wallet disconnection does not affect the session.
+- AC7: Removal of an account by the administrator (R-19.8) or a password change does not touch the wallet, and wallet disconnection does not affect the session.
 
 ### 10.4 Verification
 
@@ -505,7 +510,7 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 - AC2: Requesting any protected route without a session redirects to login, preserving a sanitized same-origin return path. No protected component renders, no application data request is made, and no IndexedDB database is opened.
 - AC3: There is no anonymous application mode: no anonymous CSV import, local draft, world creation, simulation, graph exploration, provenance, backup, restore, verification, or access to the sample world.
 - AC4: Enforcement does not rely on hiding UI. The route guard is the client-side layer. Data access is enforced by the database: tables and buckets grant nothing to the role used by requests without a session, and RLS restricts the logged-in role to the owner's rows (R-14.2, R-15.2, R-19.1).
-- AC5: Protected application code is split into separately loaded bundles that the app requests only after a session exists, so public pages do not load it **[DECISION]**. Because the site is static, the compiled code and the synthetic sample files remain downloadable by anyone who knows their URLs. They contain no user data. This limitation is documented, and open question Q5 asks whether to accept it.
+- AC5: Protected application code is split into separately loaded bundles that the app requests only after a session exists, so public pages do not load it **[DECISION]**. This reduces casual exposure and is not a security control. Because the site is static, the compiled code and the synthetic sample files remain downloadable by anyone who knows their URLs (accepted, D5). They contain no secrets and no user data (R-19.7). The landing page and the authentication pages stay public, and all application functionality stays behind authentication.
 - AC6: The service worker precaches only the public pages' shell (R-16.1).
 - AC7: Tests visit every protected route without a session and assert redirect and absence of application UI. Tests also send requests with only the publishable key to every table and bucket and assert they are denied (R-19.1).
 
@@ -518,6 +523,7 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 - AC6: Expired or foreign sessions never result in writes under another user's identity. Outbox operations carry the owner's user id and are refused when it differs from the current session user (R-17.1 AC4).
 - AC7: Multi-tab: a login, logout, expiry or switch in one tab is reflected in the other tabs of the same browser within a few seconds, and they re-run the route guard.
 - AC8: Auth redirect URLs are restricted to the app's configured origins.
+- AC9: A cloud outage or a paused project (the Auth endpoint is unreachable or answers with server errors) is not a session expiry. The session and the user's cache stay in place in the `authenticated-offline` state, the UI says "Cloud unavailable", and only a definitive authentication rejection (for example an invalid or revoked refresh token) moves the session to `expired` (R-14.8 AC4).
 
 **R-13.4 Authorization rules.** Authenticated users SHALL access only their own records.
 - AC1: A user can create, read, update (where the table allows), and delete only their own worlds, entities, relationships, scenarios, results, reports, layouts, provenance records, source-file records and backups.
@@ -528,8 +534,9 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 **R-13.5 Keys and secrets.**
 - AC1: Frontend code and the production build contain only the Supabase project URL and the publishable key.
 - AC2: No Supabase secret key, `service_role` key, database password, JWT secret, wallet private key, mnemonic or keystore password appears in the repository, the build output, or `VITE_`-prefixed variables. A secret-scan check runs in CI and as a build step, matching `sb_secret_` and service-role JWT patterns.
-- AC3: Test tooling that needs a privileged key (for example to create test users) runs only outside the web build, reads the key from non-committed environment, and targets a non-production project.
+- AC3: Test tooling that needs a privileged key (for example to create test users) runs only on the project owner's own machine outside the web build, reads the key from non-committed environment, requires an explicit confirmation flag because there is a single Supabase project (R-14.8), and only creates, uses and removes clearly namespaced test accounts.
 - AC4: Test doubles for authentication exist only in test code. A build check fails if any test double is reachable from the production entry point.
+- AC5: SMTP credentials (the dedicated Gmail address password and its Google App Password) exist only in Supabase's protected Auth SMTP configuration and the owner's own password manager. They never appear in frontend code, `VITE_` variables, source control, build output, CI or deployment settings, logs, documentation examples, screenshots, issue text, or messages to the agent. Documents use placeholders only. The secret scan includes SMTP credential patterns (R-19.7 AC3).
 
 **R-13.6 Login with email and password.**
 - AC1: The login form collects email and password and calls Supabase Auth password sign-in. No one-time code is required at login. One-time codes are used only for registration verification (R-13.1) and, if supported, recovery (R-13.7).
@@ -552,14 +559,37 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 - AC1: Shows full name and email. The user can edit the full name (stored as `full_name` in user metadata, same validation as registration).
 - AC2: The user can change their password while logged in (new password and confirmation).
 - AC3: Contains "Sign out" and "Sign out of all devices".
-- AC4: Contains the Wallet panel (R-9.5 AC5) and the Data and Storage panel (R-15.5, R-19.6).
+- AC4: Contains the Wallet panel (R-9.5 AC5), the Data and Storage panel (R-15.5, R-19.6), and an "Account removal" notice that explains the administrator-handled process (R-19.8). It has no "Delete account" control.
 - AC5: Does not show or store the password, tokens, or any key.
 
 **R-13.9 Auth service configuration.** The Supabase project SHALL be configured to match the application.
 - AC1: Email provider enabled, email confirmation on, email OTP/confirmation template containing `{{ .Token }}`, recovery template configured, minimum password length set (at least 8), and the Site URL and redirect allow-list limited to the app's origins.
-- AC2: The configuration is recorded in `docs/auth-configuration.md` as a checklist and re-verified by a live test (P15.9), because dashboard settings are not covered by SQL migrations.
-- AC3: Supabase's built-in email sender sends only a few messages per hour and only to members of the project's team **[VERIFY at setup]**. Public registration therefore requires an SMTP sender configured in Supabase Auth **[PENDING Q1]**. Until then, only team-member addresses can register, and the documentation says so.
+- AC2: The configuration is recorded in `docs/auth-configuration.md` as a checklist, without any credential, and re-verified by a live test (P15.9), because dashboard settings are not covered by SQL migrations.
+- AC3: Supabase's built-in email sender sends only a few messages per hour and only to members of the project's team **[VERIFY at setup]**. Public registration therefore requires the custom SMTP configuration in R-13.10 (D1). Until it is configured and tested, only team-member addresses can register, and the documentation says so.
 - AC4: Leaked-password protection is available only on paid plans **[VERIFY]**. It is not used, and no third-party breach-check service is added.
+
+**R-13.10 Authentication email delivery through Gmail SMTP (D1).** Supabase Auth SHALL send registration verification emails and password recovery emails through a dedicated Gmail account configured as the project's custom SMTP server.
+
+| Setting | Approved value |
+|---|---|
+| SMTP host | `smtp.gmail.com` |
+| Port | `587` |
+| Security | STARTTLS |
+| Username | The dedicated Gmail account address (`<dedicated-gmail-address>`) |
+| Password | A Google App Password for that account |
+| Sender address | The same dedicated Gmail address |
+
+- AC1: The Gmail account is dedicated to Data World's automated authentication emails and is used for nothing else. It has 2-Step Verification enabled, and the App Password was created for this purpose. The address is chosen by the project owner. No specification or repository file contains a real address, and documents use the placeholder `<dedicated-gmail-address>`.
+- AC2: No paid email delivery service is used. No purchased or custom domain is required: the app runs on the host's default domain and the sender address is on Google's domain.
+- AC3: The settings are entered by the project owner (a human action) only in Supabase's protected Auth SMTP configuration. Credentials are never exposed anywhere listed in R-13.5 AC5.
+- AC4: Only two kinds of email are sent: registration verification and password recovery. Normal login is email and password and sends nothing. No one-time-code login is introduced.
+- AC5: Templates are short, neutral and transactional: the code (or the recovery link), one line of purpose, and expiry information. They contain no marketing, no taglines, no user-provided data such as the full name, and no wording about blockchain or the application's features, because Supabase advises that such content raises spam classification risk. Subjects are short.
+- AC6: The documentation states the limits accurately and promises nothing beyond them: a personal Gmail account can send about 500 messages per day over SMTP in a rolling 24 hours; that limit is shared by every client using the account; Google may apply temporary sending restrictions; sending can resume within about 1 to 24 hours after a limit; Supabase applies its own Auth email rate limit (a default of 30 messages per hour once custom SMTP is enabled, adjustable) **[VERIFY]**. There is no promise of unrestricted delivery or production-scale throughput. These are platform limits and not product quotas.
+- AC7: If an official documented constraint conflicts with this configuration, it is recorded as an open technical issue (OT-1 to OT-3) and no workaround is invented.
+- AC8: **Delivery failure handling.** The app maps Supabase Auth email errors to specific messages. A rate-limit error says that too many emails have been sent right now and to wait a few minutes. An "address not authorized" error (possible only before custom SMTP is configured) says registration is not open for that address yet. A network failure says the service could not be reached. A server-side or SMTP failure shows one neutral message: "We could not confirm that the email was sent. If it does not arrive within a few minutes, use Resend or try again later. If it keeps failing, contact the administrator." That neutral message is identical for existing and new accounts, so it never reveals whether an account exists (R-13.1 AC7, R-13.7 AC1). Technical details and raw errors are never shown.
+- AC9: The verification and recovery screens offer "Resend" (60-second cooldown), say that the email can take a few minutes and may be in a spam folder, and never claim success until the user enters a valid code or follows a valid link.
+- AC10: Live tests confirm delivery of a verification email and a recovery email to at least one address outside the project team and one address at a different mail provider, and record arrival time and spam placement as observations, not guarantees (P15.13, P15.14).
+- AC11: An administrator runbook (`docs/smtp-operations.md`, P15.15) covers: where delivery failures show (Supabase Auth logs, notices in the Gmail account), what to do after Google reports a limit or restriction (wait, lower the Supabase rate limit, do not bypass), that changing the Google account password revokes the App Password so a new one must be created and entered in Supabase, and that moving to a different SMTP sender is a new decision.
 
 ## 13. Cloud persistence: Supabase PostgreSQL
 
@@ -580,7 +610,7 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 - AC3: The `anon` role (requests carrying only the publishable key, with no user session) has no privileges on any application table. Grants to `anon` are revoked explicitly, because adding policies does not remove existing grants.
 - AC4: Each table grants only the operations the app needs (per-table matrix in `design.md`). Immutable tables have no UPDATE grant and no UPDATE policy.
 - AC5: INSERT and UPDATE policies include `WITH CHECK` so `user_id` cannot be set to or changed to another user.
-- AC6: Any SQL function with elevated privileges (`SECURITY DEFINER`) sets an empty `search_path`, has execute revoked from `anon` and `public`, and is listed in the design with its purpose. The app uses at most one such function **[PENDING Q2]**.
+- AC6: Version one uses no `SECURITY DEFINER` function, because account removal is administrator-handled (D2, R-19.8). Any later function with elevated privileges needs a design change, a listing in the design with its purpose, an empty `search_path`, execute revoked from `anon` and `public`, and review.
 - AC7: No database view exposes private tables without `security_invoker`.
 
 **R-14.3 Immutability.** Data that other records depend on SHALL be immutable after creation.
@@ -605,7 +635,12 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 **R-14.6 Migrations.** Schema changes SHALL be SQL migration files in the repository.
 - AC1: The full schema, RLS, grants, triggers and storage policies can be recreated on an empty Supabase project by applying migrations in order.
 - AC2: No table or policy is created by hand in a dashboard without a corresponding migration. Auth settings that SQL cannot express are recorded in `docs/auth-configuration.md` (R-13.9).
-- AC3: Applying migrations to a project requires explicit user authorization.
+- AC3: Every migration is reviewed by the project owner before it is applied, using the checklist in `docs/migrations.md`: RLS enabled on every new table, minimal grants, no `anon` grants, no per-user counting trigger, no `SECURITY DEFINER` function, no destructive statement without a recorded export, an explicit order number, and idempotent statements where practical.
+- AC4: The project owner applies migrations (with the Supabase CLI or the dashboard SQL editor), in order, one reviewed migration at a time, and records each application (migration id, reviewer, date, result) in `docs/migrations.md`. Migrations are never applied automatically by CI, a hook, a deployment, or the agent without the owner's explicit authorization for that migration (D3).
+- AC5: No credential that can change the database (database password, access token, secret key) is stored in CI, the repository, or the deployment environment.
+- AC6: Migrations are forward-only. A mistake is fixed by a new reviewed migration. Down scripts, if any, are for rehearsal only.
+- AC7: Before a migration that drops or rewrites data, the owner exports the affected data (the app's backups or a database dump) and records that the export exists. Whether the free plan offers automatic backups is an open technical issue (OT-4), and the process never assumes it does.
+- AC8: After each migration the owner runs the access-control suite (R-19.1) and records the result before the migration is marked applied.
 
 **R-14.7 Shared platform capacity.** The app SHALL acknowledge that Supabase limits apply to the whole project, not per user, and SHALL handle reaching them without data loss.
 - AC1: The README and the in-app data notice state the free-plan platform limits (500 MB database, 1 GB file storage, 50 MB maximum file, project pause after a week of inactivity) and that they are shared by every account.
@@ -617,6 +652,16 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 - AC7: Uploads rejected for platform reasons other than capacity (file larger than the platform maximum, request too large, MIME type rejected) show their own specific messages. Request-size rejections trigger an adaptive reduction of the chunk size before being reported as permanent.
 - AC8: An optional read-only `app_notices` table, written only by the project administrator through the dashboard, lets the administrator show a banner such as "storage is nearly full; please remove unneeded data". The app shows it when present. The app does not measure aggregate usage because it has no privileged access **[DECISION]**.
 - AC9: The administrator runbook in the README lists where to check usage, and what to do when 80 percent of a limit is reached (clean up, or upgrade the plan outside this project's scope).
+
+**R-14.8 Single Supabase project and project pausing (D3).** Version one SHALL use one Supabase project for Auth, PostgreSQL, Storage and the SMTP setting, and SHALL tolerate that a free project may pause after inactivity.
+- AC1: No requirement, task or script depends on separate development and production projects. A second project is permitted but optional and is not part of the documented process.
+- AC2: Because there is one project, test activity on it uses clearly namespaced test accounts that the owner controls. Tests create and remove only their own data, never touch other accounts, and require the explicit confirmation flag in R-13.5 AC3.
+- AC3: The README and the in-app message describe what a paused project means: no registration, email verification, login, password recovery or email sending; existing sessions cannot be refreshed; no cloud reads or writes; Storage unavailable; synchronization cannot run. Local computation on cached data, bundle verification against the chain, and exporting backups from the cache keep working. Submitting a new anchor is blocked, because persist-before-sign needs the cloud (R-8.9 AC2).
+- AC4: The app distinguishes an unreachable or paused project from an expired session (R-13.3 AC9) and from being offline. It shows "Cloud unavailable. The project may be paused or down." and keeps cached data usable.
+- AC5: Cached data is preserved where safely possible. Logout does not purge by default while the cloud is unreachable (R-16.5 AC5), pending operations stay in the outbox, and "Export backup" is offered. The UI states that the local cache is not a replacement for the cloud backend and is not itself backed up, and that the browser may evict it.
+- AC6: When the project is available again, sessions refresh and synchronization resumes without user data loss (R-17.5).
+- AC7: Restoring a paused project is an owner action in the Supabase dashboard. The README explains how to detect a pause and how to restore, and does not promise a restore window (OT-4).
+- AC8: No keep-alive, scheduled ping or other scheduled job is added to prevent pausing.
 
 ## 14. Cloud file storage: Supabase Storage
 
@@ -681,8 +726,9 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 **R-16.5 Logout and shared devices.**
 - AC1: By default, logging out removes that user's database from IndexedDB after confirmation. A "keep cached data on this device" option exists and is off by default. If kept, the database is sealed (R-16.7).
 - AC2: If the outbox contains unsynced operations, logout warns, and offers "Export backup" first. It never silently discards them.
-- AC3: The privacy notice states that cached data is unencrypted browser storage readable by anyone with access to the browser profile or device. Sealing prevents other app users from seeing it through the app, not a person with browser developer tools **[PENDING Q4]**.
+- AC3: The privacy notice states that cached data is unencrypted browser storage readable by anyone with access to the browser profile or device. Sealing prevents other app users from seeing it through the app, not a person with browser developer tools. The cache is not end-to-end encrypted, and the notice says so (D4, R-19.5).
 - AC4: A "Clear local data" action is available in Account settings at any time.
+- AC5: When the cloud is unreachable (offline, outage, or a paused project), the logout dialog does not default to purging. It states that cached worlds cannot be downloaded again until the cloud returns, makes "Keep data on this device (sealed)" the default, offers "Export backup", and purges only after the user explicitly confirms that consequence (R-14.8 AC5).
 
 **R-16.6 Storage limits.**
 - AC1: The app requests persistent storage (`navigator.storage.persist`) after the first cloud sync and shows usage.
@@ -736,7 +782,7 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 - AC2: A failed operation blocks only operations that depend on it. The user can retry, discard after confirmation, or export a backup.
 - AC3: Operations are never dropped silently. Discarding requires confirmation and states what will be lost.
 - AC4: A world upload interrupted by closing the tab resumes on the next sync from the last confirmed chunk. A cloud world still in `uploading` state is deleted only when this account has no local copy of it and no outbox operations for it, and it is older than 24 hours. A world that is only blocked (for example by capacity) is never deleted for staleness.
-- AC5: If Supabase is unreachable but the browser is online (outage, or a paused free project), the status shows "Cloud unavailable" distinct from "Offline", cached data stays usable, and the outbox waits.
+- AC5: If Supabase is unreachable but the browser is online (outage, or a paused free project), the status shows "Cloud unavailable" distinct from "Offline", cached data stays usable, the outbox waits, and the session is not treated as expired (R-13.3 AC9, R-14.8). Operations that need the cloud are disabled with a reason, and cached data is never presented as a replacement for the unavailable backend.
 - AC6: A corrupt outbox record is quarantined and listed. It does not block other operations.
 - AC7: Fault-injection tests cover: network drop mid-chunk, session expiry mid-sync, permission denial, capacity rejection, duplicate delivery, tab close mid-upload, and a request-too-large rejection.
 
@@ -807,14 +853,15 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 - AC1: Uses at least two authenticated test users and requests carrying only the publishable key.
 - AC2: For every application table and both buckets, tests assert: requests with no session cannot read, write or delete; user A cannot read, insert into, update or delete user B's rows or objects; insert with another `user_id` fails; each immutability rule (R-14.3) holds; cascade and set-null behaviours (R-14.1 AC8) hold.
 - AC3: A catalog check asserts RLS is enabled on every public table and `anon` holds no table privileges.
-- AC4: The suite runs against a non-production project, never against production data.
+- AC4: With a single Supabase project (R-14.8), the project owner runs the suite on that project. It uses only namespaced test accounts that it creates and removes itself, sits behind the explicit confirmation flag in R-13.5 AC3, and never reads, changes or deletes another account's data. It runs before real users are onboarded and afterwards on demand around migrations (R-14.6 AC8). CI does not run it. A local Supabase stack is an optional extra place to rehearse migrations and is not required.
 - AC5: Passing results are recorded in the PR for every migration that changes access rules.
 - AC6: Browser tests assert the route guard behaviour in R-13.2 AC7.
+- AC7: Before release, the key-only denial and cross-user checks are repeated against the deployed configuration (the URL and publishable key the deployed app uses) to confirm that private data stays protected by authentication, RLS and private Storage policies.
 
 **R-19.2 Frontend hardening.**
 - AC1: A Content Security Policy restricts script sources to the app's origin and allows connections only to the app origin, the Supabase project host, and the configured RPC host.
 - AC2: Supabase session tokens live where supabase-js stores them, and the CSP and the absence of `dangerouslySetInnerHTML` are the mitigation against XSS token theft. The security notes record this trade-off.
-- AC3: Error reports and console logs never contain tokens, passwords, salts, canonical payloads, or full emails.
+- AC3: Error reports and console logs never contain tokens, passwords, SMTP credentials, salts, canonical payloads, or full emails.
 - AC4: No UI field accepts a private key or seed phrase (R-9.1 AC7).
 
 **R-19.3 Untrusted input.** CSV files, backup files, verification bundles and API responses are untrusted.
@@ -826,19 +873,43 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 **R-19.4 Cost and infrastructure limits.**
 - AC1: The project runs on the Supabase free plan and Vercel's free tier with no paid add-ons.
 - AC2: No Supabase Edge Functions or other cloud functions, no Supabase Realtime, and no scheduled jobs are used.
-- AC3: The only third-party services are Supabase, Vercel, a Base Sepolia RPC endpoint, an SMTP sender for Supabase Auth emails if Q1 requires one (free tier only), and the user's wallet. No third-party authentication provider is used.
+- AC3: The only third-party services are Supabase, Vercel, a Base Sepolia RPC endpoint, Google (the dedicated Gmail account used as the Supabase Auth SMTP sender, D1), and the user's wallet. No paid service and no third-party authentication provider is used, and no custom domain is purchased.
 - AC4: The README documents the platform limits (R-14.7 AC1) and that they are not application quotas.
 
 **R-19.5 Privacy notice.** The app SHALL contain a plain-language data notice, reachable from registration and from Account settings.
-- AC1: States what is stored where (Supabase, device cache, chain), what is public (hash, submitter, transaction information), what is private (everything else), who can read the stored data (the user, and administrators of the Supabase project), that the full name and email are held by Supabase Auth, and that data is not end-to-end encrypted **[PENDING Q4]**.
-- AC2: Describes logout cache behaviour and how to delete data (R-19.6).
-- AC3: The notice page is static information and contains no application data.
+- AC1: **What is stored in Supabase.** The email address and a password hash (held by Supabase Auth), the full name (Auth user metadata), worlds with their entities and relationships, layouts, scenarios, results and reports, provenance event records including the canonical payload and the salt, anchor transaction and verification records, retained original CSV files and cloud backups if the user chose to keep them.
+- AC2: **What is stored locally.** The session in browser storage; the per-user IndexedDB cache, which holds everything the user has opened including salts, plus the outbox and import-in-progress data; static application files cached by the service worker. The cache is not end-to-end encrypted. Sealing and logout purge keep it from other app users, not from a person with access to the browser profile or developer tools (R-16.5 AC3).
+- AC3: **What is written to Base Sepolia.** Only the 32-byte event hash, plus what any transaction inherently records: the submitting wallet address, the contract address, the transaction hash and the block time. Nothing else from the record, the dataset or the account is written.
+- AC4: **Implications of public blockchain data.** Chain data is public, permanent, and cannot be deleted or changed by Data World or anyone else. Anyone can see the wallet address and the time of each anchor, and can link anchors made from the same address. A hash reveals nothing about the record by itself, but anyone given the payload and the salt can check it, so a verification bundle should be shared deliberately. Users who care about linkage should use a dedicated wallet address. Block explorers and RPC providers can see the requests made to them.
+- AC5: **Security model, stated without overclaiming.** Data is protected in transit by HTTPS and from other users by authentication, Row Level Security and private Storage policies. The app does not provide end-to-end encryption and does not claim that data is encrypted in a way that stops Supabase, the hosting services, or authorized project administrators from accessing it. Administrators with access to the Supabase project can read stored data, including provenance payloads and salts (D4).
+- AC6: **Email and providers.** Verification and recovery emails are sent through a Gmail account operated by the administrator, so Google processes the recipient address and the message content (codes and links). The hosting provider, Supabase and RPC providers may record IP addresses in their logs.
+- AC7: **Deleting data and accounts.** Describes logout cache behaviour and how to delete data (R-19.6), states that deleting application data does not delete the account, and describes the administrator-handled account removal and what remains afterwards (R-19.8).
+- AC8: The notice is static information, reachable from registration and Account settings, and contains no application data.
+- AC9: Every statement in the notice is checked against the design before release (P14.2). A statement that the implementation does not support is removed.
 
 **R-19.6 Data deletion.**
 - AC1: A logged-in user can delete a world, a scenario, a report, a provenance event, a retained file, or all of their data (all worlds, events, files, backups).
 - AC2: "Delete all my data" removes Storage objects first, then database rows, and reports any failure.
-- AC3: Deleting the Supabase Auth account itself is available only if approved **[PENDING Q2]**. Otherwise the UI states that account removal is by request to the project administrator.
+- AC3: This requirement covers application data only. Deleting a world, a record, or "all my data" never deletes the Supabase Auth account, and the UI says so wherever deletion is offered (R-19.8 AC3).
 - AC4: On-chain anchors cannot be deleted, and the UI says so where deletion is offered.
+
+**R-19.7 Public assets contain no secrets or private data (D5).**
+- AC1: All frontend build output (JavaScript, CSS, HTML, fonts, images, the service worker, and the synthetic sample files) is public and downloadable without authentication. Security never depends on the secrecy of this code or these files, and no document describes them as private.
+- AC2: The public assets contain no secrets and no private data: no Supabase secret or service-role key, database password, SMTP credentials, wallet or deployment secrets, private user data, private provenance payloads or salts, test fixtures built from real data, and no `.env`-style file.
+- AC3: A scan of the production build output runs in CI after every build and again against the deployed site. It matches the secret patterns in R-13.5 AC2 plus SMTP credential keys and private-key blocks, checks that the only `VITE_` values present are the allowed public ones (Supabase project URL, publishable key, registry address, RPC URL), and fails if it finds any file from `src/testing`, `supabase/`, `docs/`, or an `.env`-style file.
+- AC4: Source maps are not published in production **[DECISION]**. This is hygiene and not a security control, because the code is public regardless.
+- AC5: Synthetic sample datasets intended for distribution may be publicly accessible. They contain only synthetic data (R-1.3).
+- AC6: Private application data is protected by the authenticated route guard (client layer), Row Level Security and private Storage policies (data layer) (R-13.2 AC4, R-14.2, R-15.2). Public delivery of the code does not weaken any of them, and nothing in the client is trusted for access control.
+- AC7: The landing page and the authentication pages stay public. Application functionality stays behind authentication, with no anonymous mode (R-13.2).
+
+**R-19.8 Account removal is administrator-handled (D2).**
+- AC1: Version one has no self-service deletion of the Supabase Auth account: no "Delete account" control, no client call, no Postgres function, and no Edge Function or Cloud Function.
+- AC2: The app and the documentation distinguish *application data* (R-19.6, deletable by the user) from the *authentication account* (email, password hash, full name in Auth metadata, removable only by the administrator). Deleting a world or all application data does not delete the account. Removing the account does not by itself remove Storage objects, exported backups or bundles, browser caches, or on-chain data.
+- AC3: Every place the UI offers deletion states which of the two it affects. A wording test asserts that no deletion control or message implies that application data deletion removes the account (and the reverse).
+- AC4: The privacy notice and `docs/support-and-account-removal.md` explain how to ask for account removal through the administrator contact (OT-5), what the administrator does, and what remains afterwards: on-chain anchors (public and permanent), backups and bundles the user holds, and copies in browsers, which the user can remove with "Clear local data".
+- AC5: The documented administrator procedure is: (1) the user runs "Delete all my data", which removes Storage objects through the Storage API; (2) the administrator removes the user in the Supabase dashboard (Authentication, Users), or with the Auth admin API from the administrator's own protected environment, and the cascade removes the user's database rows; (3) the administrator checks Storage for leftover objects under the user's folder and removes them through the Storage API or dashboard, never by SQL; (4) the administrator confirms to the user. The procedure is exercised once on a throwaway account (P14.7) **[VERIFY]**.
+- AC6: Any privileged operation uses the secret key only in the administrator's own protected environment. The secret or service-role key never appears in the frontend, the repository, CI, or the deployment environment (R-13.5).
+- AC7: No Edge Function or Cloud Function is introduced for account deletion. Automating it later would be a new decision.
 
 ## 19. Simplifications within scope
 
@@ -857,25 +928,40 @@ Steps: load the stored canonical JSON and salt, re-canonicalize, recompute kecca
 | Capacity | No aggregate usage measurement in the client; administrator banner table and runbook | Handling of rejected writes without data loss |
 | Storage cleanup | On-demand reconciliation by the user, no background cleanup | Consistency of files and metadata |
 | Auth | Email and password with email verification; no social login, no MFA, no email change, no lost-email recovery | Private accounts, verified registration, recovery by email |
+| Auth email | One dedicated Gmail account as SMTP sender with modest platform limits; no custom domain, no delivery guarantee, no CAPTCHA | Verification and recovery emails, specific failure messages, runbook |
+| Account removal | Administrator-handled; no self-service Auth account deletion | User-controlled deletion of all application data, accurate documentation of both |
 | Offline sign-in | Login needs connectivity; offline use requires an existing stored session | Offline work for logged-in users |
-| Encryption | No end-to-end encryption of cloud data or device cache in version 1 | RLS ownership, private buckets, per-user cache isolation |
+| Environments | One Supabase project; owner-applied, reviewed migrations; project may pause | Reviewed migrations, namespaced test accounts, data preserved in the local cache and exports during a pause |
+| Encryption | No end-to-end encryption of cloud data or device cache in version 1; the privacy notice says so | RLS ownership, private buckets, per-user cache isolation, HTTPS |
+| Public assets | Frontend code and synthetic sample files are public; no source maps | No secrets or private data in public assets, authenticated routes, RLS and private Storage |
 | Backup | JSON file, no incremental backups, restore always makes a new world | Completeness of provenance data, independent verification |
 
-## 20. Open questions
+## 20. Open technical issues
 
-Revision 3 closed the earlier questions about quotas (no quotas), anonymous drafts (no anonymous use), and passwordless sign-in. The remaining questions are unresolved for the reasons given.
+The five decisions that were open in Revision 3 are approved and recorded in section 21 (D1 to D5). Nothing below is a product decision waiting for an answer. These are technical facts that reading documentation cannot settle, and each is tracked to the task that settles it. None is solved here with an invented workaround.
 
-- **Q1: Email delivery for registration and recovery.** Every registration and password-recovery email must reach arbitrary users. Supabase's built-in sender is limited to a few messages per hour and delivers only to members of the project's team (**[VERIFY]** at setup). Public registration therefore needs an SMTP sender configured in Supabase Auth. Many providers have a free tier, but each is a third-party service with its own account and sender verification. You asked that no paid email service be mandatory and no third-party authentication provider be introduced. A free-tier SMTP sender is neither, but it is an external dependency that I cannot choose or set up for you. *Why unresolved:* the account, domain and provider are your decisions. *Until decided:* development and testing can proceed with team-member addresses, and the documentation says public registration is unavailable.
-- **Q2: Deleting the Auth account.** Removing a user from Supabase Auth normally needs a privileged key, which must not be in the frontend, and cloud functions are not approved. One narrowly scoped `SECURITY DEFINER` Postgres function that deletes the caller's own auth row is possible without Edge Functions. *Recommendation:* approve that one function, or defer account deletion to a manual administrator process. *Why unresolved:* it needs your explicit approval because it is an elevated-privilege function.
-- **Q3: Supabase environments and project pausing.** The free plan allows two active projects. Do you want one for development and testing (including the access-control suite) and one for production? Who applies migrations (you through the SQL editor or Supabase CLI, or me with credentials you provide)? Free projects pause after a week of inactivity. Accept that, or add a keep-alive (a scheduled ping would be a scheduled job, which is not approved)? *Why unresolved:* it depends on your accounts, credentials and operating preferences.
-- **Q4: Plaintext at rest.** Provenance payloads and salts are readable by anyone with administrator access to your Supabase project, and by the owner. The device cache is unencrypted browser storage, so another person with access to the browser profile could read a kept or sealed cache with developer tools. Client-side encryption is not planned in version 1. *Recommendation:* accept this and state it in the privacy notice (R-19.5). *Why unresolved:* it is a trust decision about who may read private data.
-- **Q5: Public delivery of application code and sample files.** The site is a static app on Vercel with no server code. Its JavaScript and the synthetic sample CSVs are therefore downloadable by anyone with the URLs, even though the protected application cannot be used without a session and no private data is exposed. Making the code itself unreachable without a login would need server-side logic or paid hosting features that are out of scope. I split protected code into lazily loaded bundles and keep the sample out of the public shell. *Recommendation:* accept this limitation. *Alternative:* store the sample world in an authenticated Supabase table instead of static files, at the cost of a small extra table and a first-load network dependency (offline thereafter). *Why unresolved:* it is the one place where "nothing anonymous" cannot be met literally with static hosting, and you should decide whether the documented mitigation is enough.
+- **OT-1: Google App Password availability (D1).** Google's help page for app passwords says they are not recommended and unnecessary in most cases, and recommends "Sign in with Google" instead. Supabase Auth's SMTP settings accept a host, port, username and password only, with no OAuth 2.0 option, so an App Password is the only approved credential type. The same page lists accounts that cannot create app passwords: accounts whose 2-Step Verification is set up only for security keys, work or school accounts, and accounts with Advanced Protection. Google also revokes app passwords whenever the Google account password changes. *Consequence:* the dedicated account must be an ordinary personal Gmail account with 2-Step Verification by phone or authenticator. If Google withdraws app passwords or the account is ineligible, the approved configuration cannot work and a new decision (a different SMTP sender) is needed. *Settled by:* P15.11 (check the current Google page and the account's eligibility) and P15.12.
+- **OT-2: Gmail sending limits, restrictions and deliverability (D1).** Official Google pages say a personal Gmail account can send up to 500 messages per day over a rolling 24 hours, that the limit is shared by every client using the account, and that sending can resume within about 1 to 24 hours after a limit. Google may also restrict sending for other reasons. Supabase documents a default project rate limit of 30 messages per hour once custom SMTP is on. Whether authentication mail from a free Gmail address reaches the inbox is not documented. *Consequence:* verification and recovery emails can be delayed or refused, and no throughput or delivery guarantee is made. *Settled by:* the live tests P15.13 and P15.14 (recorded as observations) and the runbook P15.15.
+- **OT-3: SMTP negotiation and Supabase error shapes (D1).** Supabase's SMTP example uses port 587. That the Supabase Auth SMTP client completes STARTTLS with `smtp.gmail.com:587` and accepts a Google App Password, and the exact error codes and messages returned to the browser for a rate limit, an unauthorized address and an SMTP failure, are not documented in the pages I read. *Settled by:* P15.12 and P15.10 (the error mapping is written against a provisional table that the live tests confirm or correct).
+- **OT-4: Free-plan pause, restore and backup facts (D3).** Supabase documents that free projects pause after a week of inactivity. How long a paused project can be restored, how restoring behaves, whether any automatic backup or export exists on the free plan, and whether use of the app counts as activity were not confirmed from official pages. *Consequence:* the runbook cannot promise a restore window or backups. The app's own "Export backup" is the only data protection this specification relies on. *Settled by:* P16.16 and P14.5 (check current Supabase documentation and record what it says).
+- **OT-5: Administrator support contact (D2).** The privacy notice and the account-removal guidance must tell users how to reach the administrator. No contact channel is specified here, and none is invented. This is an input from the project owner and not a decision. *Settled by:* P14.7.
 
-Not questions, but actions that depend on you later: creating the Supabase project(s), configuring Auth settings in the dashboard, choosing a deployment wallet method (R-11.2), and connecting Vercel.
+Other platform behaviours still to confirm at implementation are marked **[VERIFY]** in this document and listed in `design.md` section 1.3.
+
+Actions that depend on the project owner later (not open questions): creating the Supabase project, preparing the Gmail account and App Password, entering the SMTP settings in the Supabase dashboard, applying reviewed migrations, choosing a deployment wallet method (R-11.2), and connecting Vercel.
 
 ## 21. Approved decisions and change log
 
-Approved by you and carried forward:
+### 21.1 Decisions recorded in Revision 4
+
+- **D1: Email delivery through Gmail SMTP.** Gmail SMTP is the approved custom SMTP provider for Supabase Auth: host `smtp.gmail.com`, port 587, STARTTLS, username and sender address both the dedicated Gmail account, password a Google App Password with 2-Step Verification enabled. It sends registration verification and password recovery emails only. Normal login stays email and password. No paid email service, no custom domain, no credentials in code or documents. Gmail limits and possible restrictions are documented without promising throughput. Configuration and testing are later human-action tasks. Requirements: R-13.9, R-13.10, R-13.5 AC5. Open technical issues: OT-1 to OT-3.
+- **D2: Account deletion deferred to the administrator.** No self-service Auth account deletion in this version. User-controlled deletion of application data stays. The documents distinguish application data from the authentication account, and describe the administrator procedure and what remains afterwards. Privileged work happens only in the administrator's protected environment. No Edge or Cloud Function. Requirements: R-19.6, R-19.8, R-13.8 AC4, R-14.2 AC6. Open: OT-5.
+- **D3: One Supabase project, owner-controlled migrations.** One project initially, no mandatory second project. Migrations are version controlled, reviewed and applied by the project owner and never automatically. A free project may pause, and the consequences for Auth, persistence, Storage and sync are specified. The local cache is preserved where safe and is not presented as a replacement for the cloud. Requirements: R-14.6, R-14.8, R-13.3 AC9, R-16.5 AC5, R-17.5 AC5, R-19.1 AC4. Open: OT-4.
+- **D4: Version-one security model accepted.** Existing authentication, RLS, private Storage, HTTPS and session handling stay. No end-to-end encryption and no claim that administrators or hosts cannot read data. The IndexedDB cache is not end-to-end encrypted. The privacy notice explains what is in Supabase, what is local, what goes on Base Sepolia, and the implications of public chain data. Requirements: R-19.5, R-16.5 AC3.
+- **D5: Public static assets accepted.** Frontend assets and synthetic sample files are public. No secrets or private data in them. Private data stays behind authenticated routes, RLS and private Storage policies. Landing and authentication pages stay public, and application functionality stays protected. Requirements: R-13.2 AC5, R-19.7, R-2.7 AC7.
+
+### 21.2 Approvals carried forward
+
 - Hardhat 3 with viem; official documentation and compatibility to be verified (task P9.1).
 - User-controlled contract deployment with user-managed secrets; no explorer API key prerequisite.
 - Three event types approved.
@@ -884,15 +970,20 @@ Approved by you and carried forward:
 - Graph scale: 500 nodes smooth target, 2,000 benchmark.
 - Multiple worlds with a world switcher.
 - Both CSV import modes retained.
-- Vercel for the frontend.
+- Vercel for the frontend, on its default domain.
 - TypeScript 6.0.3 (see `design.md` section 1.1).
 - Supabase Auth, PostgreSQL and private Storage as primary persistence; IndexedDB as secondary cache; controlled outbox.
+- Mandatory authentication with email and password and email verification; no anonymous mode; wallet independent of the account; no per-user quotas; staged synchronization.
 
-Revision 3 changes:
-- **Authentication:** replaced passwordless email sign-in (old R-13.1) with registration (full name, email, password, confirmation) and email verification (R-13.1), added login (R-13.6), recovery (R-13.7), account settings (R-13.8), and Auth service configuration (R-13.9). Replaced "anonymous access" (old R-13.2) with "authentication required for all application functionality" (R-13.2). Rewrote session handling (R-13.3).
-- **Anonymous features removed:** anonymous sample, anonymous drafts and anonymous verification (Revision 2 R-13.2, R-2.6 AC4, R-5.1 AC6, R-5.3, R-6.9 AC3, R-10.3 AC5, R-12.1 AC3 to AC5, Q3). The anonymous IndexedDB database is removed. R-2.7, R-10.1, R-10.3, R-16.1, R-16.2 changed accordingly.
-- **Quotas removed:** old R-14.5 (per-user quotas) replaced by technical safeguards (R-14.5) and shared-capacity handling (R-14.7). Removed per-user caps from R-4.10 AC4, R-15.5 AC3 (3 backups), R-18.5, R-2.7 AC8, R-6.9, R-18.3 AC1, design quota triggers and the "Storage usage vs limits" view. Old Q2 closed.
-- **Wallet:** R-9.1 rewritten; R-9.4 AC7 and R-9.5 added; R-5.3 changed so creating a record needs no wallet.
-- **Design issues resolved:** layout conflicts (R-4.2, R-17.4 AC2 to AC6); shared capacity (R-14.7); storage reconciliation (R-15.5); staged sync (R-17.8), multi-tab (R-17.7), cache access control (R-16.7).
-- **Questions:** old Q1 retained as Q1; old Q4 is now Q2; old Q5 is now Q3; old Q6 is now Q4 (extended to the device cache); Q5 is new. Old Q2 and Q3 are closed.
-- **Requirement IDs:** all Revision 1 and 2 IDs are kept. The following are new: R-9.5, R-13.6, R-13.7, R-13.8, R-13.9, R-14.7, R-16.7, R-17.7, R-17.8. The meaning of R-13.1 and R-13.2 changed, and of R-14.5 changed, as stated above. All cross-references in `design.md` and `tasks.md` were updated.
+### 21.3 Revision 4 changes
+
+- **Added requirements:** R-13.10 (Gmail SMTP and email failure handling), R-14.8 (single project and pausing), R-19.7 (public assets), R-19.8 (administrator-handled account removal).
+- **Modified requirements:** R-2.7 AC7, R-9.5 AC7, R-13.2 AC5, R-13.3 (new AC9), R-13.5 AC3 and new AC5, R-13.8 AC4, R-13.9 AC2 and AC3, R-14.2 AC6, R-14.6 (AC3 replaced, AC4 to AC8 added), R-16.5 AC3 and new AC5, R-17.5 AC5, R-19.1 AC4 and new AC7, R-19.2 AC3, R-19.4 AC3, R-19.5 (rewritten), R-19.6 AC3, section 2 scope, glossary, section 19 simplifications.
+- **Removed:** the five open questions (old Q1 to Q5), the `SECURITY DEFINER` account-deletion function, the second "non-production" project assumption, and every `[PENDING Qn]` marker. Section 20 now lists open technical issues OT-1 to OT-5.
+- **Requirement IDs:** all earlier IDs are unchanged. Cross-references in `design.md` and `tasks.md` were updated.
+
+### 21.4 Earlier revision history
+
+- **Revision 3:** mandatory authentication, email and password registration with email verification, login, recovery, account settings, cache access control, wallet independence (R-9.5), removal of per-user quotas, technical safeguards (R-14.5), shared capacity (R-14.7), storage reconciliation (R-15.5), layout conflict resolution (R-17.4), multi-tab coordination (R-17.7), staged synchronization (R-17.8).
+- **Revision 2:** Supabase as primary persistence with IndexedDB as secondary cache, backup and restore, access-control tests.
+- **Revision 1:** initial specification.
