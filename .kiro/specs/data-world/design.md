@@ -75,12 +75,12 @@ Read on 2026-12-01. Search-result content was paraphrased.
 
 | Item | Where verified |
 |---|---|
-| Whether the signup confirmation OTP uses `type: 'email'` or `type: 'signup'` in the installed supabase-js, and whether `resend` is the correct call for a new code | P15.3 |
-| Whether the recovery email can carry a code accepted by `verifyOtp` (`type: 'recovery'`) or recovery is link-only; which Auth event signals recovery | P15.3, P15.9 |
-| Behaviour of `getSession()` and auto-refresh when offline with an expired access token | P15.3 (spike test with network blocked) |
+| ~~Whether the signup confirmation OTP uses `type: 'email'` or `type: 'signup'` in the installed supabase-js, and whether `resend` is the correct call for a new code~~ SDK and mocked-network parts verified in P15.3 (see the P15.3 results below). Which type the live Auth server accepts is confirmed in P15.9 | P15.9 |
+| Whether the recovery email can carry a code accepted by `verifyOtp` (`type: 'recovery'`) or recovery is link-only. The event is verified in P15.3 (`PASSWORD_RECOVERY`) and the SDK accepts the code form. Whether the live server and template deliver a usable code is confirmed in P15.9 and P15.14 | P15.9, P15.14 |
+| ~~Behaviour of `getSession()` and auto-refresh when offline with an expired access token~~ Verified against a mocked network in P15.3 (see below). Behaviour against a real paused project is confirmed in P15.9 | P15.9 |
 | Maximum password length accepted by Supabase Auth (a secondary source says 72 characters) and the minimum-length setting | P15.9 |
 | Whether a duplicate registration returns an obfuscated success | P15.9 |
-| Default implicit versus PKCE flow in the installed supabase-js, and redirect behaviour with path routing | P15.3 |
+| ~~Default implicit versus PKCE flow in the installed supabase-js, and redirect behaviour with path routing~~ Verified in the SDK and a mocked jsdom page in P15.3 (see below). The redirect allow-list and the real emailed link are confirmed in P15.8 and P15.9 | P15.8, P15.9 |
 | Postgres version of the project (the `ON DELETE SET NULL (column)` form needs 15 or later) | P16.1 |
 | Storage policy helper syntax and `list()` pagination parameters | P16.3, P16.11 |
 | The exact errors returned when the database or Storage is at its platform limit (the classifier table in 5.10 is provisional) | P16.13 |
@@ -95,6 +95,35 @@ Read on 2026-12-01. Search-result content was paraphrased.
 | Whether the chosen Google account is eligible for an App Password and the current Google guidance (OT-1) | P15.11 |
 | Free-plan pause and restore window, any backup or export, and what counts as activity (OT-4) | P16.16, P14.5 |
 | Order of the administrator account-removal procedure, in particular that removing the Auth user cascades to application rows and leaves Storage objects (R-19.8 AC5) | P14.7 |
+
+**P15.3 results (installed `@supabase/supabase-js` and `@supabase/auth-js` 2.120.0).** Evidence level: **types** = installed type declarations and source; **mocked** = the real client over a stubbed `fetch` and in-memory storage in `src/adapters/cloud/auth/sdkSpike.test.ts`; **live** = needs a real project, not yet verified.
+
+| Item | Result | Evidence |
+|---|---|---|
+| `verifyOtp` type for signup confirmation | `EmailOtpType` lists `'signup'`, `'invite'`, `'magiclink'`, `'recovery'`, `'email_change'` and `'email'`, plus `(string & {})`, so the compiler accepts any string. The SDK sends `type` unchanged in the POST body to `/verify` and does no client-side check. The adapter uses `'email'`, as in the verifyOtp reference quoted above. | types, mocked |
+| Which type the server accepts for a signup code | Not confirmed. If the server rejects `'email'`, switching to `'signup'` is a one-word change in `SupabaseAuthService.verifyEmailCode`. | live (P15.9) |
+| `resend` for signup | `ResendParams.type` is `'signup' \| 'email_change'` for an email address (`'email'` does not compile). The adapter calls `resend({ type: 'signup', email, options: { emailRedirectTo } })`. | types, mocked |
+| Result of a successful `verifyOtp` | `{ data: { user, session }, error }`. When the server returns tokens, the session is stored and `SIGNED_IN` is emitted. When it returns only a user, `session` is null and no event fires, so the adapter reports `verified` and the UI routes to login. | mocked |
+| Recovery event | `PASSWORD_RECOVERY` (the full `AuthChangeEvent` set is `INITIAL_SESSION`, `PASSWORD_RECOVERY`, `SIGNED_IN`, `SIGNED_OUT`, `TOKEN_REFRESHED`, `USER_UPDATED` and MFA events). It fires instead of `SIGNED_IN` for a recovery link or recovery code. | types, mocked |
+| Recovery by code | Supported by the SDK: `verifyOtp({ email, token, type: 'recovery' })` stores the session and emits `PASSWORD_RECOVERY`. Whether the recovery email template delivers a code is a server and template matter. P15.3 implements the link flow only. `AuthService` has no recovery-code method, and adding one is a decision for P15.7 after P15.9. | types, mocked, live for the template |
+| Recovery link and session | With the implicit flow the link carries `#access_token=...&refresh_token=...&type=recovery`. On load the client reads the fragment, calls `GET /user` with the access token, saves the session, emits `PASSWORD_RECOVERY` (not `SIGNED_IN`) and clears the fragment. The path is not touched. The password is then set with `updateUser({ password })` on that session. | mocked |
+| Expired or used link | The server redirects with `#error=access_denied&error_code=otp_expired&error_description=...`. The SDK emits no event, `initialize()` returns an `AuthImplicitGrantRedirectError`, and the fragment stays in the address bar. The reset page must read `error_code` itself (P15.7). | mocked |
+| Default flow type | `implicit`, and `detectSessionInUrl` is `true`. `createSupabaseClient` in P15.2 sets neither, so the project uses both defaults. No explicit PKCE configuration is needed for the approved flows: signup uses a typed code, and recovery works as a link. PKCE would need the link to be opened in the same browser profile that requested it (the code verifier is in browser storage). | types, mocked |
+| PKCE, if it is ever enabled | The client sends a `code_challenge`, reads `?code=` from the current URL on any path, calls `POST /token?grant_type=pkce` and emits `PASSWORD_RECOVERY` for a recovery request. An implicit client ignores `?code=` when it has no stored verifier. | mocked |
+| Redirect URLs | `emailRedirectTo` (`signUp`, `resend`) and `redirectTo` (`resetPasswordForEmail`) become the `redirect_to` query parameter, unchanged. The adapter sends `<origin>/verify-email` and `<origin>/reset-password`. The server must have both in its redirect allow-list. | mocked, live (P15.8, P15.9) |
+| Path routing | The callback is read from the fragment (implicit) or the query (PKCE) of whatever path is open. Detection worked on `/reset-password` and `/verify-email`, and the pathname was unchanged afterwards. The in-house router matches on the path, so it is not affected by the fragment. | mocked |
+| `signOut` default scope | `global` when no argument is given. The adapter always passes `local` or `global`, and `others` after a password reset. A `local` sign-out removes the stored session before it contacts the server, so it succeeds offline. A `global` sign-out offline returns a retryable error and keeps the session. | types, mocked |
+| `getSession()`, valid access token, network blocked | Returns the stored session, with no request. | mocked |
+| `getSession()`, expired access token, network blocked | Returns `{ session: null, error }` with an `AuthRetryableFetchError` of status 0. It retries with exponential backoff first, so the call takes about 25 s to answer. The stored record is kept. A 5xx answer gives the same error with the HTTP status, with the same delay. | mocked |
+| `getSession()`, rejected refresh token | `{ session: null, error }` with an `AuthApiError` of status 400 (`refresh_token_not_found`, `refresh_token_already_used`, `session_expired`). It is not retried. The stored record is removed and `SIGNED_OUT` is emitted. | mocked |
+| Access token still valid, refresh rejected | When the access token is inside the 90 s refresh margin but not yet expired, the session is returned and kept, so a dead refresh token shows up only when the access token has actually expired. | mocked |
+| Failed refresh cooldown | After a failed refresh the SDK returns the cached failure for 60 s for the same refresh token and sends no new request. | mocked |
+| SDK logging | The SDK writes failed-refresh errors to `console.warn` or `console.error`. They carry the status and a short message and no token (checked in a test). The adapter logs nothing. | mocked |
+| Classification used by `SupabaseAuthService.currentSession` | Stored record plus `AuthRetryableFetchError` status 0, or no answer within `readTimeoutMs` (default 8 s): `unreachable` (`network`). Stored record plus a 5xx: `unreachable` (`cloud_unavailable`). Stored record plus HTTP 400, 401 or 403 `AuthApiError`: `rejected`. Anything else with a stored record (429, 404, unknown errors, a thrown read): `unreachable` (`cloud_unavailable`). No stored record: `none`. Only `rejected` becomes `expired`. | mocked |
+| Limitation of the read timeout | Because the timeout ends the wait before the SDK finishes its 25 s retry loop, an outage that answers with 5xx can be reported as `network` for that read. The next revalidation corrects it. | mocked |
+| Ownership of an unreachable session | A failed read returns no session, so the adapter reads the owner id from the SDK's own storage entry (`sb-*-auth-token`, user id only) without a network call. | mocked |
+| Unrequested `SIGNED_OUT` | The SDK emits the same event for a user logout, a logout in another tab and a rejected refresh. `SessionStore` treats it as `expired` unless its own `logout()` is in progress. | mocked |
+| Not verified | Live Auth server behaviour for every row marked live above, the exact error codes in a real response (including `email_exists` and `user_already_exists` for a duplicate sign-up, which the adapter maps to the neutral "check your email" outcome), and the real email link format. | live (P15.8 to P15.14) |
 
 ### 1.4 Libraries deliberately not used
 wagmi, RainbowKit, WalletConnect (one wallet type suffices), Redux (small state), react-router (evaluated and rejected in P1.2, see 1.2 and 3.6), a UI kit, Zod (hand-written validators at boundaries), `@supabase/ssr` (server-side rendering helpers, not needed for a static SPA), Supabase Realtime, Edge Functions, any ORM, any third-party auth provider, any breach-check API, any CAPTCHA service, any email API or SDK (authentication email goes only through the SMTP setting in Supabase Auth).
@@ -220,19 +249,22 @@ Dark neutral canvas (slate 900 to 950), blue accent, white light theme. Nodes: r
 **AuthService** (in `services/auth`, implemented by `adapters/cloud/auth` over `supabase-js`; a test double lives in `src/testing`):
 
 ```ts
+// Every method except currentSession and onChange resolves to Result<T, AuthFailure>.
+// AuthFailure is { kind, message } with a fixed message. No SDK error, token or Session leaves the adapter.
 interface AuthService {
-  register(i: { fullName: string; email: string; password: string }): Promise<RegisterOutcome>;   // signUp, options.data.full_name, emailRedirectTo
-  verifyEmailCode(email: string, code: string): Promise<VerifyOutcome>;                          // verifyOtp (type per P15.3)
-  resendVerification(email: string): Promise<void>;                                              // resend
-  login(email: string, password: string): Promise<LoginOutcome>;                                 // signInWithPassword
-  logout(scope: 'local' | 'global'): Promise<void>;                                              // signOut({ scope })
-  requestPasswordReset(email: string): Promise<void>;                                            // resetPasswordForEmail, always same outcome
-  completePasswordReset(newPassword: string): Promise<void>;                                     // updateUser({ password }) then signOut({ scope: 'others' })
-  updateProfile(i: { fullName: string }): Promise<void>;                                         // updateUser({ data: { full_name } })
-  changePassword(newPassword: string): Promise<void>;                                            // updateUser({ password })
-  currentSession(): Promise<Session | null>;                                                     // getSession
+  register(i: { fullName: string; email: string; password: string }): Promise<AuthResult<RegisterOutcome>>; // signUp, options.data.full_name, emailRedirectTo
+  verifyEmailCode(email: string, code: string): Promise<AuthResult<VerifyOutcome>>;              // verifyOtp, type 'email'
+  resendVerification(email: string): Promise<AuthResult<void>>;                                  // resend
+  login(email: string, password: string): Promise<AuthResult<LoginOutcome>>;                     // signInWithPassword
+  logout(scope: 'local' | 'global'): Promise<AuthResult<void>>;                                  // signOut({ scope }), scope required
+  requestPasswordReset(email: string): Promise<AuthResult<void>>;                                // resetPasswordForEmail, always same outcome
+  completePasswordReset(newPassword: string): Promise<AuthResult<void>>;                         // updateUser({ password }) then signOut({ scope: 'others' })
+  updateProfile(i: { fullName: string }): Promise<AuthResult<void>>;                             // updateUser({ data: { full_name } })
+  changePassword(newPassword: string): Promise<AuthResult<void>>;                                // updateUser({ password })
+  currentSession(): Promise<SessionRead>;                                                        // getSession, reduced to a user id
   onChange(cb: (e: AuthEvent) => void): Unsubscribe;                                             // onAuthStateChange
 }
+// SessionRead = none | session(userId) | unreachable(userId, 'network' | 'cloud_unavailable') | rejected(userId | null)
 ```
 
 **Session states** held by `SessionStore`:
@@ -242,11 +274,11 @@ interface AuthService {
 | `initializing` | Reading stored session | none (neutral splash) |
 | `unauthenticated` | No session | public pages only |
 | `authenticated` | Valid session for user U | yes; opens `dataworld:U` |
-| `authenticated-offline` | Stored session for U, refresh not possible because the network is down | yes, for U only; banner; re-validates when online |
+| `authenticated-offline` | Stored session for U, refresh not possible because the network is down or the Auth endpoint answers with server errors (`cloudUnavailable` flag) | yes, for U only; banner; re-validates when online |
 | `expired` | Refresh failed for an authentication reason (revoked, signed out elsewhere, invalid refresh token) | none; "Sign in again"; database for U sealed |
 | `recovery` | Arrived from a password-recovery email | only the "Choose a new password" form |
 
-Transitions are driven by `onAuthStateChange` events, network status, and explicit actions. `getSession()` behaviour when offline with an expired token is unverified (1.3). If it errors on network failure the store keeps `authenticated-offline` provided a stored session record exists, and otherwise `unauthenticated`. A refresh that fails because the Auth endpoint is unreachable or answers with server errors (outage, or a paused project) is treated like a network failure: the state stays `authenticated-offline` with a "Cloud unavailable" notice, and the cache is untouched. Only a definitive rejection (invalid or revoked refresh token) moves to `expired` (R-13.3 AC9, R-14.8 AC4).
+Transitions are driven by `onAuthStateChange` events, network status, and explicit actions. With an expired access token and no network, `getSession()` returns no session and a retryable error after about 25 s, and keeps the stored record (verified against a mocked network, 1.3). `SessionStore` therefore keeps `authenticated-offline` provided a stored session record exists, and otherwise `unauthenticated`. A refresh that fails because the Auth endpoint is unreachable or answers with server errors (outage, or a paused project) is treated like a network failure: the state stays `authenticated-offline` with a "Cloud unavailable" notice, and the cache is untouched. Only a definitive rejection (invalid or revoked refresh token) moves to `expired` (R-13.3 AC9, R-14.8 AC4).
 
 **Registration and verification flow.**
 1. Form validation (trimmed full name 1 to 100 characters, email format, password length and confirmation). The password never leaves the form component except in the `signUp` call.

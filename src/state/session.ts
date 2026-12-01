@@ -5,7 +5,12 @@ export type SessionState =
   | { readonly status: 'initializing' }
   | { readonly status: 'unauthenticated' }
   | { readonly status: 'authenticated'; readonly userId: string }
-  | { readonly status: 'authenticated-offline'; readonly userId: string }
+  | {
+      readonly status: 'authenticated-offline';
+      readonly userId: string;
+      /** Present and true when the Auth endpoint answered with server errors (not a lost network). */
+      readonly cloudUnavailable?: true;
+    }
   | { readonly status: 'expired'; readonly userId: string }
   | { readonly status: 'recovery' };
 
@@ -27,10 +32,10 @@ export const sessionActions = {
   initializing: (): SessionState => ({ status: 'initializing' }),
   unauthenticated: (): SessionState => ({ status: 'unauthenticated' }),
   authenticated: (userId: string): SessionState => ({ status: 'authenticated', userId }),
-  authenticatedOffline: (userId: string): SessionState => ({
-    status: 'authenticated-offline',
-    userId,
-  }),
+  authenticatedOffline: (userId: string, cloudUnavailable = false): SessionState =>
+    cloudUnavailable
+      ? { status: 'authenticated-offline', userId, cloudUnavailable: true }
+      : { status: 'authenticated-offline', userId },
   expired: (userId: string): SessionState => ({ status: 'expired', userId }),
   recovery: (): SessionState => ({ status: 'recovery' }),
 };

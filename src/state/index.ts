@@ -9,3 +9,4 @@ export * from './useStoreSelector';
 export * from './view';
 export * from './wallet';
 export * from './world';
+export * from './sessionController';
