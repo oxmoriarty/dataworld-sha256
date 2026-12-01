@@ -48,6 +48,12 @@ jobs:
       - name: Secret scan
         run: npm run check:secrets
 
+      - name: Production build
+        run: npm run build
+
+      - name: Public asset scan
+        run: npm run scan:dist
+
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 

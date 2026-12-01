@@ -18,13 +18,16 @@ downloads are cached.
 | Unit tests            | `npm test`                                    | Blocks                                |
 | Dependency boundaries | `npm run check:boundaries`                    | Blocks                                |
 | Secret scan           | `npm run check:secrets`                       | Blocks                                |
+| Production build      | `npm run build`                               | Blocks                                |
+| Public asset scan     | `npm run scan:dist`                           | Blocks                                |
 | Install Playwright    | `npx playwright install --with-deps chromium` | Blocks                                |
 | Offline shell e2e     | `npm run test:e2e`                            | Blocks                                |
 | Upload test results   | artifact `playwright-test-results`            | Only when a step failed               |
 | npm audit             | `npm audit`                                   | Informational, never fails the job    |
 | Upload audit report   | artifact `npm-audit-report`                   | Runs even when an earlier step failed |
 
-The e2e step builds the production app itself (Playwright global setup runs `npm run build`) and
+The production build and public asset scan run before the browser install. The scan inspects
+`dist/` and fails the job when a public asset is not allowed. The e2e step builds the production app itself (Playwright global setup runs `npm run build`) and
 serves it from a local static server. No secrets or external backends are used.
 
 Each check is its own step, so the failing step name tells you which check failed. A failing
@@ -51,6 +54,6 @@ To download the report:
   automatically and must be bumped by hand.
 - `npm test` already runs the repository boundary test (`scripts/boundaries.repo.test.ts`). The
   separate `check:boundaries` step runs the CLI on the real import graph and gives a clearer log.
-- `npm run build`, `npm run format:check` and `npm run check:migrations` are not part of the
+- `npm run format:check` and `npm run check:migrations` are not part of the
   required CI list. Add them to the workflow if they should block merges.
 - The workflow has not been configured as a required status check in repository settings.
