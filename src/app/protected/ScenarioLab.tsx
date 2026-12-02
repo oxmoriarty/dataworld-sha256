@@ -14,6 +14,7 @@ import { Link } from '../router/Link';
 import { LimitationsBlock } from '../worlds/LimitationsBlock';
 import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
 import { useSelectedWorld } from '../worlds/useSelectedWorld';
+import { useScenarioResetShortcut } from './useScenarioResetShortcut';
 
 /** Rows shown in a result list before the rest is summarised as a count. */
 const LIST_LIMIT = 100;
@@ -143,19 +144,7 @@ function ScenarioPanel({ world, isSynthetic }: { world: World; isSynthetic: bool
   }, [stores, defaultFlowTypes]);
 
   // Keyboard shortcut for reset (R-6.6 AC2): Alt+Shift+R, only while a scenario exists.
-  useEffect(() => {
-    if (!run) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.altKey && event.shiftKey && event.code === 'KeyR') {
-        event.preventDefault();
-        reset();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [run, reset]);
+  useScenarioResetShortcut(run !== null, reset);
 
   const toggleEntity = (key: string) => {
     setSelected((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));

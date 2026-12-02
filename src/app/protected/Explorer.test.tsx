@@ -295,3 +295,142 @@ describe('Explorer compare view', () => {
     expect((await axe.run(container)).violations).toEqual([]);
   });
 });
+
+describe('Explorer scenario reset (R-6.6 AC2)', () => {
+  async function shown() {
+    setup();
+    await screen.findByTestId('no-world');
+    const world = await add(small);
+    await screen.findByTestId('explorer-canvas');
+    act(() => {
+      scenarioActions.setActiveRun(current().scenario, runFor(world));
+    });
+    await screen.findByTestId('scenario-strip');
+  }
+  const canvas = () => screen.getByTestId('explorer-canvas');
+  const resetButton = () => screen.getByRole('button', { name: 'Reset scenario' });
+  const press = (init: KeyboardEventInit, target: Element | Window = window): void => {
+    act(() => {
+      fireEvent.keyDown(target, { altKey: true, shiftKey: true, code: 'KeyR', ...init });
+    });
+  };
+  const expectBaseline = () => {
+    expect(current().scenario.getState().activeRun).toBeNull();
+    expect(screen.queryByTestId('scenario-strip')).toBeNull();
+    expect(screen.queryByTestId('compare-toggle')).toBeNull();
+    expect(screen.queryByTestId('limitations')).toBeNull();
+    expect(canvas().getAttribute('data-scenario-active')).toBe('false');
+    for (const attr of ['data-disrupted-keys', 'data-affected-keys', 'data-retains-keys']) {
+      expect(canvas().getAttribute(attr)).toBe('');
+    }
+    expect(canvas().getAttribute('data-affected-edges')).toBe('');
+    expect(canvas().querySelector('[data-scenario-state]')).toBeNull();
+  };
+
+  it('has no reset button and ignores the shortcut when no scenario is shown', async () => {
+    setup();
+    await screen.findByTestId('no-world');
+    await add(small);
+    await screen.findByTestId('explorer-canvas');
+    const spy = vi.spyOn(scenarioActions, 'resetRun');
+    expect(screen.queryByRole('button', { name: 'Reset scenario' })).toBeNull();
+    press({});
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('shows a keyboard-accessible button that restores the original graph, and runs reset once', async () => {
+    const user = userEvent.setup();
+    await shown();
+    expect(canvas().getAttribute('data-scenario-active')).toBe('true');
+    expect(resetButton().getAttribute('aria-keyshortcuts')).toBe('Alt+Shift+R');
+    const spy = vi.spyOn(scenarioActions, 'resetRun');
+    resetButton().focus();
+    await user.keyboard('{Enter}');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expectBaseline();
+    expect(screen.getByTestId('announcement').textContent).toBe('Scenario reset');
+    // The button is gone, so focus moves to the heading instead of falling to the page body.
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Explorer' }));
+    spy.mockRestore();
+  });
+
+  it('resets from the Original compare view too, and a later run starts on Simulated', async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByTestId('no-world');
+    const world = await add(small);
+    await screen.findByTestId('explorer-canvas');
+    act(() => {
+      scenarioActions.setActiveRun(current().scenario, runFor(world));
+    });
+    await screen.findByTestId('compare-toggle');
+    await user.click(screen.getByRole('radio', { name: 'Original' }));
+    await user.click(resetButton());
+    expectBaseline();
+    act(() => {
+      scenarioActions.setActiveRun(current().scenario, runFor(world));
+    });
+    await screen.findByTestId('compare-toggle');
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Simulated' }).checked).toBe(true);
+    expect(canvas().getAttribute('data-scenario-active')).toBe('true');
+  });
+
+  it('Alt+Shift+R restores the original graph and runs reset exactly once', async () => {
+    await shown();
+    const spy = vi.spyOn(scenarioActions, 'resetRun');
+    press({});
+    expect(spy).toHaveBeenCalledTimes(1);
+    expectBaseline();
+    press({});
+    expect(current().scenario.getState().activeRun).toBeNull();
+    spy.mockRestore();
+  });
+
+  it.each([
+    ['key repeat', { repeat: true }],
+    ['Ctrl held', { ctrlKey: true }],
+    ['Meta held', { metaKey: true }],
+    ['no Shift', { shiftKey: false }],
+    ['no Alt', { altKey: false }],
+    ['another key', { code: 'KeyT' }],
+  ])('does not reset on %s', async (_name, init) => {
+    await shown();
+    press(init);
+    expect(current().scenario.getState().activeRun).not.toBeNull();
+    expect(screen.getByTestId('scenario-strip')).toBeTruthy();
+  });
+
+  it('does not reset while typing in the search box, a select or an editable region', async () => {
+    await shown();
+    const search = screen.getByLabelText('Search entities');
+    press({}, search);
+    const select = document.createElement('select');
+    const editable = document.createElement('div');
+    editable.setAttribute('contenteditable', 'true');
+    const textbox = document.createElement('div');
+    textbox.setAttribute('role', 'textbox');
+    for (const el of [select, editable, textbox]) {
+      document.body.append(el);
+      press({}, el);
+      el.remove();
+    }
+    expect(current().scenario.getState().activeRun).not.toBeNull();
+    expect(canvas().getAttribute('data-scenario-active')).toBe('true');
+  });
+
+  it('still resets from a checkbox or radio (they take no typed text)', async () => {
+    await shown();
+    press({}, screen.getByRole('radio', { name: 'Original' }));
+    expectBaseline();
+  });
+
+  it('removes its listener on unmount', async () => {
+    await shown();
+    const spy = vi.spyOn(scenarioActions, 'resetRun');
+    cleanup();
+    press({});
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+});

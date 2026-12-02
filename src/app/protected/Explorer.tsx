@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { useProtectedStores, useStoreSelector } from '../../state';
+import { useCallback, useRef, useState } from 'react';
+import { scenarioActions, useProtectedStores, useStoreSelector } from '../../state';
 import { Link } from '../router/Link';
 import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
 import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { LimitationsBlock, excludedTypeLabels } from '../worlds/LimitationsBlock';
 import { ScenarioDiffTable } from '../worlds/ScenarioDiffTable';
 import { ExplorerCanvas } from './explorer/ExplorerCanvas';
+import { useScenarioResetShortcut } from './useScenarioResetShortcut';
 
 export default function ExplorerView() {
   const selected = useSelectedWorld();
@@ -20,11 +21,29 @@ export default function ExplorerView() {
   // Session choice for the compare view. Simulated is the default whenever a run is shown.
   const [compareView, setCompareView] = useState<'original' | 'simulated'>('simulated');
   const showSimulated = compareView === 'simulated';
+  const [announcement, setAnnouncement] = useState('');
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // The same operation as the Scenario Lab: drop the active run. The World is not touched, and no
+  // scenario is saved yet, so there is nothing else to keep.
+  const reset = useCallback(() => {
+    scenarioActions.resetRun(stores.scenario);
+    setCompareView('simulated');
+    setAnnouncement('Scenario reset');
+  }, [stores]);
+  const resetFromButton = useCallback(() => {
+    reset();
+    // The button unmounts with the run; keep keyboard users in place.
+    headingRef.current?.focus();
+  }, [reset]);
+  useScenarioResetShortcut(run !== null, reset);
   return (
     <section aria-labelledby="view-title" className="space-y-4">
-      <h1 id="view-title" className="text-2xl font-semibold">
+      <h1 id="view-title" ref={headingRef} tabIndex={-1} className="text-2xl font-semibold">
         Explorer
       </h1>
+      <p role="status" aria-live="polite" className="sr-only" data-testid="announcement">
+        {announcement}
+      </p>
       {selected.status === 'empty' ? (
         <div className="space-y-2" data-testid="no-world">
           <p>No world selected. Load the sample or import CSV files to create one.</p>
@@ -59,7 +78,16 @@ export default function ExplorerView() {
               <Link to="/app/scenarios" className="underline">
                 Open Scenario Lab
               </Link>{' '}
-              to change or reset it.
+              to change it, or reset it here.{' '}
+              <button
+                type="button"
+                className="inline-flex min-h-9 items-center rounded-md border border-border bg-surface px-3 text-sm"
+                aria-keyshortcuts="Alt+Shift+R"
+                onClick={resetFromButton}
+              >
+                Reset scenario
+              </button>{' '}
+              <span className="text-fg-muted">Shortcut: Alt+Shift+R.</span>
             </p>
           )}
           {selected.status === 'ready' && run && (
