@@ -162,11 +162,11 @@ describe('buildWorld Mode A', () => {
       destination: 1,
       type: 2,
       id: null,
-      attributes: [],
+      attributes: [4],
     };
     const rels = [
-      ['s1', 'f1', 'supplies', '', ''],
-      ['s1', 'f1', 'supplies', '', ''],
+      ['s1', 'f1', 'supplies', '', 'a'],
+      ['s1', 'f1', 'supplies', '', 'b'],
     ];
     const first = built(modeA(ENTITIES, rels, BLOCK, E_MAP, rMap));
     const second = built(modeA(ENTITIES, rels, BLOCK, E_MAP, rMap));
@@ -177,6 +177,26 @@ describe('buildWorld Mode A', () => {
     expect(serializeWorld(first.world)).toBe(serializeWorld(second.world));
     expect(first.warnings.some((w) => w.code === 'duplicate_relationship')).toBe(true);
     expect(first.issues.some((i) => i.code === 'duplicate_relationship')).toBe(true);
+  });
+
+  it('merges identical id-less relationship rows with a warning and a stable world', () => {
+    const rMap: RelationshipMapping = {
+      source: 0,
+      destination: 1,
+      type: 2,
+      id: null,
+      attributes: [4],
+    };
+    const rels = [
+      ['s1', 'f1', 'supplies', '', 'a'],
+      ['s1', 'f1', 'supplies', '', 'a'],
+    ];
+    const first = built(modeA(ENTITIES, rels, BLOCK, E_MAP, rMap));
+    const second = built(modeA(ENTITIES, [...rels], BLOCK, E_MAP, rMap));
+    expect(first.world.relationships.map((r) => r.key)).toEqual(['rel:s1|supplies|f1|1']);
+    expect(first.issues.some((i) => i.code === 'identical_duplicate_merged')).toBe(true);
+    expect(first.issues.some((i) => i.code === 'duplicate_relationship')).toBe(false);
+    expect(serializeWorld(first.world)).toBe(serializeWorld(second.world));
   });
 
   it('propagates self-loop warnings', () => {

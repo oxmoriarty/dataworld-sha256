@@ -411,7 +411,7 @@ describe('Mode A warnings', () => {
   it('duplicate_relationship keeps both with keys |1 and |2', () => {
     const out = A(
       ent(E1, E2),
-      rel(['e1', 'e2', 'Supplies', '', ''], ['e1', 'e2', 'supplies', '', '']),
+      rel(['e1', 'e2', 'Supplies', '', 'a'], ['e1', 'e2', 'supplies', '', 'b']),
     );
     expectIssue(out, 'duplicate_relationship', {
       row: 3,
@@ -434,7 +434,7 @@ describe('Mode A warnings', () => {
   it('generated keys are numbered over accepted rows only', () => {
     const out = A(
       ent(E1, E2),
-      rel(['e1', 'e2', 'T', '', ''], ['e1', 'zz', 'T', '', ''], ['e1', 'e2', 'T', '', '']),
+      rel(['e1', 'e2', 'T', '', 'a'], ['e1', 'zz', 'T', '', 'a'], ['e1', 'e2', 'T', '', 'b']),
     );
     expect(out.relationships.map((r) => r.key)).toEqual(['rel:e1|t|e2|1', 'rel:e1|t|e2|2']);
   });
@@ -846,7 +846,7 @@ describe('Mode B', () => {
   });
 
   it('duplicate_relationship keeps both with keys |1 and |2', () => {
-    const out = B(edge(row('a', 'b'), row('a', 'b')));
+    const out = B(edge(row('a', 'b', { note: 'x' }), row('a', 'b', { note: 'y' })));
     expectIssue(out, 'duplicate_relationship', {
       row: 3,
       column: 'from',
@@ -961,7 +961,8 @@ describe('Mode B', () => {
     const skipped = B(t, SKIP);
     expect(skipped.counts).toMatchObject({
       entities: 2,
-      relationships: 2,
+      relationships: 1,
+      mergedRows: 1,
       skippedEntityRows: 0,
       skippedRelationshipRows: 3,
       skippedRows: 3,
@@ -975,7 +976,7 @@ describe('Mode B', () => {
       [3, 'to type', 'blank_type_defaulted'],
       [4, '', 'column_count_mismatch'],
       [5, 'to', 'empty_destination'],
-      [6, 'from', 'duplicate_relationship'],
+      [6, 'from', 'identical_duplicate_merged'],
     ]);
     expect(JSON.stringify(B(t, SKIP))).toBe(JSON.stringify(skipped));
   });
@@ -983,6 +984,157 @@ describe('Mode B', () => {
   it('numbers rows without a header row from 1', () => {
     const out = B(table(B_HEADERS, [row('', 'b')], 1));
     expect(find(out, 'empty_source')[0]?.row).toBe(1);
+  });
+});
+
+describe('identical duplicate relationship rows (R-2.4 AC4)', () => {
+  const R = (...rows: string[][]): ValidationOutput => A(ent(E1, E2), rel(...rows));
+  const mergedRows = (out: ValidationOutput): [number, string][] =>
+    find(out, 'identical_duplicate_merged').map((i) => [i.row, i.column]);
+
+  it('merges identical rows with the same supplied id with a warning', () => {
+    const out = R(['e1', 'e2', 'T', 'r1', 'x'], ['e1', 'e2', 'T', 'r1', 'x']);
+    expect(out.relationships.map((r) => r.key)).toEqual(['r1']);
+    expect(mergedRows(out)).toEqual([[3, 'relationship id']]);
+    expect(out.counts).toMatchObject({ errors: 0, warnings: 1, mergedRows: 1 });
+    expect(find(out, 'identical_duplicate_merged')[0]?.severity).toBe('warning');
+  });
+
+  it('merges identical rows without supplied ids with a warning, in Mode A', () => {
+    const out = R(
+      ['e1', 'e2', 'T', '', 'x'],
+      ['e1', 'e2', 'T', '', 'x'],
+      ['e1', 'e2', 'T', '', 'x'],
+    );
+    expect(out.relationships.map((r) => r.key)).toEqual(['rel:e1|t|e2|1']);
+    expect(mergedRows(out)).toEqual([
+      [3, 'source id'],
+      [4, 'source id'],
+    ]);
+    expect(find(out, 'duplicate_relationship')).toEqual([]);
+    expect(out.counts).toMatchObject({ errors: 0, warnings: 2, mergedRows: 2, relationships: 1 });
+    expect(out.blocking).toBe(false);
+  });
+
+  it('merges identical rows without supplied ids with a warning, in Mode B', () => {
+    const out = B(edge(row('a', 'b'), row('a', 'b')));
+    expect(out.relationships.map((r) => r.key)).toEqual(['rel:a|ships|b|1']);
+    expect(find(out, 'identical_duplicate_merged').map((i) => [i.row, i.column])).toEqual([
+      [3, 'from'],
+    ]);
+    expect(out.counts).toMatchObject({ errors: 0, mergedRows: 1, relationships: 1 });
+    function row(from: string, to: string): string[] {
+      return [from, to, '', '', '', '', 'ships', '', ''];
+    }
+  });
+
+  it('treats rows with the same content but different attribute key order as identical', () => {
+    const t = table(
+      ['source id', 'destination id', 'relationship type', 'relationship id', 'p', 'q'],
+      [
+        ['e1', 'e2', 'T', '', '1', '2'],
+        ['e1', 'e2', 'T', '', '1', '2'],
+      ],
+    );
+    const out = validateModeA(
+      { table: ent(E1, E2), mapping: E_MAP },
+      {
+        table: t,
+        mapping: { source: 0, destination: 1, type: 2, id: 3, attributes: [5, 4] },
+      },
+      SKIP,
+    );
+    expect(out.relationships).toHaveLength(1);
+    expect(out.counts.mergedRows).toBe(1);
+  });
+
+  it('reports an error for the same supplied id with conflicting source, destination, type or attributes', () => {
+    const base = ['e1', 'e2', 'T', 'r1', 'x'];
+    const variants: string[][] = [
+      ['e2', 'e2', 'T', 'r1', 'x'],
+      ['e1', 'e1', 'T', 'r1', 'x'],
+      ['e1', 'e2', 'U', 'r1', 'x'],
+      ['e1', 'e2', 'T', 'r1', 'y'],
+    ];
+    for (const v of variants) {
+      const out = R(base, v);
+      expect(find(out, 'duplicate_relationship_conflict').map((i) => [i.row, i.severity])).toEqual([
+        [3, 'error'],
+      ]);
+      expect(find(out, 'identical_duplicate_merged')).toEqual([]);
+      expect(out.blocking).toBe(false);
+      expect(out.relationships).toHaveLength(1);
+      expect(A(ent(E1, E2), rel(base, v), BLOCK).blocking).toBe(true);
+    }
+  });
+
+  it('keeps rows with the same triple and different attributes as distinct, with a warning', () => {
+    const out = R(['e1', 'e2', 'T', '', 'x'], ['e1', 'e2', 'T', '', 'y']);
+    expect(out.relationships.map((r) => r.key)).toEqual(['rel:e1|t|e2|1', 'rel:e1|t|e2|2']);
+    expect(find(out, 'duplicate_relationship').map((i) => i.row)).toEqual([3]);
+    expect(find(out, 'identical_duplicate_merged')).toEqual([]);
+    expect(out.counts).toMatchObject({ errors: 0, warnings: 1, mergedRows: 0 });
+  });
+
+  it('does not merge repeated non-identical rows without ids, and keeps stable keys', () => {
+    const out = R(
+      ['e1', 'e2', 'T', '', 'x'],
+      ['e1', 'e2', 'T', '', 'y'],
+      ['e1', 'e2', 'T', '', 'x'],
+      ['e1', 'e2', 'T', '', 'y'],
+      ['e1', 'e2', 'T', '', 'z'],
+    );
+    expect(out.relationships.map((r) => [r.key, r.attributes.note])).toEqual([
+      ['rel:e1|t|e2|1', 'x'],
+      ['rel:e1|t|e2|2', 'y'],
+      ['rel:e1|t|e2|3', 'z'],
+    ]);
+    expect(mergedRows(out)).toEqual([
+      [4, 'source id'],
+      [5, 'source id'],
+    ]);
+    expect(find(out, 'duplicate_relationship').map((i) => i.row)).toEqual([3, 6]);
+  });
+
+  it('handles multiple duplicate groups in one import with correct counts', () => {
+    const out = R(
+      ['e1', 'e2', 'T', '', 'x'],
+      ['e2', 'e1', 'T', '', 'x'],
+      ['e1', 'e2', 'T', '', 'x'],
+      ['e2', 'e1', 'T', '', 'x'],
+      ['e1', 'e2', 'U', 'r9', 'x'],
+      ['e1', 'e2', 'U', 'r9', 'x'],
+      ['e1', 'e2', 'U', 'r9', 'conflict'],
+    );
+    expect(out.relationships.map((r) => r.key)).toEqual(['rel:e1|t|e2|1', 'rel:e2|t|e1|1', 'r9']);
+    expect(mergedRows(out)).toEqual([
+      [4, 'source id'],
+      [5, 'source id'],
+      [7, 'relationship id'],
+    ]);
+    expect(out.counts).toMatchObject({
+      errors: 1,
+      warnings: 3,
+      mergedRows: 3,
+      relationships: 3,
+      skippedRelationshipRows: 1,
+    });
+  });
+
+  it('is deterministic across repeated runs', () => {
+    const rows = [
+      ['e1', 'e2', 'T', '', 'x'],
+      ['e1', 'e2', 'T', '', 'x'],
+      ['e1', 'e2', 'T', '', 'y'],
+    ];
+    expect(JSON.stringify(R(...rows))).toBe(JSON.stringify(R(...rows)));
+  });
+
+  it('does not merge an id-less row into an earlier row that has a supplied id', () => {
+    const out = R(['e1', 'e2', 'T', 'r1', 'x'], ['e1', 'e2', 'T', '', 'x']);
+    expect(out.relationships.map((r) => r.key)).toEqual(['r1', 'rel:e1|t|e2|1']);
+    expect(find(out, 'duplicate_relationship').map((i) => i.row)).toEqual([3]);
+    expect(find(out, 'identical_duplicate_merged')).toEqual([]);
   });
 });
 

@@ -207,24 +207,19 @@ interface RelationshipDraft {
   readonly idColumn: string;
 }
 
-/** Assigns keys, merges identical supplied-id duplicates, and finds conflicts. */
+/** Assigns keys, merges identical duplicates (with or without a supplied id), and finds conflicts. */
 class RelationshipAcceptor {
   readonly relationships: Relationship[] = [];
   mergedRows = 0;
   private readonly byKey = new Map<string, { supplied: boolean; signature: string }>();
   private readonly occurrences = new Map<string, number>();
   private readonly triples = new Set<string>();
+  /** Content signatures of accepted rows that had no supplied id. */
+  private readonly generatedBySignature = new Set<string>();
 
   /** Returns false when the row has an error. Adds to `out`; call only when `out` has no error. */
   accept(draft: RelationshipDraft, out: RowIssues): boolean {
     const { source, destination, type, suppliedId } = draft;
-    const counterKey = relationshipKey(source, type.type, destination, 0);
-    const n = (this.occurrences.get(counterKey) ?? 0) + 1;
-    const key = suppliedId ?? relationshipKey(source, type.type, destination, n);
-    if (suppliedId === null && keyTooLong(key)) {
-      out.add('key_too_long', draft.sourceColumn);
-      return false;
-    }
     const signature = JSON.stringify([
       source,
       type.type,
@@ -232,6 +227,18 @@ class RelationshipAcceptor {
       destination,
       attributesSignature(draft.attributes),
     ]);
+    if (suppliedId === null && this.generatedBySignature.has(signature)) {
+      out.add('identical_duplicate_merged', draft.sourceColumn);
+      this.mergedRows += 1;
+      return true;
+    }
+    const counterKey = relationshipKey(source, type.type, destination, 0);
+    const n = (this.occurrences.get(counterKey) ?? 0) + 1;
+    const key = suppliedId ?? relationshipKey(source, type.type, destination, n);
+    if (suppliedId === null && keyTooLong(key)) {
+      out.add('key_too_long', draft.sourceColumn);
+      return false;
+    }
     const existing = this.byKey.get(key);
     if (existing !== undefined) {
       if (suppliedId !== null && existing.supplied && existing.signature === signature) {
@@ -246,7 +253,10 @@ class RelationshipAcceptor {
       return false;
     }
     this.byKey.set(key, { supplied: suppliedId !== null, signature });
-    if (suppliedId === null) this.occurrences.set(counterKey, n);
+    if (suppliedId === null) {
+      this.occurrences.set(counterKey, n);
+      this.generatedBySignature.add(signature);
+    }
     const triple = JSON.stringify([source, destination, type.type]);
     if (this.triples.has(triple)) out.add('duplicate_relationship', draft.sourceColumn);
     this.triples.add(triple);
