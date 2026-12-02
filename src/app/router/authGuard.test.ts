@@ -76,13 +76,18 @@ describe('createAuthGuard on public paths', () => {
     },
   );
 
-  it.each(['initializing', 'unauthenticated', 'expired', 'recovery'])(
-    'shows login to %s',
-    (state) => {
-      expect(at(state, '/login')).toEqual({ allow: true });
-      expect(at(state, '/register')).toEqual({ allow: true });
+  it.each(['/login', '/register', '/verify-email', '/forgot-password'])(
+    'waits on %s while initializing',
+    (path) => {
+      expect(at('initializing', path)).toEqual({ allow: false, pending: true });
+      expect(at('initializing', path, '?next=%2Fapp')).toEqual({ allow: false, pending: true });
     },
   );
+
+  it.each(['unauthenticated', 'expired', 'recovery'])('shows login to %s', (state) => {
+    expect(at(state, '/login')).toEqual({ allow: true });
+    expect(at(state, '/register')).toEqual({ allow: true });
+  });
 
   it('keeps / and /privacy public for every state', () => {
     for (const state of Object.keys(states)) {

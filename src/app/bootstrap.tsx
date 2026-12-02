@@ -13,7 +13,7 @@ export function mountApp(session: AppSession): void {
   }
   createRoot(root).render(
     <StrictMode>
-      <App session={session.store} />
+      <App session={session.store} auth={session.auth} />
     </StrictMode>,
   );
   startAppSession(session);

@@ -11,6 +11,7 @@ import type { AuthService } from '../../services/auth';
 import { createAppAuth } from './createAppAuth';
 
 export interface AppSession {
+  auth: AuthService;
   store: Store<SessionState>;
   controller: SessionController;
 }
@@ -19,7 +20,7 @@ export interface AppSession {
 export function createAppSession(auth: AuthService = createAppAuth()): AppSession {
   const store = createSessionStore(sessionActions.initializing());
   const controller = createSessionController({ auth, network: browserNetworkSource(), store });
-  return { store, controller };
+  return { auth, store, controller };
 }
 
 /** Starts the controller and disposes it when the page goes away for good. */

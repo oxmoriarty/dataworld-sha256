@@ -14,6 +14,7 @@ import {
   type LogoutScope,
   type SessionRead,
   type Unsubscribe,
+  type VerifyOutcome,
 } from '../../services/auth';
 
 export type FakeAuthMethod =
@@ -105,12 +106,27 @@ export class FakeAuthService implements AuthService {
 
   // ---- AuthService ----
 
-  register(): Promise<AuthResult<{ status: 'check_email' }>> {
-    return Promise.resolve(this.run('register', () => ok({ status: 'check_email' as const })));
+  /** Addresses the double treats as already registered. The outcome is the same either way. */
+  readonly existingEmails = new Set<string>();
+  /** Addresses passed to `register`, in call order (never a password). */
+  readonly registeredEmails: string[] = [];
+
+  register(input?: { email: string }): Promise<AuthResult<{ status: 'check_email' }>> {
+    return Promise.resolve(
+      this.run('register', () => {
+        if (input) {
+          this.registeredEmails.push(input.email);
+          this.existingEmails.add(input.email);
+        }
+        return ok({ status: 'check_email' as const });
+      }),
+    );
   }
 
-  verifyEmailCode(): Promise<AuthResult<{ status: 'verified' }>> {
-    return Promise.resolve(this.run('verifyEmailCode', () => ok({ status: 'verified' as const })));
+  verifyEmailCode(): Promise<AuthResult<VerifyOutcome>> {
+    return Promise.resolve(
+      this.run<VerifyOutcome>('verifyEmailCode', () => ok({ status: 'verified' as const })),
+    );
   }
 
   resendVerification(): Promise<AuthResult<void>> {

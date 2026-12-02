@@ -24,8 +24,8 @@ function loginRedirect(path: string, search: string, expired: boolean): string {
  *
  * - Protected paths: only `authenticated` and `authenticated-offline` pass. `initializing`
  *   waits, `unauthenticated` and `expired` go to login, `recovery` goes to the reset page.
- * - Login, register, verify and forgot-password send a signed-in user on to a sanitised
- *   `next` or `/app`.
+ * - Login, register, verify and forgot-password wait while `initializing` and send a signed-in
+ *   user on to a sanitised `next` or `/app`.
  * - `/reset-password` is reachable only in `recovery`.
  * - Everything else is public for everyone.
  */
@@ -50,8 +50,11 @@ export function createAuthGuard(state: SessionState): RouteGuard {
       }
     }
 
-    if (SIGNED_OUT_ONLY_PAGES.has(path) && signedIn) {
-      return { allow: false, redirectTo: readNext(location.search) ?? '/app' };
+    if (SIGNED_OUT_ONLY_PAGES.has(path)) {
+      // While the first session read is pending a signed-in user must never see these pages
+      // before the redirect, so they wait like protected pages do.
+      if (state.status === 'initializing') return { allow: false, pending: true };
+      if (signedIn) return { allow: false, redirectTo: readNext(location.search) ?? '/app' };
     }
 
     if (path === '/reset-password') {
