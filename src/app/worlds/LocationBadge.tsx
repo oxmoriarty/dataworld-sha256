@@ -23,9 +23,13 @@ export function LocationBadge({ location }: { location: WorldLocation }) {
   );
 }
 
-export function SyntheticLabel() {
+/** `onDark` is for use inside the dark header, where the default muted text has too little contrast. */
+export function SyntheticLabel({ onDark = false }: { onDark?: boolean }) {
+  const colours = onDark
+    ? 'border-border-on-dark text-fg-inverse-muted'
+    : 'border-border text-fg-muted';
   return (
-    <span className="inline-block rounded-md border border-border px-2 py-0.5 text-xs text-fg-muted">
+    <span className={`inline-block rounded-md border px-2 py-0.5 text-xs ${colours}`}>
       Synthetic data
     </span>
   );

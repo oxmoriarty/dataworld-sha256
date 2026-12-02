@@ -117,7 +117,7 @@ Conventions
   - Deps: P5.2. Req: R-4.6. Done when: hidden nodes remove touching edges; reset works.
 - [x] P5.6 Node dragging with override tracking (`localMoves`, base overrides), kept through the repository interface; "Reset layout". Persistence arrives with P17.3 (local) and P16.9 (cloud).
   - Deps: P5.2, P1.4. Req: R-4.2 AC4. Done when: overrides applied on top of the computed layout; reset removes them; unit tests for override bookkeeping.
-- [ ] P5.7 Keyboard navigation and accessible names; help popover.
+- [x] P5.7 Keyboard navigation and accessible names; help popover.
   - Deps: P5.3. Req: R-4.9, R-1.5. Done when: Playwright keyboard-only selection; axe clean.
 - [ ] P5.8 Scale handling and benchmarks at 500 and 2,000 nodes (visible-only rendering, edge-label threshold, "too large to draw" panel worded as a rendering safeguard).
   - Deps: P5.2, P4.3. Req: R-4.10. Done when: measurements recorded in the PR with method and hardware; panel never blocks saving or export.

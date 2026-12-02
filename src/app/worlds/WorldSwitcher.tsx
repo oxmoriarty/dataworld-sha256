@@ -68,7 +68,7 @@ function Switcher({ stores, chipClass }: { stores: ProtectedStores; chipClass: s
         }}
       >
         <span>World: {active ? active.summary.name : 'none selected'}</span>
-        {active?.summary.isSynthetic && <SyntheticLabel />}
+        {active?.summary.isSynthetic && <SyntheticLabel onDark />}
         <ChevronDown aria-hidden="true" size={16} />
       </button>
       {open && (

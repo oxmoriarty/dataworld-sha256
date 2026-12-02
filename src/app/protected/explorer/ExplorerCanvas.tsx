@@ -11,6 +11,7 @@ import {
   type Node,
   type OnNodesChange,
 } from '@xyflow/react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   EMPTY_TRACKING,
@@ -36,6 +37,7 @@ import type { Result } from '../../../core/result';
 import type { LayoutRepository } from '../../../services/repositories';
 import { EntityNode } from './EntityNode';
 import { ExplorerFilters } from './ExplorerFilters';
+import { ExplorerHelp } from './ExplorerHelp';
 import { ExplorerSearch } from './ExplorerSearch';
 import { Legend } from './Legend';
 import { buildTypeStyles } from './palette';
@@ -213,9 +215,10 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      const t = e.target;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       // Escape typed in a text field belongs to that field (for example the search box).
+      // Checkboxes and radios have no Escape behaviour, so Escape there clears the selection.
+      const t = e.target;
       if (t instanceof HTMLTextAreaElement) return;
       if (t instanceof HTMLInputElement && t.type !== 'checkbox' && t.type !== 'radio') return;
       setSelectedKey(null);
@@ -261,6 +264,18 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
     });
   }, [baseEdges, highlight]);
 
+  // React Flow focuses nodes and handles Enter and Space itself, but only in its own store.
+  // This keeps our selection in step, and returns focus to the node (React Flow blurs it).
+  const onCanvasKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (!(e.target instanceof HTMLElement)) return;
+    const el = e.target.closest<HTMLElement>('.react-flow__node');
+    const id = el?.dataset.id;
+    if (!el || !id || e.target !== el) return;
+    e.preventDefault();
+    setSelectedKey(id);
+    el.focus();
+  }, []);
   const onNodeClick = useCallback((_: unknown, node: Node) => {
     setSelectedKey(node.id);
   }, []);
@@ -357,6 +372,7 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
           >
             Reset layout
           </button>
+          <ExplorerHelp />
           <span className="text-sm text-fg-muted">Drag a node with the pointer to move it.</span>
         </div>
         {layoutError && <p role="alert">{layoutError}</p>}
@@ -384,6 +400,7 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
         />
         <div
           data-testid="explorer-canvas"
+          onKeyDown={onCanvasKeyDown}
           data-moved-nodes={Object.keys(overrides.positions).length}
           data-selected-key={highlight?.selectedKey ?? ''}
           data-highlighted-nodes={highlight ? highlight.nodeKeys.size : 0}
@@ -396,6 +413,8 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             nodesDraggable
+            nodesFocusable
+            edgesFocusable={false}
             onNodesChange={onNodesChange}
             onNodeDragStop={onNodeDragStop}
             nodesConnectable={false}

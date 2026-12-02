@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import axe from 'axe-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { World } from '../../../core/model/types';
 import { createInMemoryRepositories } from '../../../adapters/memory/memoryRepositories';
@@ -215,5 +216,59 @@ describe('ExplorerCanvas layout overrides', () => {
       const stored = await repos.layouts.getLayout('w');
       expect(stored.ok && stored.value.positions).toEqual({});
     });
+  });
+});
+
+describe('ExplorerCanvas keyboard and help', () => {
+  it('selects a focused node with Enter and clears with Escape', () => {
+    render(<ExplorerCanvas world={world} />);
+    const canvas = screen.getByTestId('explorer-canvas');
+    const node = canvas.querySelector<HTMLElement>('.react-flow__node');
+    if (!node) throw new Error('no node');
+    expect(node.getAttribute('tabindex')).toBe('0');
+    expect(node.getAttribute('aria-label')).toMatch(/,/);
+    node.focus();
+    fireEvent.keyDown(node, { key: 'Enter' });
+    expect(canvas.getAttribute('data-selected-key')).not.toBe('');
+    fireEvent.keyDown(node, { key: 'Escape' });
+    expect(canvas.getAttribute('data-selected-key')).toBe('');
+  });
+
+  it('clears the selection on Escape from a filter checkbox (it has no Escape behaviour)', () => {
+    render(<ExplorerCanvas world={world} />);
+    const canvas = screen.getByTestId('explorer-canvas');
+    const node = canvas.querySelector<HTMLElement>('.react-flow__node');
+    if (!node) throw new Error('no node');
+    fireEvent.keyDown(node, { key: 'Enter' });
+    const box = screen.getAllByRole('checkbox')[0];
+    if (!box) throw new Error('no checkbox');
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(canvas.getAttribute('data-selected-key')).toBe('');
+  });
+
+  it('help opens, closes with Escape, returns focus and keeps the selection', () => {
+    render(<ExplorerCanvas world={world} />);
+    const canvas = screen.getByTestId('explorer-canvas');
+    const node = canvas.querySelector<HTMLElement>('.react-flow__node');
+    if (!node) throw new Error('no node');
+    fireEvent.keyDown(node, { key: 'Enter' });
+    const button = screen.getByRole('button', { name: 'Keyboard help' });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('group', { name: /help/i }).textContent).toContain('Enter');
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(button);
+    expect(canvas.getAttribute('data-selected-key')).not.toBe('');
+  });
+
+  it('has no axe violations', async () => {
+    const { container } = render(<ExplorerCanvas world={world} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Keyboard help' }));
+    const results = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    });
+    expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });
 });
