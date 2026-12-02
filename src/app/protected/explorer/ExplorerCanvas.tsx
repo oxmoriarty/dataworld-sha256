@@ -8,8 +8,9 @@ import {
   type Edge,
   type Node,
 } from '@xyflow/react';
-import { useCallback, useMemo } from 'react';
-import { EMPTY_VIEW_STATE, toFlow } from '../../../adapters/flow';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { EMPTY_VIEW_STATE, computeHighlight, toFlow } from '../../../adapters/flow';
+import { buildGraph } from '../../../core/graph';
 import type { World } from '../../../core/model/types';
 import { EntityNode } from './EntityNode';
 import { Legend } from './Legend';
@@ -24,6 +25,9 @@ const NODE_TYPES = { entity: EntityNode };
 const EDGE_TYPES = { rel: RelationshipEdge };
 const ARROW = { type: MarkerType.ArrowClosed, color: '#475569' } as const;
 const FIT_VIEW_OPTIONS = { padding: 0.15 } as const;
+
+const nameOf = (world: World, key: string): string =>
+  world.entities.find((e) => e.key === key)?.name ?? key;
 
 export function ExplorerCanvas({ world }: { world: World }) {
   const graph = useMemo(() => toFlow(world, null, EMPTY_VIEW_STATE, null), [world]);
@@ -41,7 +45,7 @@ export function ExplorerCanvas({ world }: { world: World }) {
     [styles],
   );
 
-  const nodes = useMemo<Node[]>(
+  const baseNodes = useMemo<Node[]>(
     () =>
       graph.ok
         ? graph.value.nodes.map((n) => ({
@@ -57,7 +61,7 @@ export function ExplorerCanvas({ world }: { world: World }) {
         : [],
     [graph],
   );
-  const edges = useMemo<Edge[]>(
+  const baseEdges = useMemo<Edge[]>(
     () =>
       graph.ok
         ? graph.value.edges.map((e) => ({
@@ -73,6 +77,59 @@ export function ExplorerCanvas({ world }: { world: World }) {
     [graph],
   );
 
+  // Selection is separate from layout: positions come from baseNodes and never change here.
+  const index = useMemo(() => {
+    const built = buildGraph(world);
+    return built.ok ? built.value.index : null;
+  }, [world]);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const highlight = useMemo(
+    () => (index ? computeHighlight(index, selectedKey) : null),
+    [index, selectedKey],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedKey(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  const nodes = useMemo<Node[]>(() => {
+    if (!highlight) return baseNodes;
+    return baseNodes.map((n) => {
+      const selected = n.id === highlight.selectedKey;
+      const lit = highlight.nodeKeys.has(n.id);
+      return {
+        ...n,
+        selected,
+        className: selected ? 'dw-selected' : lit ? 'dw-neighbour' : 'dw-dimmed',
+        data: { ...n.data, dimmed: !lit },
+      };
+    });
+  }, [baseNodes, highlight]);
+  const edges = useMemo<Edge[]>(() => {
+    if (!highlight) return baseEdges;
+    return baseEdges.map((e) => {
+      const lit = highlight.edgeKeys.has(e.id);
+      return {
+        ...e,
+        className: lit ? 'dw-highlighted' : 'dw-dimmed',
+        data: { ...e.data, dimmed: !lit },
+      };
+    });
+  }, [baseEdges, highlight]);
+
+  const onNodeClick = useCallback((_: unknown, node: Node) => {
+    setSelectedKey(node.id);
+  }, []);
+  const onPaneClick = useCallback(() => {
+    setSelectedKey(null);
+  }, []);
+
   if (!graph.ok) {
     return <p role="alert">This world cannot be drawn: {graph.error.message}</p>;
   }
@@ -83,8 +140,21 @@ export function ExplorerCanvas({ world }: { world: World }) {
         <p data-testid="canvas-counts" className="text-sm text-fg-muted">
           Showing {nodes.length} entities and {edges.length} relationships.
         </p>
+        <p
+          data-testid="selection-status"
+          role="status"
+          aria-live="polite"
+          className="text-sm text-fg-muted"
+        >
+          {highlight
+            ? `Selected ${nameOf(world, highlight.selectedKey)}, ${String(highlight.neighbourCount)} ${highlight.neighbourCount === 1 ? 'neighbour' : 'neighbours'} highlighted. Press Escape to clear.`
+            : 'No entity selected.'}
+        </p>
         <div
           data-testid="explorer-canvas"
+          data-selected-key={highlight?.selectedKey ?? ''}
+          data-highlighted-nodes={highlight ? highlight.nodeKeys.size : 0}
+          data-highlighted-edges={highlight ? highlight.edgeKeys.size : 0}
           className="h-[60vh] min-h-80 rounded-md border border-border bg-surface-subtle"
         >
           <ReactFlow
@@ -98,6 +168,8 @@ export function ExplorerCanvas({ world }: { world: World }) {
             fitViewOptions={FIT_VIEW_OPTIONS}
             minZoom={0.05}
             maxZoom={2}
+            onNodeClick={onNodeClick}
+            onPaneClick={onPaneClick}
             onlyRenderVisibleElements
             proOptions={{ hideAttribution: true }}
           >

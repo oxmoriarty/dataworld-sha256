@@ -9,7 +9,10 @@ import {
 } from '@xyflow/react';
 import { memo } from 'react';
 
-export type RelationshipEdgeData = Edge<{ relationshipKey: string; typeLabel: string }, 'rel'>;
+export type RelationshipEdgeData = Edge<
+  { relationshipKey: string; typeLabel: string; dimmed?: boolean },
+  'rel'
+>;
 
 /** Edge labels are hidden below this zoom level (design 8). */
 export const LABEL_ZOOM_THRESHOLD = 0.6;
@@ -21,6 +24,7 @@ const showLabels = (s: ViewportStore): boolean => labelsVisibleAt(s.transform[2]
 function RelationshipEdgeView(props: EdgeProps<RelationshipEdgeData>) {
   const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition } = props;
   const labelsVisible = useViewportStore(showLabels);
+  const dimmed = props.data?.dimmed === true;
   const [path, labelX, labelY] = getBezierPath({
     sourceX,
     sourceY,
@@ -35,9 +39,12 @@ function RelationshipEdgeView(props: EdgeProps<RelationshipEdgeData>) {
         id={id}
         path={path}
         markerEnd={props.markerEnd}
-        style={{ stroke: '#475569', strokeWidth: 1.5 }}
+        style={{
+          stroke: dimmed ? '#cbd5e1' : '#475569',
+          strokeWidth: props.selected || !dimmed ? 1.5 : 1,
+        }}
       />
-      {labelsVisible && props.data?.typeLabel ? (
+      {labelsVisible && !dimmed && props.data?.typeLabel ? (
         <EdgeLabelRenderer>
           <span
             className="pointer-events-none absolute rounded bg-surface px-1 text-xs text-fg-muted"

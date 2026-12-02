@@ -109,7 +109,7 @@ Conventions
   - Deps: P4.2, P1.2. Req: R-4.1, R-4.2. Done when: pure-function tests for counts, determinism, DAG ordering, cycle tolerance, override application.
 - [x] P5.2 Canvas: custom nodes/edges, arrowheads, zoom/pan/fit/minimap, type colours/icons, legend.
   - Deps: P5.1. Req: R-4.1, R-4.3, R-4.7. Done when: screenshots at 3 sizes; palette contrast check.
-- [ ] P5.3 Selection, highlighting, dimming, Escape to clear.
+- [x] P5.3 Selection, highlighting, dimming, Escape to clear.
   - Deps: P5.2. Req: R-4.4. Done when: highlighted set equals neighbour set.
 - [ ] P5.4 Search with results list and centre-on-select.
   - Deps: P5.2. Req: R-4.5. Done when: matching tests; 5,000-entity timing.

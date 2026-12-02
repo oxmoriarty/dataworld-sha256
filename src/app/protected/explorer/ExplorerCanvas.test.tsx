@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { World } from '../../../core/model/types';
 import { ExplorerCanvas, MINIMAP_MAX_NODES } from './ExplorerCanvas';
@@ -92,5 +92,59 @@ describe('Legend', () => {
   it('lists each type once', () => {
     render(<Legend styles={buildTypeStyles(new Map([['x', 'X type']]))} />);
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+});
+
+describe('selection', () => {
+  const trio = {
+    id: 't',
+    name: 'T',
+    entities: ['a', 'b', 'c', 'd'].map((k) => ({
+      key: k,
+      id: k,
+      type: 'thing',
+      typeLabel: 'Thing',
+      name: k.toUpperCase(),
+    })),
+    relationships: [
+      { key: 'r1', id: 'r1', source: 'a', destination: 'b', type: 'x', typeLabel: 'x' },
+      { key: 'r2', id: 'r2', source: 'c', destination: 'a', type: 'x', typeLabel: 'x' },
+      { key: 'r3', id: 'r3', source: 'b', destination: 'c', type: 'x', typeLabel: 'x' },
+    ],
+  } as unknown as World;
+
+  const attr = (name: string) => screen.getByTestId('explorer-canvas').getAttribute(name);
+
+  it('highlights the node and its neighbours, then clears on pane click and Escape', () => {
+    render(<ExplorerCanvas world={trio} />);
+    expect(screen.getByTestId('selection-status').textContent).toBe('No entity selected.');
+    expect(attr('data-selected-key')).toBe('');
+
+    fireEvent.click(screen.getByText('A'));
+    expect(attr('data-selected-key')).toBe('a');
+    expect(attr('data-highlighted-nodes')).toBe('3');
+    expect(attr('data-highlighted-edges')).toBe('2');
+    expect(screen.getByTestId('selection-status').textContent).toContain(
+      'Selected A, 2 neighbours highlighted',
+    );
+    const nodes = screen
+      .getByTestId('explorer-canvas')
+      .querySelectorAll<HTMLElement>('.react-flow__node');
+    expect(nodes.length).toBe(4);
+    expect(
+      [...nodes].filter((n) => n.classList.contains('dw-dimmed')).map((n) => n.dataset.id),
+    ).toEqual(['d']);
+
+    const pane = screen.getByTestId('explorer-canvas').querySelector('.react-flow__pane');
+    if (!pane) throw new Error('pane missing');
+    fireEvent.click(pane);
+    expect(attr('data-selected-key')).toBe('');
+
+    fireEvent.click(screen.getByText('D'));
+    expect(attr('data-highlighted-nodes')).toBe('1');
+    expect(screen.getByTestId('selection-status').textContent).toContain('0 neighbours');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(attr('data-selected-key')).toBe('');
+    expect(attr('data-highlighted-nodes')).toBe('0');
   });
 });
