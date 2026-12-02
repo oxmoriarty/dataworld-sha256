@@ -173,3 +173,29 @@ Show all brings the panel back. That test takes 2.6 s in total.
   hidden labels at low zoom. Slower CPUs, integrated GPUs and headed browsers will differ.
 - One machine and one browser engine. Re-measure on target hardware before relying on these
   numbers.
+
+## Pan with a scenario applied (500 nodes, 1,500 relationships)
+
+Before the fix the first pan with a scenario applied ran at 21.0 to 22.9 fps, under the 30 fps
+target of R-4.10 AC2. Later pans reached 39 to 42 fps, then 60 fps. A CDP trace of the first pan
+showed the main thread was not the limit: script time was about 0.24 s, style recalculation and
+layout together under 0.05 s. The time was in raster tasks (`DisplayItemList::Raster`) and the
+commit that waits for them. About 870 of the 947 drawn edges are affected and dashed, and Skia
+rasterises a dashed stroke much more slowly than a solid one.
+
+Checks with a CSS override in the page, first pan fps:
+
+| Override                                 | First pan |
+| ---------------------------------------- | --------- |
+| none                                     | 26        |
+| affected edges solid                     | 60        |
+| affected edges 1.5 px wide, still dashed | 26        |
+| dash `12 8` instead of `6 4`             | 47        |
+| dash `2 3`                               | 15        |
+| `will-change: transform` on the viewport | 56 to 58  |
+
+Dash count drives the cost, and stroke width does not. The fix keeps the dash pattern, width and
+colour, so every non-colour cue of R-4.8 stays. `src/index.css` promotes `.react-flow__viewport`
+to its own compositor layer while a scenario is active, so a pan moves rasterised tiles instead
+of rasterising the dashed edges again. After the fix the first pan runs at 51.5 fps, then 60 and 60. Zoom stays at 60 fps. Selection (median 207 ms) and the view toggle (164 ms to original,
+205 ms to simulated) are unchanged.

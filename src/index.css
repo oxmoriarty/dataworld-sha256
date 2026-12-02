@@ -45,3 +45,14 @@
     outline-color: var(--color-focus-on-dark);
   }
 }
+
+/*
+ * With a scenario applied, the affected relationships are dashed. Skia rasterises a dashed
+ * stroke much more slowly than a solid one, and without a compositor layer the browser
+ * re-rasterises the newly exposed edges on every pan frame (about 21 fps on 500 nodes and
+ * 1,500 edges). Promoting the viewport to its own layer lets the pan move already rasterised
+ * tiles on the compositor. See docs/explorer-performance.md.
+ */
+[data-scenario-active='true'] .react-flow__viewport {
+  will-change: transform;
+}
