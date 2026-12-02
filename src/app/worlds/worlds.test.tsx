@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { useEffect } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NewWorld, World } from '../../core/model/types';
 import { SAMPLE_SOURCE_LABEL } from '../../services/importer/loadSample';
 import {
@@ -23,6 +23,27 @@ import ExplorerView from '../protected/Explorer';
 import { Header } from '../shell/Header';
 import { LOCATION_LABEL } from './LocationBadge';
 import { locationOfNewWorld } from './worldLocation';
+
+// The Explorer canvas (@xyflow/react) needs these browser APIs, which jsdom lacks.
+beforeAll(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  vi.stubGlobal(
+    'DOMMatrix',
+    class {
+      m22 = 1;
+    },
+  );
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
 
 const base: NewWorld = {
   id: 'w1',
