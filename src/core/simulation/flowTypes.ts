@@ -1,15 +1,32 @@
 /**
- * Flow types a scenario starts from: the world's declared flow types that exist as relationship
- * types. When none of them exist, every relationship type is used so a run follows the graph.
- *
- * The bundled sample declares `flowTypes: ['goods']` while its relationships use other types, so
- * it always takes the fallback. That declaration is wrong, and consumers that need the types a run
- * used should read them from the run, not from `world.flowTypes`.
+ * Flow types a scenario starts from (R-3.4). A world that declares none uses every relationship
+ * type ("Default: all types are flow"). A world that declares some starts from the declared types
+ * that exist as relationship types, and never from undeclared ones. When none exist the result is
+ * empty, so the run propagates nothing until the user opts in by ticking types.
  */
 export function defaultFlowTypes(
   declared: readonly string[],
   relationshipTypes: readonly string[],
 ): string[] {
-  const present = declared.filter((t) => relationshipTypes.includes(t));
-  return present.length > 0 ? present : [...relationshipTypes];
+  if (declared.length === 0) return [...relationshipTypes];
+  return declared.filter((t) => relationshipTypes.includes(t));
+}
+
+export interface FlowTypeMismatch {
+  /** Declared flow types that no relationship uses. */
+  readonly unmatchedDeclared: string[];
+  /** Relationship types that are not among the starting flow types. */
+  readonly notFlow: string[];
+}
+
+/** Describes the gap between a world's declared flow types and its relationship types. */
+export function flowTypeMismatch(
+  declared: readonly string[],
+  relationshipTypes: readonly string[],
+): FlowTypeMismatch {
+  const start = defaultFlowTypes(declared, relationshipTypes);
+  return {
+    unmatchedDeclared: declared.filter((t) => !relationshipTypes.includes(t)),
+    notFlow: relationshipTypes.filter((t) => !start.includes(t)),
+  };
 }

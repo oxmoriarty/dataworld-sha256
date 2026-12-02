@@ -61,7 +61,7 @@ const world: World = {
   sourceLabel: 'Synthetic demo data',
   isSynthetic: true,
   schemaVersion: 1,
-  flowTypes: ['goods'],
+  flowTypes: ['supplies', 'manufactures', 'assembles', 'stores', 'distributes', 'delivers'],
   entities,
   relationships,
   createdAt: 0,

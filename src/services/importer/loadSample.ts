@@ -125,7 +125,8 @@ export async function loadSample(deps: LoadSampleDeps): Promise<LoadSampleResult
     description: 'Synthetic demo data. Fictional entities, not real operations.',
     sourceLabel: SAMPLE_SOURCE_LABEL,
     isSynthetic: true,
-    flowTypes: ['goods'],
+    // Every sample relationship type moves goods or parts downstream (R-3.4).
+    flowTypes: ['supplies', 'manufactures', 'assembles', 'stores', 'distributes', 'delivers'],
   };
   const committed = await commitImport(deps.repository, {
     mode: 'A',

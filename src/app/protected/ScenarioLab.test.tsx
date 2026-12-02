@@ -286,17 +286,27 @@ describe('Scenario Lab', () => {
     expect(alt.textContent).toContain('not disrupted themselves');
   });
 
-  it('on the sample: marks the dataset synthetic and runs with all relationship types', async () => {
+  it('on the sample: marks the dataset synthetic and runs with its six declared flow types', async () => {
     const user = userEvent.setup();
     setup();
     await screen.findByTestId('no-world');
     await add(await sampleInput());
     await screen.findByRole('button', { name: 'Run scenario' });
-    expect(screen.getByTestId('flow-types-note')).toBeTruthy();
+    expect(screen.queryByTestId('flow-types-note')).toBeNull();
+    for (const t of [
+      'supplies',
+      'manufactures',
+      'assembles',
+      'stores',
+      'distributes',
+      'delivers',
+    ]) {
+      expect(screen.getByRole<HTMLInputElement>('checkbox', { name: t }).checked).toBe(true);
+    }
     await pick(user, /Lowden Cell Works \(bs-02\)/);
     await user.click(screen.getByRole('button', { name: 'Run scenario' }));
     const summary = (await screen.findByTestId('result-summary')).textContent;
-    expect(summary).toContain('1 disrupted, 15 affected');
+    expect(summary).toContain('1 disrupted, 15 affected, 22 relationships affected');
     expect(screen.getByTestId('limitations').textContent).toContain(LIMITATION_SYNTHETIC);
     expect(screen.getByTestId('limitations').textContent).not.toContain(
       'excluded from propagation',
@@ -344,6 +354,28 @@ describe('Scenario Lab', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Reset scenario' }));
     expect(region.textContent).toBe('Scenario reset');
+  });
+
+  it('does not broaden when no declared flow type matches, and names both sides', async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByTestId('no-world');
+    await add({ ...small, flowTypes: ['goods'] });
+    const note = await screen.findByTestId('flow-types-note');
+    expect(note.textContent).toContain('no relationship uses: goods');
+    expect(note.textContent).toContain(
+      'not treated as flow unless you tick them: audits, supplies',
+    );
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'supplies' }).checked).toBe(
+      false,
+    );
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'audits' }).checked).toBe(false);
+    await pick(user, /Alpha \(a\)/);
+    await user.click(screen.getByRole('button', { name: 'Run scenario' }));
+    await screen.findByTestId('scenario-result');
+    expect((await screen.findByTestId('result-summary')).textContent).toContain('0 affected');
+    await user.click(screen.getByRole('checkbox', { name: 'supplies' }));
+    expect((await screen.findByTestId('result-summary')).textContent).toContain('1 affected');
   });
 
   it('uses a separate note when the world declares no flow types', async () => {

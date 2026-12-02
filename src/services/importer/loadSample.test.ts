@@ -69,7 +69,7 @@ function expectedWorld(id: string): World {
     sourceLabel: SAMPLE_SOURCE_LABEL,
     isSynthetic: true,
     schemaVersion: 1,
-    flowTypes: ['goods'],
+    flowTypes: ['supplies', 'manufactures', 'assembles', 'stores', 'distributes', 'delivers'],
     entities,
     relationships,
     createdAt: 0,

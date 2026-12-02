@@ -5,6 +5,7 @@ import {
   ALTERNATIVES_STRUCTURAL_STATEMENT,
   computeScenarioResult,
   defaultFlowTypes as chooseFlowTypes,
+  flowTypeMismatch,
 } from '../../core/simulation';
 import { scenarioActions, useProtectedStores, useStoreSelector } from '../../state';
 import { useLocation } from '../router/history';
@@ -73,7 +74,15 @@ function ScenarioPanel({ world, isSynthetic }: { world: World; isSynthetic: bool
       ),
     [world, relationshipTypes],
   );
-  const flowTypesAdjusted = world.flowTypes.join('\n') !== defaultFlowTypes.join('\n');
+  const mismatch = useMemo(
+    () =>
+      flowTypeMismatch(
+        world.flowTypes,
+        relationshipTypes.map(([type]) => type),
+      ),
+    [world, relationshipTypes],
+  );
+  const flowTypesAdjusted = mismatch.unmatchedDeclared.length > 0 || world.flowTypes.length === 0;
   const [flowTypes, setFlowTypes] = useState<readonly string[]>(run?.flowTypes ?? defaultFlowTypes);
   const [filter, setFilter] = useState('');
   const [announcement, setAnnouncement] = useState('');
@@ -258,8 +267,12 @@ function ScenarioPanel({ world, isSynthetic }: { world: World; isSynthetic: bool
         {flowTypesAdjusted && (
           <p className="text-sm text-fg-muted" data-testid="flow-types-note">
             {world.flowTypes.length === 0
-              ? 'This world declares no flow types. The selection below starts with every relationship type.'
-              : 'The flow types declared by this world do not all match its relationship types. The selection below starts from the types that exist.'}
+              ? 'This world declares no flow types, so every relationship type is treated as flow by default. Untick types to exclude them.'
+              : `This world declares flow types that no relationship uses: ${mismatch.unmatchedDeclared.join(', ')}. ${
+                  mismatch.notFlow.length === 0
+                    ? 'All of its relationship types are treated as flow.'
+                    : `These relationship types are not treated as flow unless you tick them: ${mismatch.notFlow.join(', ')}.`
+                }`}
           </p>
         )}
         <ul>
