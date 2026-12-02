@@ -185,7 +185,7 @@ from click to the next frame with the inspector scenario section showing the exp
 Original / Simulated toggle is timed 5 times each way, until `data-scenario-active` changes and the
 next frame is painted.
 
-### 500 nodes, scenario applied (Chromium)
+### 500 nodes, scenario applied (Chromium), warm-run results (earlier)
 
 | Measure                   | Result                                                     |
 | ------------------------- | ---------------------------------------------------------- |
@@ -196,7 +196,7 @@ next frame is painted.
 | Toggle to Original        | median 162.4 ms, max 175.2 ms                              |
 | Toggle to Simulated       | median 204.7 ms, max 289.8 ms                              |
 
-The first recorded pan is the first pan after a warm-up pan and zoom. A cold first pan right after load is not measured. It is above 30 fps. Before the
+The first recorded pan is the first pan after a warm-up pan and zoom. It is a warm-run number and does not describe a cold first pan. The cold first pan is measured in the section "Cold first pan at 500 nodes" below. Before the
 fix the first pan ran at 21.0 to 22.9 fps (see explorer-performance.md). The 500-node test asserts
 30 fps on all six runs and passed. In the same run without the scenario, selection measured 145.2 ms
 median and pan and zoom ran at 60 fps.
@@ -278,7 +278,118 @@ The zoom trace was not repeated after the fix; the end-to-end test timings are t
 
 Not covered: a mid-range laptop, headed Chromium, other browsers, other scenario shapes.
 
-## Graph algorithm benchmarks, rerun (P7.8)
+## Cold first pan at 500 nodes, scenario applied (P7.8, R-4.10 AC2)
+
+The 52.7 fps first pan above was recorded after a warm-up pan and zoom, so it does not show what a
+user sees on the first drag after opening the Explorer. This section measures that first drag.
+
+Test: `e2e/explorer-scale.spec.ts`, "500 nodes with a scenario applied: cold first pan in fresh page
+loads, then subsequent pans" (`npm run bench:explorer`). Results are written to
+`test-results/explorer-scale-scenario-500-cold-pan.json`.
+
+Method, repeated for 5 fresh loads (a new browser context and page each time):
+
+1. Open the Explorer, create the 500 node fixture and apply the scenario (same fixture and scenario
+   as the 500 node row in the table above: seed `0x5eed0500`, 500 nodes, 1,500 relationships,
+   50 disrupted, 445 affected, 0 retained, 1,383 affected relationships).
+2. Wait until `Showing 500` is displayed, a styled node is visible and `data-scenario-active` is `true`.
+3. Wait for network idle, three animation frames and a further 1 s of idle time.
+4. Record the very first viewport gesture: the 60 move pan used everywhere else (300 px right, 60
+   mouse moves), counting frames with `requestAnimationFrame`. No warm-up pan, zoom, wheel or fit view
+   comes before it. The only earlier input is the mouse move to the pan start point, which is part of
+   the pan setup. The test checks that the viewport transform changed.
+5. In the same page, record 3 further pans separately.
+
+Cold first pan, final code (frames per second; p95 and maximum frame gap in ms):
+
+| Load | Cold first pan fps | p95 gap | Max gap |
+| ---- | ------------------ | ------- | ------- |
+| 1    | 36.2               | 50.1    | 183.3   |
+| 2    | 37.1               | 66.6    | 166.7   |
+| 3    | 35.7               | 66.6    | 183.3   |
+| 4    | 36.5               | 66.6    | 166.8   |
+| 5    | 35.7               | 83.3    | 200     |
+
+All five cold first pans are at or above 30 fps (35.7 to 37.1), which meets R-4.10 AC2 in this
+environment. The margin is about 6 fps. An earlier run of the same test on the commit before the final
+review fixes (which changed no rendering code) gave 34.9 to 38.4 fps.
+
+Subsequent pans in the same page, final code (fps, per load):
+
+| Load | Pan 2 | Pan 3 | Pan 4 |
+| ---- | ----- | ----- | ----- |
+| 1    | 33.5  | 56.4  | 60    |
+| 2    | 33.0  | 58.5  | 60    |
+| 3    | 33.9  | 57.9  | 60    |
+| 4    | 33.8  | 59.3  | 60    |
+| 5    | 34.2  | 57.1  | 60    |
+
+Reading: the first two pans after load run at about 33 to 37 fps; the third and later pans reach 56
+to 60 fps. The warm-run figure of 52.7 fps in the table above therefore reflects the third pan
+onward and is not the first-pan experience. Open to first styled node was 7.0 to 7.1 s on all five
+loads. Zoom is not part of this test and its warm numbers are above.
+
+Limitations of this benchmark:
+
+- Server CPU (Intel Xeon Platinum 8488C, 8 vCPU), headless Chromium 159.0.8154.6 (Playwright 1.65.2),
+  viewport 1280 x 720. The mid-range laptop condition of AC2 is unverified, and the 6 fps margin may
+  not hold on slower hardware or a headed browser with a real GPU compositor.
+- The pan is scripted: 60 mouse moves issued by Playwright, each awaited, so the gesture lasts about
+  3 s and the frame count includes input dispatch latency. A person dragging may behave differently.
+- Frames are counted with `requestAnimationFrame` in the page, not from compositor presentation
+  times. Five samples are enough to show the range but not a distribution.
+- The cold state is reached by a fresh page load and an idle wait. The browser disk and GPU shader
+  caches are not cleared between loads.
+- The "cold" slowness over the first two drags was not profiled with a trace; the earlier raster
+  diagnosis (dashed affected edges re-rasterised when the drag layer is created) is the likely cause
+  but is not confirmed for these runs.
+
+## Final benchmark run on the final code (P7.8)
+
+All three benchmark commands were run after the last code change (commit `166cb09`, the last
+application change; the benchmark spec and docs commits are the only later changes). Same machine and
+browser as above. Single runs.
+
+`npm run bench:explorer` (5 tests passed in 9.8 min):
+
+| Measure                      | 500 nodes, scenario applied        | 2,000 nodes, scenario applied                                             |
+| ---------------------------- | ---------------------------------- | ------------------------------------------------------------------------- |
+| Open to first styled node    | 7.2 s                              | 158.8 s                                                                   |
+| Pan, 3 recorded runs (warm)  | 50.2, 58.3, 60 fps                 | **11.5, 14.1, 58.5 fps**                                                  |
+| Zoom, 3 recorded runs        | 60, 60, 60 fps (25 steps each way) | 58.4, 58, 58.7 fps (5 steps each way)                                     |
+| Selection with inspector     | median 186.9 ms, max 279.2 ms (6)  | median 1,176.3 ms, max 1,341.8 ms (9)                                     |
+| Toggle to Original/Simulated | median 167.2 / 211.7 ms            | median 526.2 / 535 ms                                                     |
+| Scenario compute             | 7.3 ms                             | 30 ms (50 disrupted, 1,405 affected, 1,348 retained, 3,610 relationships) |
+
+Plain Explorer (no scenario) in the same run: 500 nodes opened in 6.9 s, pan and zoom 60 fps,
+selection median 157.6 ms, node drag 16.5 fps. 2,000 nodes opened in 154.8 s, pan and zoom 60 fps,
+selection median 474.8 ms, node drag 6.9 fps.
+
+The 500 node warm pan row here (50.2, 58.3, 60 fps) is a different run from the 52.7, 59.1, 60 fps
+recorded earlier; both follow a warm-up pan and zoom. The cold first pan is in the section above.
+
+`npm run bench:graph` (Node, 7 tests passed): `bfs` median 0.58 ms (500 nodes), 0.93 ms (2,000),
+1.85 ms (5,000); `propagate` on the 5,000 node fixture median 7.07 ms, p95 8.38 ms, max 9.19 ms;
+`computeScenarioResult` median 79.3 ms, p95 95.97 ms, max 101.03 ms (limit 200 ms). The earlier
+`computeScenarioResult` run in the table below read 69.3 ms median; machine noise is the likely
+difference, as no simulation code changed.
+
+`npm run bench:graph:browser` (3 tests passed, Chromium; values from the last of two runs): `bfs`
+median 1.4 ms, p95 2.3 ms, max 3.3 ms; `propagate` 5.4 / 6.0 / 7.6 ms; full scenario result
+44.3 / 47.2 / 50.1 ms (limit 500 ms).
+
+### Accepted limitation at 2,000 nodes
+
+The user accepted the 2,000 node scenario-applied results as a documented limitation. R-4.10 requires
+these measurements to be recorded and sets no 30 fps target for that fixture, so no threshold is
+applied and none is invented here. The experience at this size is not smooth: opening takes about
+2.5 minutes, the first two pans run at 11 to 15 fps, a selection with the inspector takes over a second
+and the Original/Simulated toggle takes about half a second. Zoom runs at about 58 fps. The figures
+accepted were: open about 147 s, pans 11.8, 14.5 and 58.5 fps, zoom 58 to 59 fps, selection 1,141 ms,
+toggle 502 / 506 ms (the "After the scoped fix" table above); the final run above is consistent
+with them.
+
+## Graph algorithm benchmarks, rerun (P7.8, earlier run)
 
 `npm run bench:graph` and `npm run bench:graph:browser` were rerun on the same machine as above.
 Single runs; Node and Chromium are separate. All limits held.
