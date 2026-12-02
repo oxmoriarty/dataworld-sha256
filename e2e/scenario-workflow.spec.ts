@@ -21,11 +21,26 @@ test.afterEach(async () => {
 const SUMMARY = '1 disrupted, 15 affected, 22 relationships affected.';
 
 interface Rel {
+  key: string;
   from: string;
   to: string;
+  type: string;
 }
-/** Flow relationships of the sample: `source id,destination id,type,...`. */
-const rels: Rel[] = readFileSync(
+/**
+ * The flow types the sample is imported with (see `loadSample.ts`). The path oracle follows only
+ * these types, as the app does; every type in the sample is one of them today, and the check below
+ * fails if a new type is added to the CSV without being listed here.
+ */
+const SAMPLE_FLOW_TYPES = new Set([
+  'supplies',
+  'manufactures',
+  'assembles',
+  'stores',
+  'distributes',
+  'delivers',
+]);
+/** Relationships of the sample: `source id,destination id,type,relationship id,...`. */
+const allRels: Rel[] = readFileSync(
   new URL('../src/data/sample/relationships.csv', import.meta.url),
   'utf8',
 )
@@ -33,9 +48,14 @@ const rels: Rel[] = readFileSync(
   .split('\n')
   .slice(1)
   .map((line) => {
-    const [from = '', to = ''] = line.split(',');
-    return { from, to };
+    const [from = '', to = '', type = '', key = ''] = line.split(',');
+    return { key, from, to, type };
   });
+/** Only flow relationships carry a path. */
+for (const r of allRels) {
+  if (!SAMPLE_FLOW_TYPES.has(r.type)) throw new Error(`Unlisted flow type in sample: ${r.type}`);
+}
+const rels = allRels.filter((r) => SAMPLE_FLOW_TYPES.has(r.type));
 const entityKeys = new Set(
   readFileSync(new URL('../src/data/sample/entities.csv', import.meta.url), 'utf8')
     .trim()
@@ -45,6 +65,37 @@ const entityKeys = new Set(
 );
 const bs02 = DISRUPTIONS.find((s) => s.disabled === 'bs-02');
 const expectedAffected = [...(bs02?.downstream ?? [])].sort();
+
+/**
+ * Independent oracle for the retained path, written from the definition in
+ * `src/core/simulation/sourceReach.ts` and not from app output: sources are entities with no
+ * incoming flow relationship, one search runs from the sources that are not disrupted and never
+ * enters or leaves a disrupted entity, and an affected entity retains a path if it is reached.
+ */
+function reachableAvoiding(disrupted: string): Set<string> {
+  const hasIncoming = new Set(rels.map((r) => r.to));
+  const sources = [...entityKeys].filter((k) => k !== disrupted && !hasIncoming.has(k));
+  const seen = new Set(sources);
+  const queue = [...sources];
+  while (queue.length > 0) {
+    const cur = queue.shift() ?? '';
+    for (const r of rels) {
+      if (r.from !== cur || r.to === disrupted || seen.has(r.to)) continue;
+      seen.add(r.to);
+      queue.push(r.to);
+    }
+  }
+  return seen;
+}
+const reached = reachableAvoiding('bs-02');
+const expectedRetains = expectedAffected.filter((k) => reached.has(k));
+const expectedStarved = expectedAffected.filter((k) => !reached.has(k));
+/** Relationships downstream of bs-02: both ends are bs-02 or one of its affected entities. */
+const downstreamSet = new Set(['bs-02', ...expectedAffected]);
+const expectedEdgeKeys = allRels
+  .filter((r) => downstreamSet.has(r.from) && downstreamSet.has(r.to))
+  .map((r) => r.key)
+  .sort();
 
 /** Breadth-first distance from `start` following relationships forward. */
 function bfsDistance(start: string, goal: string): number {
@@ -83,6 +134,9 @@ async function runBs02(page: Page) {
 const keys = async (canvas: ReturnType<Page['getByTestId']>, attr: string) =>
   ((await canvas.getAttribute(attr)) ?? '').split(',').filter((k) => k !== '');
 
+const affectedEdgeKeys = async (canvas: ReturnType<Page['getByTestId']>) =>
+  (await keys(canvas, 'data-affected-edges')).sort();
+
 async function expectBaseline(page: Page, scenarioGone = true) {
   const canvas = page.getByTestId('explorer-canvas');
   await expect(canvas.locator('.react-flow__node')).toHaveCount(45);
@@ -100,6 +154,38 @@ async function expectBaseline(page: Page, scenarioGone = true) {
   if (scenarioGone) await expect(page.getByTestId('scenario-strip')).toHaveCount(0);
 }
 
+/** Inspector on one affected entity: role, retained-path sentence, shortest path from bs-02. */
+async function inspectAffected(page: Page, target: string, retains: readonly string[]) {
+  const canvas = page.getByTestId('explorer-canvas');
+  await canvas.locator(`.react-flow__node[data-id="${target}"]`).click();
+  await expect(canvas).toHaveAttribute('data-selected-key', target);
+  await expect(page.getByTestId('inspector-role')).toHaveText('Affected');
+  await expect(page.getByTestId('inspector-retains')).toHaveText(
+    retains.includes(target)
+      ? 'Still has a path from a source entity.'
+      : 'No path from a source entity that avoids the disrupted entities.',
+  );
+  const path = (
+    (await page.getByTestId('inspector-path').getAttribute('data-path-keys')) ?? ''
+  ).split(',');
+  expect(path[0]).toBe('bs-02');
+  expect(path.at(-1)).toBe(target);
+  for (let i = 0; i + 1 < path.length; i++) {
+    const a = path[i] ?? '';
+    const b = path[i + 1] ?? '';
+    expect(
+      rels.some((r) => r.from === a && r.to === b),
+      `${a} -> ${b}`,
+    ).toBe(true);
+  }
+  const hops = path.length - 1;
+  expect(hops).toBe(bfsDistance('bs-02', target));
+  await expect(page.getByRole('heading', { name: /^Shortest dependency path/ })).toHaveText(
+    `Shortest dependency path (${String(hops)} ${hops === 1 ? 'hop' : 'hops'})`,
+  );
+  await expect(page.getByTestId('inspector-path').locator('li')).toHaveCount(path.length);
+}
+
 async function workflow(page: Page) {
   await openLab(page);
   await runBs02(page);
@@ -114,9 +200,17 @@ async function workflow(page: Page) {
   const affected = (await keys(canvas, 'data-affected-keys')).sort();
   expect(affected).toEqual(expectedAffected);
   expect(affected).toHaveLength(15);
-  expect(await keys(canvas, 'data-affected-edges')).toHaveLength(22);
-  const retains = await keys(canvas, 'data-retains-keys');
-  for (const k of retains) expect(affected).toContain(k);
+  expect(await affectedEdgeKeys(canvas)).toEqual(expectedEdgeKeys);
+  expect(expectedEdgeKeys).toHaveLength(22);
+  await expect(canvas.locator('.dw-affected-edge')).toHaveCount(22);
+  // Retained-path set against the oracle. In this scenario every affected entity still has a path
+  // from another source (the sample's `starved` af-02 lacks a battery-type supplier, which is a
+  // different notion from a source path), so the starved set is empty. The inspector sentence for
+  // the starved case is covered by unit tests.
+  expect(expectedRetains.length).toBeGreaterThan(0);
+  expect(expectedStarved).toEqual([]);
+  const retains = (await keys(canvas, 'data-retains-keys')).sort();
+  expect(retains).toEqual([...expectedRetains].sort());
 
   const state = (k: string) =>
     canvas.locator(`.react-flow__node[data-id="${k}"] [data-scenario-state]`);
@@ -130,12 +224,9 @@ async function workflow(page: Page) {
   const unaffected = [...entityKeys].filter((k) => k !== 'bs-02' && !affected.includes(k));
   expect(unaffected).toHaveLength(45 - 16);
   for (const k of unaffected) {
-    await expect(state(k)).not.toHaveAttribute(
-      'data-scenario-state',
-      /^(disrupted|affected|retains)$/,
-    );
+    // The app renders an explicit baseline state on every unaffected node while a scenario shows.
+    await expect(state(k)).toHaveAttribute('data-scenario-state', 'baseline');
   }
-  await expect(canvas.locator('.dw-affected-edge')).not.toHaveCount(0);
 
   // Inspector on an unaffected entity and on every affected entity: role, source path, shortest path.
   const first = unaffected[0] ?? '';
@@ -144,35 +235,7 @@ async function workflow(page: Page) {
   await expect(page.getByTestId('inspector-role')).toHaveText('Not affected');
   await expect(page.getByTestId('inspector-path')).toHaveCount(0);
 
-  for (const target of affected) {
-    await canvas.locator(`.react-flow__node[data-id="${target}"]`).click();
-    await expect(canvas).toHaveAttribute('data-selected-key', target);
-    await expect(page.getByTestId('inspector-role')).toHaveText('Affected');
-    await expect(page.getByTestId('inspector-retains')).toHaveText(
-      retains.includes(target)
-        ? 'Still has a path from a source entity.'
-        : 'No path from a source entity that avoids the disrupted entities.',
-    );
-    const path = (
-      (await page.getByTestId('inspector-path').getAttribute('data-path-keys')) ?? ''
-    ).split(',');
-    expect(path[0]).toBe('bs-02');
-    expect(path.at(-1)).toBe(target);
-    for (let i = 0; i + 1 < path.length; i++) {
-      const a = path[i] ?? '';
-      const b = path[i + 1] ?? '';
-      expect(
-        rels.some((r) => r.from === a && r.to === b),
-        `${a} -> ${b}`,
-      ).toBe(true);
-    }
-    const hops = path.length - 1;
-    expect(hops).toBe(bfsDistance('bs-02', target));
-    await expect(page.getByRole('heading', { name: /^Shortest dependency path/ })).toHaveText(
-      `Shortest dependency path (${String(hops)} ${hops === 1 ? 'hop' : 'hops'})`,
-    );
-    await expect(page.getByTestId('inspector-path').locator('li')).toHaveCount(path.length);
-  }
+  for (const target of affected) await inspectAffected(page, target, retains);
 
   await canvas.locator('.react-flow__node[data-id="bs-02"]').click();
   await expect(page.getByTestId('inspector-role')).toHaveText('Disrupted');
@@ -187,7 +250,9 @@ async function workflow(page: Page) {
   expect(await keys(canvas, 'data-disrupted-keys')).toEqual(['bs-02']);
   expect((await keys(canvas, 'data-affected-keys')).sort()).toEqual(expectedAffected);
 
-  // Alt+Shift+R is registered by the Scenario Lab only: it does nothing in the Explorer.
+  // Records current behaviour, not a requirement claim: Alt+Shift+R is registered by the Scenario
+  // Lab only, so it does nothing in the Explorer. Whether R-6.6 AC2 also wants it here is an open
+  // question; if that is decided, this assertion changes with it.
   await page.keyboard.press('Alt+Shift+R');
   await expect(canvas).toHaveAttribute('data-scenario-active', 'true');
   expect(await keys(canvas, 'data-disrupted-keys')).toEqual(['bs-02']);
@@ -232,18 +297,20 @@ test('the same workflow gives the same results while offline', async ({
   await page.getByRole('link', { name: 'Scenario Lab', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Run scenario' })).toBeVisible();
   await context.setOffline(true);
+  // Scope: with service workers blocked this shows that run, styling and inspector need no network
+  // after load. It does not test the offline app shell (offline-shell.spec.ts does). Any request
+  // the page tries while offline is recorded and must be none.
+  const failed: string[] = [];
+  page.on('requestfailed', (r) => failed.push(r.url()));
   await runBs02(page);
   await page.getByRole('link', { name: 'Explorer', exact: true }).click();
   const canvas = page.getByTestId('explorer-canvas');
   await expect(canvas.locator('.react-flow__node')).toHaveCount(45);
   expect((await keys(canvas, 'data-affected-keys')).sort()).toEqual(expectedAffected);
-  expect(await keys(canvas, 'data-affected-edges')).toHaveLength(22);
-  await canvas.locator('.react-flow__node[data-id="rd-06"]').click();
-  await expect(page.getByTestId('inspector-role')).toHaveText('Affected');
-  const path = (
-    (await page.getByTestId('inspector-path').getAttribute('data-path-keys')) ?? ''
-  ).split(',');
-  expect(path.length - 1).toBe(bfsDistance('bs-02', 'rd-06'));
+  expect(await affectedEdgeKeys(canvas)).toEqual(expectedEdgeKeys);
+  expect((await keys(canvas, 'data-retains-keys')).sort()).toEqual([...expectedRetains].sort());
+  // All 15 affected inspector paths, as online: they are cheap and run on the page alone.
+  for (const target of expectedAffected) await inspectAffected(page, target, expectedRetains);
   await page.getByRole('radio', { name: 'Original' }).check();
   await expectBaseline(page, false);
   await page.getByRole('radio', { name: 'Simulated' }).check();
@@ -252,4 +319,5 @@ test('the same workflow gives the same results while offline', async ({
   await expect(page.getByTestId('scenario-result')).toHaveCount(0);
   await page.getByRole('link', { name: 'Explorer', exact: true }).click();
   await expectBaseline(page);
+  expect(failed).toEqual([]);
 });
