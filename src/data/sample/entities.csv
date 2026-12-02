@@ -1,0 +1,46 @@
+id,type,name,description,data_label
+rm-01,Raw material supplier,Northfield Ore Works,Fictional raw material supplier for demonstration,Synthetic demo data
+rm-02,Raw material supplier,Quillmere Silicon Works,Fictional raw material supplier for demonstration,Synthetic demo data
+rm-03,Raw material supplier,Harrowgate Lithium Works,Fictional raw material supplier for demonstration,Synthetic demo data
+rm-04,Raw material supplier,Tarnbeck Metals Works,Fictional raw material supplier for demonstration,Synthetic demo data
+rm-05,Raw material supplier,Ashgrove Glass Works,Fictional raw material supplier for demonstration,Synthetic demo data
+rm-06,Raw material supplier,Wexmoor Rare Earth Works,Fictional raw material supplier for demonstration,Synthetic demo data
+cm-01,Component manufacturer,Brindle Frame Works,Fictional component manufacturer for demonstration,Synthetic demo data
+cm-02,Component manufacturer,Calder Hinge Works,Fictional component manufacturer for demonstration,Synthetic demo data
+cm-03,Component manufacturer,Dunmere Casing Works,Fictional component manufacturer for demonstration,Synthetic demo data
+cm-04,Component manufacturer,Elmstead Connector Works,Fictional component manufacturer for demonstration,Synthetic demo data
+cm-05,Component manufacturer,Fenwick Board Works,Fictional component manufacturer for demonstration,Synthetic demo data
+cm-06,Component manufacturer,Garrow Speaker Works,Fictional component manufacturer for demonstration,Synthetic demo data
+ds-01,Display supplier,Halvern Panel Works,Fictional display supplier for demonstration,Synthetic demo data
+ds-02,Display supplier,Ivybank Panel Works,Fictional display supplier for demonstration,Synthetic demo data
+ds-03,Display supplier,Juniper Fold Panel Works,Fictional display supplier for demonstration,Synthetic demo data
+bs-01,Battery supplier,Northfield Cell Works,Fictional battery supplier for demonstration,Synthetic demo data
+bs-02,Battery supplier,Lowden Cell Works,Fictional battery supplier for demonstration,Synthetic demo data
+bs-03,Battery supplier,Marlow Cell Works,Fictional battery supplier for demonstration,Synthetic demo data
+ps-01,Processor supplier,Nettlebed Chip Works,Fictional processor supplier for demonstration,Synthetic demo data
+ps-02,Processor supplier,Oakhollow Chip Works,Fictional processor supplier for demonstration,Synthetic demo data
+ps-03,Processor supplier,Pennick Chip Works,Fictional processor supplier for demonstration,Synthetic demo data
+cs-01,Camera module supplier,Quarrow Lens Works,Fictional camera module supplier for demonstration,Synthetic demo data
+cs-02,Camera module supplier,Rushmere Lens Works,Fictional camera module supplier for demonstration,Synthetic demo data
+cs-03,Camera module supplier,Stannick Lens Works,Fictional camera module supplier for demonstration,Synthetic demo data
+af-01,Assembly facility,Thistledown Assembly Hall,Fictional assembly facility for demonstration,Synthetic demo data
+af-02,Assembly facility,Underhill Assembly Hall,Fictional assembly facility for demonstration,Synthetic demo data
+af-03,Assembly facility,Vexley Assembly Hall,Fictional assembly facility for demonstration,Synthetic demo data
+wh-01,Warehouse,Westfold Store House,Fictional warehouse for demonstration,Synthetic demo data
+wh-02,Warehouse,Yarrow Store House,Fictional warehouse for demonstration,Synthetic demo data
+wh-03,Warehouse,Zellin Store House,Fictional warehouse for demonstration,Synthetic demo data
+dc-01,Distribution centre,Aldwick Hub,Fictional distribution centre for demonstration,Synthetic demo data
+dc-02,Distribution centre,Brackley Hub,Fictional distribution centre for demonstration,Synthetic demo data
+dc-03,Distribution centre,Corbridge Hub,Fictional distribution centre for demonstration,Synthetic demo data
+dc-04,Distribution centre,Dunnock Hub,Fictional distribution centre for demonstration,Synthetic demo data
+rd-01,Retail destination,Eastvale Outlet,Fictional retail destination for demonstration,Synthetic demo data
+rd-02,Retail destination,Fallowmere Outlet,Fictional retail destination for demonstration,Synthetic demo data
+rd-03,Retail destination,Glenhurst Outlet,Fictional retail destination for demonstration,Synthetic demo data
+rd-04,Retail destination,Hollinbrook Outlet,Fictional retail destination for demonstration,Synthetic demo data
+rd-05,Retail destination,Inglewood Outlet,Fictional retail destination for demonstration,Synthetic demo data
+rd-06,Retail destination,Jessamy Outlet,Fictional retail destination for demonstration,Synthetic demo data
+rd-07,Retail destination,Kingsholt Outlet,Fictional retail destination for demonstration,Synthetic demo data
+rd-08,Retail destination,Larkfield Outlet,Fictional retail destination for demonstration,Synthetic demo data
+pr-01,Product,Demo Phone Alpha,Fictional product for demonstration,Synthetic demo data
+pr-02,Product,Demo Phone Beta,Fictional product for demonstration,Synthetic demo data
+pr-03,Product,Demo Phone Gamma,Fictional product for demonstration,Synthetic demo data
