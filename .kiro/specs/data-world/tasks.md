@@ -147,7 +147,7 @@ Conventions
   - Deps: P7.5, P6.1. Req: R-4.8, R-5.2. Done when: styled sets equal result sets; path valid.
 - [x] P7.7 Compare view: toggle plus diff table; side-by-side only if P5.8 allows.
   - Deps: P7.3, P7.6. Req: R-6.5. Done when: Original shows no disruption styling.
-- [ ] P7.8 **[GATE]** Review Scenario Lab on the sample, wording check.
+- [x] P7.8 **[GATE]** Review Scenario Lab on the sample, wording check.
   - Deps: P7.7.
 
 ## P8. Impact Report (M6)
