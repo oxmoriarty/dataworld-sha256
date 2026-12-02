@@ -1,7 +1,9 @@
 # CSV parsing and file guards (P3.3)
 
-Code: `src/adapters/csv/`. Nothing in the app imports it yet (the import screen in P3.5 will), so
-Papa Parse and the worker are not in the public shell.
+Code: `src/adapters/csv/`. The protected Import view (`src/app/protected/Import.tsx`, a lazy chunk)
+imports `parseCsvFile` from `src/adapters/csv/parseInWorker`. The worker and Papa Parse chunks
+therefore load only after an authenticated user opens `/app/import`, and stay out of the public
+entry and the shell precache (verified by `npm run check:chunks`).
 
 ## Limits (design 5.10)
 
@@ -62,8 +64,9 @@ unreadable replies, start failures and a worker that does not answer within 60 s
 `worker_failed` result, and the worker is always terminated. There is no abort signal yet; add one
 when P3.5 needs a cancel button.
 
-Build result: `npm run build` emits no worker chunk for the production app, because nothing
-imports the adapter. The e2e build emits `csv.worker-*.js` (the test hook imports the adapter).
+Build result: `npm run build` emits `csv.worker-*.js` and loads it only from the lazy `Import-*.js`
+protected chunk (the Import view imports the adapter). The public entry and the shell precache do
+not reference it. The e2e build also emits it (the test hook imports the adapter).
 `check:chunks`, `scan:dist` and `check:boundaries` pass.
 
 ## Responsiveness (R-2.2 AC4)
@@ -92,3 +95,11 @@ development sandbox:
 
 The test hook is `window.__DW_E2E_CSV__` from `src/testing/e2e/csvHook.ts`, which production
 code cannot reach (`check:boundaries`) and `scan:dist` rejects.
+
+## Import UI (P3.5)
+
+- `ImportFlow` takes a `parseFile` seam. Tests inject a fake because jsdom has no Worker.
+- Mapping suggestions come from `src/core/ingest/suggest.ts` and are applied only on request.
+- Confirm goes through `src/services/importer/commitImport.ts` into the `WorldRepository` from the
+  protected stores bundle. That repository is in-memory, non-persistent and per signed-in user.
+- "Keep original CSV" is shown unchecked and disabled until P16.11.

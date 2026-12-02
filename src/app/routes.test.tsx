@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { render, screen, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import {
+  ProtectedStoresGate,
+  ProtectedStoresProvider,
+  SessionStoreProvider,
+  createSessionStore,
+  sessionActions,
+} from '../state';
 import { routes } from './routes';
 import { Router } from './router/Router';
 import type { RouteGuard } from './router/match';
@@ -34,7 +41,20 @@ describe('route stubs', () => {
 
   it.each(Object.entries(expected))('renders %s with heading "%s"', async (path, heading) => {
     window.history.replaceState(null, '', path);
-    render(<Router routes={routes} guard={allow} />);
+    // Protected views read the protected stores, so the table is rendered the way AuthGate does.
+    render(
+      <SessionStoreProvider store={createSessionStore(sessionActions.authenticated('u1'))}>
+        <ProtectedStoresProvider>
+          <Router
+            routes={routes}
+            guard={allow}
+            protectedBoundary={({ children }) => (
+              <ProtectedStoresGate>{children}</ProtectedStoresGate>
+            )}
+          />
+        </ProtectedStoresProvider>
+      </SessionStoreProvider>,
+    );
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByRole('main')).toBeTruthy();

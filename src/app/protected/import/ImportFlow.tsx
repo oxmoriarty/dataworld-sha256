@@ -1,0 +1,594 @@
+import { Info } from 'lucide-react';
+import { useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import type { Delimiter, ParseOptions } from '../../../adapters/csv/parseCsv';
+import type { FileParseResult } from '../../../adapters/csv/parseInWorker';
+import {
+  EMPTY_EDGE_MAPPING,
+  EMPTY_ENTITY_MAPPING,
+  EMPTY_RELATIONSHIP_MAPPING,
+  suggestEdgeMapping,
+  suggestEntityMapping,
+  suggestRelationshipMapping,
+  validateEdgeMapping,
+  validateEntityMapping,
+  validateModeA,
+  validateModeB,
+  validateRelationshipMapping,
+  type EdgeMapping,
+  type EntityMapping,
+  type ImportTable,
+  type MappingIssue,
+  type RelationshipMapping,
+  type ValidationOutput,
+} from '../../../core/ingest';
+import type { World } from '../../../core/model/types';
+import {
+  commitImport,
+  type CommitFailure,
+  type ImportRequest,
+} from '../../../services/importer/commitImport';
+import type { WorldRepository } from '../../../services/repositories';
+import { Link } from '../../router/Link';
+import { buttonClass, FormField, secondaryButtonClass } from '../../public/FormField';
+import { fieldsFor, SLOT_TITLES, withField, type AnyMapping, type SlotId } from './fields';
+import { IssueTable } from './IssueTable';
+import { MappingEditor } from './MappingEditor';
+import { PreviewPanel } from './PreviewPanel';
+
+export type ParseFile = (file: Blob, options: ParseOptions) => Promise<FileParseResult>;
+
+export interface ImportFlowProps {
+  /** The user's world repository. Confirm is the only code path that writes to it. */
+  repository: WorldRepository;
+  /** The CSV parser. Production passes the module-worker adapter; tests pass a fake. */
+  parseFile: ParseFile;
+  /** Id for a new world. */
+  newId?: () => string;
+  onCommitted?: (world: World) => void;
+}
+
+type Mode = 'A' | 'B';
+
+interface Slot {
+  readonly fileName: string;
+  readonly file: Blob;
+  readonly header: boolean;
+  readonly delimiter: Delimiter;
+  readonly status: 'parsing' | 'ready' | 'error';
+  readonly table?: ImportTable;
+  readonly notes: readonly string[];
+  readonly error?: string;
+}
+
+type Slots = Partial<Record<SlotId, Slot>>;
+
+interface Mappings {
+  readonly entities: EntityMapping;
+  readonly relationships: RelationshipMapping;
+  readonly edges: EdgeMapping;
+}
+
+const EMPTY_MAPPINGS: Mappings = {
+  entities: EMPTY_ENTITY_MAPPING,
+  relationships: EMPTY_RELATIONSHIP_MAPPING,
+  edges: EMPTY_EDGE_MAPPING,
+};
+
+const DELIMITERS: readonly { value: Delimiter; label: string }[] = [
+  { value: ',', label: 'Comma' },
+  { value: ';', label: 'Semicolon' },
+  { value: '\t', label: 'Tab' },
+  { value: '|', label: 'Pipe' },
+];
+
+const MODE_SLOTS: Record<Mode, readonly SlotId[]> = {
+  A: ['entities', 'relationships'],
+  B: ['edges'],
+};
+
+const defaultNewId = (): string => crypto.randomUUID();
+
+function parseNotes(result: Extract<FileParseResult, { ok: true }>): string[] {
+  return [
+    ...result.headerNotes.map((n) =>
+      n.kind === 'blank'
+        ? `Column ${String(n.column + 1)} has a blank header and is called ${n.name}.`
+        : `Column ${String(n.column + 1)} repeats an earlier header and is called ${n.name}.`,
+    ),
+    ...result.errors.map((e) => `CSV row ${String(e.row)}: ${e.message}`),
+  ];
+}
+
+function suggestionFor(slot: SlotId, headers: readonly string[]): AnyMapping {
+  return slot === 'entities'
+    ? suggestEntityMapping(headers)
+    : slot === 'relationships'
+      ? suggestRelationshipMapping(headers)
+      : suggestEdgeMapping(headers);
+}
+
+function mappingIssues(
+  slot: SlotId,
+  mapping: AnyMapping,
+  headers: readonly string[],
+): MappingIssue[] {
+  return slot === 'entities'
+    ? validateEntityMapping(mapping as EntityMapping, headers)
+    : slot === 'relationships'
+      ? validateRelationshipMapping(mapping as RelationshipMapping, headers)
+      : validateEdgeMapping(mapping as EdgeMapping, headers);
+}
+
+function describeFailure(failure: CommitFailure): string {
+  return failure.kind === 'build'
+    ? `${failure.failure.summary} The world was not created. Fix the issues below and try again.`
+    : `${failure.error.message} The world was not created. Nothing was saved. You can try again.`;
+}
+
+export function ImportFlow({
+  repository,
+  parseFile,
+  newId = defaultNewId,
+  onCommitted,
+}: ImportFlowProps) {
+  const uid = useId();
+  const [mode, setMode] = useState<Mode>('A');
+  const [slots, setSlots] = useState<Slots>({});
+  const [mappings, setMappings] = useState<Mappings>(EMPTY_MAPPINGS);
+  const [skipInvalid, setSkipInvalid] = useState(false);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [flowTypes, setFlowTypes] = useState('goods');
+  const [committing, setCommitting] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [created, setCreated] = useState<World | null>(null);
+  const [resetKey, setResetKey] = useState(0);
+  const busy = useRef(false);
+  const requests = useRef<Partial<Record<SlotId, number>>>({});
+
+  const activeSlots = MODE_SLOTS[mode];
+
+  const loadFile = (
+    slot: SlotId,
+    file: Blob,
+    fileName: string,
+    header: boolean,
+    delimiter: Delimiter,
+  ) => {
+    const ticket = (requests.current[slot] ?? 0) + 1;
+    requests.current[slot] = ticket;
+    setFailure(null);
+    setSlots((s) => ({
+      ...s,
+      [slot]: { fileName, file, header, delimiter, status: 'parsing', notes: [] },
+    }));
+    void (async () => {
+      let result: FileParseResult;
+      try {
+        result = await parseFile(file, { header, delimiter });
+      } catch {
+        result = {
+          ok: false,
+          code: 'worker_failed',
+          message: 'The file could not be read because of an unexpected error. Try another file.',
+        };
+      }
+      if (requests.current[slot] !== ticket) return; // a newer choice replaced this one
+      const base = { fileName, file, header, delimiter };
+      setSlots((s) => ({
+        ...s,
+        [slot]: result.ok
+          ? { ...base, status: 'ready', table: result.table, notes: parseNotes(result) }
+          : { ...base, status: 'error', notes: [], error: result.message },
+      }));
+      // Mappings refer to column positions, so a new table starts unmapped.
+      setMappings((m) => ({ ...m, [slot]: EMPTY_MAPPINGS[slot] }));
+    })();
+  };
+
+  const onPick = (slot: SlotId) => (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const previous = slots[slot];
+    loadFile(slot, file, file.name, previous?.header ?? true, previous?.delimiter ?? ',');
+    event.target.value = '';
+  };
+
+  const reparse = (slot: SlotId, change: Partial<Pick<Slot, 'header' | 'delimiter'>>) => {
+    const s = slots[slot];
+    if (!s) return;
+    loadFile(slot, s.file, s.fileName, change.header ?? s.header, change.delimiter ?? s.delimiter);
+  };
+
+  const readySlots = activeSlots.map((id) => [id, slots[id]] as const);
+
+  const entityTable = slots.entities?.table;
+  const relationshipTable = slots.relationships?.table;
+  const edgeTable = slots.edges?.table;
+
+  const mapIssues = useMemo(() => {
+    const checks: [SlotId, ImportTable | undefined][] =
+      mode === 'A'
+        ? [
+            ['entities', entityTable],
+            ['relationships', relationshipTable],
+          ]
+        : [['edges', edgeTable]];
+    return checks.flatMap(([id, table]) =>
+      table ? [{ slot: id, issues: mappingIssues(id, mappings[id], table.headers) }] : [],
+    );
+  }, [mode, entityTable, relationshipTable, edgeTable, mappings]);
+  const mappingBlocked = mapIssues.some((m) => m.issues.length > 0);
+
+  const output: ValidationOutput | null = useMemo(() => {
+    if (mappingBlocked) return null;
+    const options = { skipInvalid };
+    if (mode === 'A') {
+      if (!entityTable || !relationshipTable) return null;
+      return validateModeA(
+        { table: entityTable, mapping: mappings.entities },
+        { table: relationshipTable, mapping: mappings.relationships },
+        options,
+      );
+    }
+    return edgeTable ? validateModeB({ table: edgeTable, mapping: mappings.edges }, options) : null;
+  }, [mode, entityTable, relationshipTable, edgeTable, mappings, skipInvalid, mappingBlocked]);
+
+  const parsedFlowTypes = flowTypes
+    .split(',')
+    .map((t) => t.trim())
+    .filter((t) => t !== '');
+  const nameProblem = name.trim() === '' ? 'Enter a name for the world.' : null;
+  const flowProblem = parsedFlowTypes.length === 0 ? 'Enter at least one flow type.' : null;
+  const canConfirm =
+    output !== null &&
+    !output.blocking &&
+    nameProblem === null &&
+    flowProblem === null &&
+    !committing &&
+    created === null;
+
+  const buildRequest = (): ImportRequest | null => {
+    const metadata = {
+      id: newId(),
+      name: name.trim(),
+      ...(description.trim() === '' ? {} : { description: description.trim() }),
+      sourceLabel: 'CSV import',
+      isSynthetic: false,
+      flowTypes: parsedFlowTypes,
+    };
+    const options = { skipInvalid };
+    if (mode === 'A') {
+      const e = slots.entities?.table;
+      const r = slots.relationships?.table;
+      if (!e || !r) return null;
+      return {
+        mode: 'A',
+        entities: { table: e, mapping: mappings.entities },
+        relationships: { table: r, mapping: mappings.relationships },
+        options,
+        metadata,
+      };
+    }
+    const t = slots.edges?.table;
+    return t
+      ? { mode: 'B', edges: { table: t, mapping: mappings.edges }, options, metadata }
+      : null;
+  };
+
+  const confirm = async () => {
+    if (busy.current || !canConfirm) return;
+    const request = buildRequest();
+    if (!request) return;
+    busy.current = true;
+    setCommitting(true);
+    setFailure(null);
+    try {
+      const result = await commitImport(repository, request);
+      if (result.ok) {
+        setCreated(result.value.world);
+        onCommitted?.(result.value.world);
+      } else {
+        setFailure(describeFailure(result.error));
+      }
+    } catch {
+      setFailure('The import failed unexpectedly. The world was not created. You can try again.');
+    } finally {
+      busy.current = false;
+      setCommitting(false);
+    }
+  };
+
+  /** Discards everything in progress. Nothing was written, so there is nothing to undo. */
+  const reset = () => {
+    requests.current = {};
+    setMode('A');
+    setSlots({});
+    setMappings(EMPTY_MAPPINGS);
+    setSkipInvalid(false);
+    setName('');
+    setDescription('');
+    setFlowTypes('goods');
+    setFailure(null);
+    setCreated(null);
+    setResetKey((k) => k + 1);
+  };
+
+  if (created) {
+    return (
+      <section aria-labelledby="import-done-title" className="space-y-3">
+        <h2 id="import-done-title" className="text-lg font-semibold">
+          World created
+        </h2>
+        <p role="status">
+          The world &ldquo;{created.name}&rdquo; was created with {String(created.entities.length)}{' '}
+          entities and {String(created.relationships.length)} relationships.
+        </p>
+        <p className="text-sm text-fg-muted">
+          It exists only in this browser session. It is not saved to your account or to this device
+          yet, and it is lost when you reload the page or sign out.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <Link to="/app/explorer" className={buttonClass}>
+            Open Explorer
+          </Link>
+          <button type="button" className={secondaryButtonClass} onClick={reset}>
+            Import another world
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <div className="space-y-6" key={resetKey}>
+      <fieldset className="space-y-2">
+        <legend className="font-medium">Import mode</legend>
+        <label className="flex items-start gap-2">
+          <input
+            type="radio"
+            name={`${uid}-mode`}
+            checked={mode === 'A'}
+            onChange={() => {
+              setMode('A');
+            }}
+          />
+          <span>
+            <span className="font-medium">Mode A: entities and relationships</span>
+            <span className="block text-sm text-fg-muted">
+              Two files: one table of entities and one table of relationships between them.
+            </span>
+          </span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input
+            type="radio"
+            name={`${uid}-mode`}
+            checked={mode === 'B'}
+            onChange={() => {
+              setMode('B');
+            }}
+          />
+          <span>
+            <span className="font-medium">Mode B: one edge list</span>
+            <span className="block text-sm text-fg-muted">
+              One file where each row is a relationship. Entities come from the source and
+              destination columns.
+            </span>
+          </span>
+        </label>
+      </fieldset>
+
+      {activeSlots.map((id) => {
+        const slot = slots[id];
+        return (
+          <section key={id} aria-label={SLOT_TITLES[id]} className="space-y-3">
+            <h2 className="text-lg font-semibold">{SLOT_TITLES[id]}</h2>
+            <div className="space-y-1">
+              <label htmlFor={`${uid}-${id}-file`} className="block font-medium">
+                {`${SLOT_TITLES[id]} (CSV)`}
+              </label>
+              <input
+                id={`${uid}-${id}-file`}
+                type="file"
+                accept=".csv,text/csv,text/plain"
+                onChange={onPick(id)}
+              />
+              {slot ? <p className="text-sm text-fg-muted">Selected: {slot.fileName}</p> : null}
+            </div>
+            {slot ? (
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={slot.header}
+                    onChange={(event) => {
+                      reparse(id, { header: event.target.checked });
+                    }}
+                  />
+                  <span>First row is a header</span>
+                </label>
+                <label className="inline-flex items-center gap-2">
+                  <span>Delimiter</span>
+                  <select
+                    className="rounded-md border border-border bg-surface px-2 py-1"
+                    value={slot.delimiter}
+                    onChange={(event) => {
+                      reparse(id, { delimiter: event.target.value as Delimiter });
+                    }}
+                  >
+                    {DELIMITERS.map((d) => (
+                      <option key={d.value} value={d.value}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            ) : null}
+            {slot?.status === 'parsing' ? <p role="status">Reading {slot.fileName}</p> : null}
+            {slot?.status === 'error' ? (
+              <div role="alert" className="space-y-1 rounded-md border-2 border-fg p-3">
+                <p className="font-medium">This file could not be imported.</p>
+                <p>{slot.error}</p>
+                <p className="text-sm">
+                  Choose another file with the file picker above. Nothing was imported.
+                </p>
+              </div>
+            ) : null}
+            {slot?.status === 'ready' && slot.table ? (
+              <>
+                {slot.notes.length > 0 ? (
+                  <ul className="list-disc space-y-1 pl-5 text-sm">
+                    {slot.notes.map((n, i) => (
+                      <li key={i}>{n}</li>
+                    ))}
+                  </ul>
+                ) : null}
+                <MappingEditor
+                  title={`Map ${SLOT_TITLES[id].toLowerCase()} columns`}
+                  headers={slot.table.headers}
+                  fields={fieldsFor(id)}
+                  mapping={mappings[id]}
+                  suggestion={suggestionFor(id, slot.table.headers)}
+                  onField={(key, column) => {
+                    setMappings((m) => ({ ...m, [id]: withField(m[id], key, column) }));
+                  }}
+                  onAttributes={(attributes) => {
+                    setMappings((m) => ({ ...m, [id]: { ...m[id], attributes } }));
+                  }}
+                  onApplySuggestions={() => {
+                    setMappings((m) => ({
+                      ...m,
+                      [id]: {
+                        ...suggestionFor(id, slot.table?.headers ?? []),
+                        attributes: m[id].attributes,
+                      } as AnyMapping,
+                    }));
+                  }}
+                />
+                {mapIssues
+                  .find((m) => m.slot === id)
+                  ?.issues.map((issue) => (
+                    <p key={issue.code} role="alert" className="font-medium">
+                      <span aria-hidden="true">Error: </span>
+                      {issue.message}
+                    </p>
+                  ))}
+              </>
+            ) : null}
+          </section>
+        );
+      })}
+
+      {output ? (
+        <>
+          <PreviewPanel
+            output={output}
+            tables={readySlots.flatMap(([id, s]) =>
+              s?.table ? [{ title: SLOT_TITLES[id], table: s.table }] : [],
+            )}
+          />
+          <section aria-labelledby="import-issues-title" className="space-y-2">
+            <h2 id="import-issues-title" className="text-lg font-semibold">
+              Validation issues
+            </h2>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={skipInvalid}
+                onChange={(event) => {
+                  setSkipInvalid(event.target.checked);
+                }}
+              />
+              <span>Skip invalid rows instead of blocking the import</span>
+            </label>
+            {output.blocking ? (
+              <p role="alert" className="font-medium">
+                Import is blocked until the errors are fixed or invalid rows are skipped.
+              </p>
+            ) : null}
+            <IssueTable issues={output.issues} />
+          </section>
+        </>
+      ) : null}
+
+      <section aria-labelledby="import-confirm-title" className="space-y-3">
+        <h2 id="import-confirm-title" className="text-lg font-semibold">
+          Create the world
+        </h2>
+        <FormField
+          label="World name"
+          name="worldName"
+          value={name}
+          onChange={(event) => {
+            setName(event.target.value);
+          }}
+          required
+          disabled={committing}
+        />
+        <FormField
+          label="Description (optional)"
+          name="worldDescription"
+          value={description}
+          onChange={(event) => {
+            setDescription(event.target.value);
+          }}
+          disabled={committing}
+        />
+        <FormField
+          label="Flow types"
+          name="flowTypes"
+          hint="Comma-separated, for example goods, information."
+          value={flowTypes}
+          onChange={(event) => {
+            setFlowTypes(event.target.value);
+          }}
+          required
+          disabled={committing}
+        />
+        <div className="space-y-1">
+          <label className="inline-flex items-center gap-2">
+            <input type="checkbox" checked={false} disabled readOnly />
+            <span>Keep a copy of the original CSV file(s) in my account</span>
+          </label>
+          <p className="flex items-start gap-1 text-sm text-fg-muted">
+            <Info aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
+            <span>
+              Off, and not available yet. Original files are not stored anywhere in this version.
+            </span>
+          </p>
+        </div>
+        <div role="alert">{failure ? <p className="font-medium">{failure}</p> : null}</div>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={!canConfirm}
+            aria-busy={committing}
+            onClick={() => void confirm()}
+          >
+            {committing ? 'Creating world' : 'Confirm import'}
+          </button>
+          <button
+            type="button"
+            className={secondaryButtonClass}
+            onClick={reset}
+            disabled={committing}
+          >
+            Cancel import
+          </button>
+        </div>
+        {!canConfirm && !committing ? (
+          <p className="text-sm text-fg-muted">
+            {output === null
+              ? mappingBlocked
+                ? 'Confirm is off until every required field is mapped to its own column.'
+                : 'Confirm is off until the files are chosen and read.'
+              : (nameProblem ?? flowProblem ?? 'Confirm is off while the import is blocked.')}
+          </p>
+        ) : null}
+      </section>
+    </div>
+  );
+}

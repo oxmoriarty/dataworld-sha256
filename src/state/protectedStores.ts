@@ -1,3 +1,5 @@
+import { createInMemoryRepositories } from '../adapters/memory/memoryRepositories';
+import type { RepositorySet } from '../services/repositories';
 import { createProvenanceStore } from './provenance';
 import { createScenarioStore } from './scenario';
 import { sessionUserId, type SessionState } from './session';
@@ -10,6 +12,11 @@ import { createWorldStore } from './world';
 /** Stores that exist only while a user is signed in. */
 export interface ProtectedStores {
   readonly userId: string;
+  /**
+   * Repositories of this signed-in user. Until P17.3 and P16.7 these are the in-memory ones: data
+   * lives only for this bundle (it is dropped on logout or user change) and is not persisted.
+   */
+  readonly repositories: RepositorySet;
   readonly world: ReturnType<typeof createWorldStore>;
   readonly scenario: ReturnType<typeof createScenarioStore>;
   readonly view: ReturnType<typeof createViewStore>;
@@ -20,7 +27,10 @@ export interface ProtectedStores {
   destroy: () => void;
 }
 
-export function createProtectedStores(userId: string): ProtectedStores {
+export function createProtectedStores(
+  userId: string,
+  repositories: RepositorySet = createInMemoryRepositories(),
+): ProtectedStores {
   const world = createWorldStore();
   const scenario = createScenarioStore();
   const view = createViewStore();
@@ -37,6 +47,7 @@ export function createProtectedStores(userId: string): ProtectedStores {
   ];
   return {
     userId,
+    repositories,
     world,
     scenario,
     view,

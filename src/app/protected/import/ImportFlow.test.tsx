@@ -1,0 +1,518 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseCsvText, type ParseOptions } from '../../../adapters/csv/parseCsv';
+import type { FileParseResult } from '../../../adapters/csv/parseInWorker';
+import { sniffText } from '../../../adapters/csv/guards';
+import { createInMemoryRepositories } from '../../../adapters/memory/memoryRepositories';
+import { err, unavailable } from '../../../core/result';
+import type { WorldRepository } from '../../../services/repositories';
+import { ImportFlow, type ParseFile } from './ImportFlow';
+
+afterEach(cleanup);
+
+const ENTITIES = 'id,type,name,region\na,Supplier,Alpha,N\nb,Factory,Beta,S\nc,Retail,Gamma,E\n';
+const RELATIONSHIPS = 'source id,destination id,relationship type\na,b,supplies\nb,c,delivers\n';
+const EDGES =
+  'from,to,from type,to type,kind\na,b,Supplier,Factory,supplies\nb,c,Factory,Retail,delivers\n';
+
+const csv = (text: string, name = 'file.csv'): File => new File([text], name, { type: 'text/csv' });
+
+function readText(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      resolve(typeof reader.result === 'string' ? reader.result : '');
+    };
+    reader.onerror = () => {
+      reject(new Error('read failed'));
+    };
+    reader.readAsText(file);
+  });
+}
+
+/** Stand-in for the worker adapter: the real guard sniff and the real parser, without a Worker. */
+const parseFile: ParseFile = async (file, options: ParseOptions): Promise<FileParseResult> => {
+  const text = await readText(file);
+  const bytes = new TextEncoder().encode(text.slice(0, 4096));
+  const guard = sniffText(bytes, true);
+  if (!guard.ok) return guard;
+  return parseCsvText(text, options);
+};
+
+function setup(overrides: { repository?: WorldRepository; parse?: ParseFile } = {}) {
+  const repositories = createInMemoryRepositories();
+  const repository = overrides.repository ?? repositories.worlds;
+  const parse = vi.fn(overrides.parse ?? parseFile);
+  const onCommitted = vi.fn();
+  let n = 0;
+  render(
+    <ImportFlow
+      repository={repository}
+      parseFile={parse}
+      newId={() => `world-${String(++n)}`}
+      onCommitted={onCommitted}
+    />,
+  );
+  return { user: userEvent.setup(), repositories, repository, parse, onCommitted };
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+async function chooseA(user: User, entities = ENTITIES, relationships = RELATIONSHIPS) {
+  await user.upload(screen.getByLabelText('Entities file (CSV)'), csv(entities, 'entities.csv'));
+  await screen.findByRole('group', { name: 'Map entities file columns' });
+  await user.upload(
+    screen.getByLabelText('Relationships file (CSV)'),
+    csv(relationships, 'relationships.csv'),
+  );
+  await screen.findByRole('group', { name: 'Map relationships file columns' });
+}
+
+async function suggestAll(user: User) {
+  for (const button of screen.getAllByRole('button', { name: 'Use suggested mapping' })) {
+    await user.click(button);
+  }
+}
+
+const group = (name: string) => within(screen.getByRole('group', { name }));
+const count = (label: string) =>
+  within(screen.getByLabelText('Import counts')).getByText(label).nextElementSibling?.textContent;
+const confirmButton = () =>
+  screen.getByRole<HTMLButtonElement>('button', { name: /Confirm import|Creating world/ });
+
+async function nameWorld(user: User, name = 'Test world') {
+  await user.type(screen.getByLabelText('World name'), name);
+}
+
+describe('mode selection', () => {
+  it('shows the two file pickers for Mode A and one for Mode B', async () => {
+    const { user } = setup();
+    expect(screen.getByRole('radio', { name: /Mode A/ })).toHaveProperty('checked', true);
+    expect(screen.getByLabelText('Entities file (CSV)')).toBeTruthy();
+    expect(screen.getByLabelText('Relationships file (CSV)')).toBeTruthy();
+    expect(screen.queryByLabelText('Edges file (CSV)')).toBeNull();
+    await user.click(screen.getByRole('radio', { name: /Mode B/ }));
+    expect(screen.getByLabelText('Edges file (CSV)')).toBeTruthy();
+    expect(screen.queryByLabelText('Entities file (CSV)')).toBeNull();
+    expect(screen.queryByLabelText('Relationships file (CSV)')).toBeNull();
+  });
+
+  it('keeps files and mapping when switching modes and back', async () => {
+    const { user } = setup();
+    await chooseA(user);
+    await suggestAll(user);
+    await user.click(screen.getByRole('radio', { name: /Mode B/ }));
+    await user.click(screen.getByRole('radio', { name: /Mode A/ }));
+    expect(screen.getByText('Selected: entities.csv')).toBeTruthy();
+    expect(group('Map entities file columns').getByLabelText('id (required)')).toHaveProperty(
+      'value',
+      '0',
+    );
+  });
+});
+
+describe('column mapping', () => {
+  it('lists the source columns, shows suggestions, and applies them only on request', async () => {
+    const { user } = setup();
+    await chooseA(user);
+    const entities = group('Map entities file columns');
+    const id = entities.getByLabelText<HTMLSelectElement>('id (required)');
+    expect(id.value).toBe('');
+    expect(
+      within(id)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Not mapped', 'id', 'type', 'name', 'region']);
+    expect(entities.getByText('Suggested column: id')).toBeTruthy();
+    await user.click(entities.getByRole('button', { name: 'Use suggested mapping' }));
+    expect(id.value).toBe('0');
+    expect(entities.getByLabelText<HTMLSelectElement>('name (optional)').value).toBe('2');
+  });
+
+  it('lets the user correct a suggestion', async () => {
+    const { user } = setup();
+    await chooseA(user);
+    const entities = group('Map entities file columns');
+    await user.click(entities.getByRole('button', { name: 'Use suggested mapping' }));
+    await user.selectOptions(entities.getByLabelText('name (optional)'), '3');
+    expect(entities.getByLabelText<HTMLSelectElement>('name (optional)').value).toBe('3');
+  });
+
+  it('blocks confirmation while required fields are unmapped and lists them', async () => {
+    const { user } = setup();
+    await chooseA(user);
+    await nameWorld(user);
+    expect(
+      screen
+        .getAllByRole('alert')
+        .map((a) => a.textContent)
+        .join(' '),
+    ).toContain('Not mapped: id, type.');
+    expect(
+      screen
+        .getAllByRole('alert')
+        .map((a) => a.textContent)
+        .join(' '),
+    ).toContain('Not mapped: source id, destination id.');
+    expect(confirmButton().disabled).toBe(true);
+    expect(screen.queryByRole('heading', { name: 'Preview' })).toBeNull();
+  });
+
+  it('blocks one column mapped to two required fields', async () => {
+    const { user } = setup();
+    await chooseA(user);
+    await suggestAll(user);
+    await nameWorld(user);
+    expect(confirmButton().disabled).toBe(false);
+    const entities = group('Map entities file columns');
+    await user.selectOptions(entities.getByLabelText('type (required)'), '0');
+    expect(
+      screen.getByText('One column cannot be mapped to more than one required field: id, type.', {
+        exact: false,
+      }),
+    ).toBeTruthy();
+    expect(confirmButton().disabled).toBe(true);
+    await user.selectOptions(entities.getByLabelText('type (required)'), '1');
+    expect(confirmButton().disabled).toBe(false);
+  });
+
+  it('removes a column from the attributes when it becomes a field', async () => {
+    const { user } = setup();
+    await chooseA(user);
+    const entities = group('Map entities file columns');
+    await user.click(entities.getByRole('checkbox', { name: 'region' }));
+    expect(entities.getByRole<HTMLInputElement>('checkbox', { name: 'region' }).checked).toBe(true);
+    await user.selectOptions(entities.getByLabelText('description (optional)'), '3');
+    const box = entities.getByRole<HTMLInputElement>('checkbox', { name: 'region' });
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(true);
+  });
+
+  it('re-reads the file without a header row and offers generated column names', async () => {
+    const { user, parse } = setup();
+    await user.upload(screen.getByLabelText('Entities file (CSV)'), csv(ENTITIES, 'entities.csv'));
+    await screen.findByRole('group', { name: 'Map entities file columns' });
+    await user.click(screen.getByRole('checkbox', { name: 'First row is a header' }));
+    await waitFor(() => {
+      expect(parse).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ header: false }),
+      );
+    });
+    await waitFor(() => {
+      expect(
+        within(group('Map entities file columns').getByLabelText('id (required)')).getByRole(
+          'option',
+          {
+            name: 'column_1',
+          },
+        ),
+      ).toBeTruthy();
+    });
+  });
+});
+
+describe('preview', () => {
+  it('shows a preview with the engine counts and says no world exists yet', async () => {
+    const { user, repositories } = setup();
+    await chooseA(user);
+    await suggestAll(user);
+    expect(screen.getByRole('heading', { name: 'Preview' })).toBeTruthy();
+    expect(screen.getByText(/No world has been created yet/)).toBeTruthy();
+    expect(count('Entities accepted')).toBe('3');
+    expect(count('Relationships accepted')).toBe('2');
+    expect(count('Entity types')).toBe('3');
+    expect(count('Relationship types')).toBe('2');
+    expect(count('Rows skipped')).toBe('0');
+    expect(count('Errors')).toBe('0');
+    expect(screen.getByText('Entities file: first 3 of 3 data rows')).toBeTruthy();
+    expect(screen.getByText('Alpha')).toBeTruthy();
+    expect(screen.getByText('No issues found.')).toBeTruthy();
+    const listed = await repositories.worlds.listWorlds();
+    expect(listed.ok && listed.value).toEqual([]);
+  });
+
+  it('previews at most 20 rows and says how many there are', async () => {
+    const { user } = setup();
+    const rows = Array.from({ length: 30 }, (_, i) => `e${String(i)},T,N${String(i)}`).join('\n');
+    await chooseA(user, `id,type,name\n${rows}\n`, 'source id,destination id\ne0,e1\n');
+    await suggestAll(user);
+    expect(screen.getByText('Entities file: first 20 of 30 data rows')).toBeTruthy();
+    expect(count('Entities accepted')).toBe('30');
+  });
+
+  it('works in Mode B from one edge file', async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole('radio', { name: /Mode B/ }));
+    await user.upload(screen.getByLabelText('Edges file (CSV)'), csv(EDGES, 'edges.csv'));
+    const edges = await screen.findByRole('group', { name: 'Map edges file columns' });
+    await user.click(within(edges).getByRole('button', { name: 'Use suggested mapping' }));
+    expect(count('Entities accepted')).toBe('3');
+    expect(count('Relationships accepted')).toBe('2');
+  });
+});
+
+describe('issue table', () => {
+  const BAD_ENTITIES =
+    'id,type,name\na,Supplier,Alpha\n,Factory,Beta\nb,Retail,Gamma\nc,Retail,Delta\n';
+  const REL = 'source id,destination id\na,b\n';
+
+  it('shows errors and warnings with severity, CSV row, column and fixed messages', async () => {
+    const { user } = setup();
+    await chooseA(user, BAD_ENTITIES, REL);
+    await suggestAll(user);
+    const table = screen.getByRole('table', { name: /Issues/ });
+    const rows = within(table).getAllByRole('row').slice(1);
+    const text = rows.map((r) => r.textContent);
+    expect(text).toContain('ErrorEntities3idThe id is empty.');
+    expect(
+      text.some(
+        (t) => t.startsWith('WarningEntities5') && t.includes('not used by any relationship'),
+      ),
+    ).toBe(true);
+    expect(within(table).getAllByText('Error').length).toBeGreaterThan(0);
+    expect(within(table).getAllByText('Warning').length).toBeGreaterThan(0);
+    expect(
+      screen.getByText('Import is blocked until the errors are fixed or invalid rows are skipped.'),
+    ).toBeTruthy();
+    await nameWorld(user);
+    expect(confirmButton().disabled).toBe(true);
+  });
+
+  it('skip invalid rows unblocks the import and reports the skipped count', async () => {
+    const { user } = setup();
+    await chooseA(user, BAD_ENTITIES, REL);
+    await suggestAll(user);
+    await nameWorld(user);
+    await user.click(screen.getByRole('checkbox', { name: /Skip invalid rows/ }));
+    expect(count('Rows skipped')).toBe('1');
+    expect(count('Entities accepted')).toBe('3');
+    expect(confirmButton().disabled).toBe(false);
+  });
+
+  it('never echoes file values into the messages', async () => {
+    const { user } = setup();
+    const secret = 'SECRET-VALUE-<b>x</b>';
+    await chooseA(
+      user,
+      `id,type,name\n${secret},A,one\n${secret},B,two\n`,
+      `source id,destination id\n${secret},nowhere\n`,
+    );
+    await suggestAll(user);
+    const table = screen.getByRole('table', { name: /Issues/ });
+    expect(table.textContent).not.toContain('SECRET-VALUE');
+    expect(table.querySelector('b')).toBeNull();
+  });
+});
+
+async function errorPanel(): Promise<HTMLElement> {
+  const title = await screen.findByText('This file could not be imported.');
+  const panel = title.closest<HTMLElement>('[role="alert"]');
+  if (!panel) throw new Error('no error panel');
+  return panel;
+}
+
+describe('malformed files', () => {
+  const binary = (): File => new File([new Uint8Array([0, 1, 2, 0, 0, 3, 0, 0])], 'x.csv');
+
+  it('shows an error panel with the parser message and recovers with another file', async () => {
+    const { user, repositories } = setup();
+    await user.upload(screen.getByLabelText('Entities file (CSV)'), binary());
+    const panel = await errorPanel();
+    expect(panel.textContent).toContain('NUL bytes');
+    expect(screen.queryByRole('group', { name: 'Map entities file columns' })).toBeNull();
+    await user.upload(screen.getByLabelText('Entities file (CSV)'), csv(ENTITIES, 'entities.csv'));
+    expect(await screen.findByRole('group', { name: 'Map entities file columns' })).toBeTruthy();
+    expect(screen.queryByText(/NUL bytes/)).toBeNull();
+    const listed = await repositories.worlds.listWorlds();
+    expect(listed.ok && listed.value).toEqual([]);
+  });
+
+  it('shows an error panel when the parser throws', async () => {
+    const { user } = setup({
+      parse: () => Promise.reject(new Error('boom /secret/path')),
+    });
+    await user.upload(screen.getByLabelText('Entities file (CSV)'), csv(ENTITIES));
+    const panel = await errorPanel();
+    expect(panel.textContent).toContain('unexpected error');
+    expect(panel.textContent).not.toContain('secret');
+  });
+
+  it('shows the parser failure for an empty table', async () => {
+    const { user } = setup();
+    await user.upload(screen.getByLabelText('Entities file (CSV)'), csv('\n\n'));
+    const panel = await errorPanel();
+    expect(panel.textContent).toContain('nothing to import');
+  });
+});
+
+describe('confirm and cancel', () => {
+  async function ready(user: User) {
+    await chooseA(user);
+    await suggestAll(user);
+    await nameWorld(user);
+  }
+
+  it('cancel discards the import and never touches the repository', async () => {
+    const { user, repositories } = setup();
+    const create = vi.spyOn(repositories.worlds, 'createWorld');
+    await ready(user);
+    await user.click(screen.getByRole('button', { name: 'Cancel import' }));
+    expect(create).not.toHaveBeenCalled();
+    const listed = await repositories.worlds.listWorlds();
+    expect(listed.ok && listed.value).toEqual([]);
+    expect(screen.queryByText(/Selected:/)).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Preview' })).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>('World name').value).toBe('');
+    expect(screen.queryByText('World created')).toBeNull();
+  });
+
+  it('confirm builds the world and stores it through the repository', async () => {
+    const { user, repositories, onCommitted } = setup();
+    const create = vi.spyOn(repositories.worlds, 'createWorld');
+    await ready(user);
+    await user.click(confirmButton());
+    expect(await screen.findByRole('heading', { name: 'World created' })).toBeTruthy();
+    expect(create).toHaveBeenCalledOnce();
+    const listed = await repositories.worlds.listWorlds();
+    expect(
+      listed.ok && listed.value.map((w) => [w.id, w.name, w.entityCount, w.relationshipCount]),
+    ).toEqual([['world-1', 'Test world', 3, 2]]);
+    const stored = await repositories.worlds.getWorld('world-1');
+    expect(stored.ok && stored.value.entities.map((e) => e.name)).toEqual([
+      'Alpha',
+      'Beta',
+      'Gamma',
+    ]);
+    expect(stored.ok && stored.value.sourceLabel).toBe('CSV import');
+    expect(stored.ok && stored.value.isSynthetic).toBe(false);
+    expect(onCommitted).toHaveBeenCalledOnce();
+    const status = screen.getByRole('status').textContent;
+    expect(status).toContain('3 entities and 2 relationships');
+    expect(screen.getByText(/only in this browser session/)).toBeTruthy();
+    expect(screen.getByText(/not saved to your account or to this device/)).toBeTruthy();
+  });
+
+  it('stores attributes selected in the mapping', async () => {
+    const { user, repositories } = setup();
+    await ready(user);
+    await user.click(group('Map entities file columns').getByRole('checkbox', { name: 'region' }));
+    await user.click(confirmButton());
+    await screen.findByRole('heading', { name: 'World created' });
+    const stored = await repositories.worlds.getWorld('world-1');
+    expect(stored.ok && stored.value.entities[0]?.attributes).toEqual({ region: 'N' });
+  });
+
+  it('requires a world name before confirming', async () => {
+    const { user } = setup();
+    await chooseA(user);
+    await suggestAll(user);
+    expect(confirmButton().disabled).toBe(true);
+    expect(screen.getByText('Enter a name for the world.')).toBeTruthy();
+    await nameWorld(user);
+    expect(confirmButton().disabled).toBe(false);
+  });
+
+  it('shows a repository failure, reports no success and allows a retry', async () => {
+    const { user, repositories } = setup();
+    const create = vi
+      .spyOn(repositories.worlds, 'createWorld')
+      .mockResolvedValueOnce(err(unavailable()));
+    await ready(user);
+    await user.click(confirmButton());
+    const alert = await screen.findByText(/The service is currently unavailable\./);
+    expect(alert.textContent).toContain('The world was not created');
+    expect(screen.queryByRole('heading', { name: 'World created' })).toBeNull();
+    expect(confirmButton().disabled).toBe(false);
+    const listed = await repositories.worlds.listWorlds();
+    expect(listed.ok && listed.value).toEqual([]);
+    await user.click(confirmButton());
+    expect(await screen.findByRole('heading', { name: 'World created' })).toBeTruthy();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/The service is currently unavailable/)).toBeNull();
+  });
+
+  it('treats a throwing repository as a failure without success', async () => {
+    const { user, repositories } = setup();
+    vi.spyOn(repositories.worlds, 'createWorld').mockRejectedValueOnce(new Error('db exploded'));
+    await ready(user);
+    await user.click(confirmButton());
+    expect(await screen.findByText(/The world was not created/)).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'World created' })).toBeNull();
+    expect(document.body.textContent).not.toContain('db exploded');
+  });
+
+  it('commits once when confirm is clicked repeatedly while the write is pending', async () => {
+    const { user, repositories } = setup();
+    let release: () => void = () => undefined;
+    const real = repositories.worlds.createWorld.bind(repositories.worlds);
+    const create = vi
+      .spyOn(repositories.worlds, 'createWorld')
+      .mockImplementation(async (world) => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return real(world);
+      });
+    await ready(user);
+    const button = confirmButton();
+    await user.dblClick(button);
+    await user.click(button);
+    expect(create).toHaveBeenCalledOnce();
+    expect(confirmButton().disabled).toBe(true);
+    expect(confirmButton().textContent).toBe('Creating world');
+    expect(screen.queryByRole('heading', { name: 'World created' })).toBeNull();
+    release();
+    expect(await screen.findByRole('heading', { name: 'World created' })).toBeTruthy();
+    const listed = await repositories.worlds.listWorlds();
+    expect(listed.ok && listed.value).toHaveLength(1);
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it('reports a build failure without calling the repository', async () => {
+    const { user, repositories } = setup();
+    const create = vi.spyOn(repositories.worlds, 'createWorld');
+    await ready(user);
+    await user.clear(screen.getByLabelText('Flow types'));
+    expect(confirmButton().disabled).toBe(true);
+    expect(screen.getByText('Enter at least one flow type.')).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('keep original CSV', () => {
+  it('is shown, off by default, cannot be turned on, and does not claim storage', async () => {
+    const { user, repositories } = setup();
+    const create = vi.spyOn(repositories.worlds, 'createWorld');
+    const box = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: 'Keep a copy of the original CSV file(s) in my account',
+    });
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(true);
+    expect(screen.getByText(/not available yet/)).toBeTruthy();
+    await chooseA(user);
+    await suggestAll(user);
+    await nameWorld(user);
+    await user.click(confirmButton());
+    await screen.findByRole('heading', { name: 'World created' });
+    expect(JSON.stringify(create.mock.calls)).not.toContain('Supplier,Alpha');
+    expect(document.body.textContent).not.toMatch(
+      /original (file|CSV)s? (was|were|is|are) (saved|stored|kept)/i,
+    );
+  });
+});
+
+describe('accessibility', () => {
+  it('has no axe violations with a preview and issues showing', async () => {
+    const { user } = setup();
+    await chooseA(user, 'id,type,name\na,T,A\n,T,B\nc,T,C\n', 'source id,destination id\na,c\n');
+    await suggestAll(user);
+    const results = await axe.run(document.body, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    });
+    expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+});
