@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
 import { useEffect } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildGraph } from '../../core/graph';
@@ -174,5 +176,114 @@ describe('Explorer scenario display', () => {
     expect(screen.getByTestId('explorer-canvas').getAttribute('data-scenario-active')).toBe(
       'false',
     );
+  });
+});
+
+describe('Explorer compare view', () => {
+  async function shown() {
+    setup();
+    await screen.findByTestId('no-world');
+    const world = await add(small);
+    await screen.findByTestId('explorer-canvas');
+    expect(screen.queryByTestId('compare-toggle')).toBeNull();
+    expect(screen.queryByTestId('diff-table')).toBeNull();
+    act(() => {
+      scenarioActions.setActiveRun(current().scenario, runFor(world));
+    });
+    await screen.findByTestId('compare-toggle');
+    return world;
+  }
+  const canvas = () => screen.getByTestId('explorer-canvas');
+  const original = () => screen.getByRole('radio', { name: 'Original' });
+  const simulated = () => screen.getByRole('radio', { name: 'Simulated' });
+
+  it('defaults to Simulated; Original removes every disruption styling, Simulated restores it', async () => {
+    const user = userEvent.setup();
+    await shown();
+    expect((simulated() as HTMLInputElement).checked).toBe(true);
+    expect(canvas().getAttribute('data-compare-view')).toBe('simulated');
+    expect(canvas().getAttribute('data-scenario-active')).toBe('true');
+    expect(canvas().getAttribute('data-disrupted-keys')).toBe('a');
+    expect(screen.getByTestId('legend-scenario')).toBeTruthy();
+
+    await user.click(original());
+    expect(canvas().getAttribute('data-compare-view')).toBe('original');
+    expect(canvas().getAttribute('data-scenario-active')).toBe('false');
+    for (const attr of ['data-disrupted-keys', 'data-affected-keys', 'data-retains-keys']) {
+      expect(canvas().getAttribute(attr)).toBe('');
+    }
+    expect(canvas().getAttribute('data-affected-edges')).toBe('');
+    expect(canvas().querySelector('[data-scenario-state]')).toBeNull();
+    expect(canvas().querySelector('.dw-disrupted, .dw-affected, .dw-affected-edge')).toBeNull();
+    expect(screen.queryByTestId('legend-scenario')).toBeNull();
+    // The diff table and limitations stay while a run exists.
+    expect(screen.getByTestId('diff-table')).toBeTruthy();
+    expect(screen.getByTestId('limitations')).toBeTruthy();
+
+    await user.click(simulated());
+    expect(canvas().getAttribute('data-scenario-active')).toBe('true');
+    expect(canvas().getAttribute('data-disrupted-keys')).toBe('a');
+  });
+
+  it('shows no inspector scenario section in Original and shows it in Simulated', async () => {
+    await shown();
+    fireEvent.change(screen.getByLabelText('Search entities'), { target: { value: 'Fab' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Fab/ }));
+    expect(screen.getByTestId('inspector-role').textContent).toBe('Affected');
+    fireEvent.click(original());
+    expect(screen.queryByTestId('inspector-scenario')).toBeNull();
+    expect(screen.queryByTestId('inspector-role')).toBeNull();
+    fireEvent.click(simulated());
+    expect(screen.getByTestId('inspector-role').textContent).toBe('Affected');
+  });
+
+  it('is operable by keyboard with arrow keys', async () => {
+    const user = userEvent.setup();
+    await shown();
+    simulated().focus();
+    await user.keyboard('{ArrowUp}');
+    expect((original() as HTMLInputElement).checked).toBe(true);
+    expect(canvas().getAttribute('data-scenario-active')).toBe('false');
+    await user.keyboard('{ArrowDown}');
+    expect((simulated() as HTMLInputElement).checked).toBe(true);
+    expect(canvas().getAttribute('data-scenario-active')).toBe('true');
+  });
+
+  it('shows the diff values of the run in a labelled table', async () => {
+    const world = await shown();
+    const built = buildGraph(world);
+    if (!built.ok) throw new Error('graph');
+    const { diff } = computeScenarioResult(built.value.index, ['a'], ['supplies']);
+    const text = (id: string) => screen.getByTestId(id).textContent;
+    expect(text('diff-changed-after')).toBe(String(diff.entitiesChangedState.length));
+    expect(text('diff-rels-after')).toBe(String(diff.affectedRelationshipCount));
+    expect(text('diff-reach-before')).toBe(String(diff.sourceReachable.before));
+    expect(text('diff-reach-after')).toBe(String(diff.sourceReachable.after));
+    expect(text('diff-groups-before')).toBe(String(diff.weakComponents.before));
+    expect(text('diff-groups-after')).toBe(String(diff.weakComponents.after));
+    // Hand-computed for the small world: a disrupted, f affected, r1 affected.
+    expect(diff.entitiesChangedState.map((c) => `${c.key}:${c.to}`)).toEqual([
+      'a:offline',
+      'f:affected',
+    ]);
+    expect(diff.affectedRelationships).toEqual(['r1']);
+    expect(diff.weakComponents).toEqual({ before: 2, after: 2 });
+    // Sources are entities with no inbound flow relationship: before a and z (a reaches f), so
+    // a, f, z = 3; with a offline f has an inbound flow edge again, so only z remains = 1.
+    expect(diff.sourceReachable).toEqual({ before: 3, after: 1 });
+    const table = within(screen.getByTestId('diff-changed'));
+    expect(table.getByText('Alpha (a)')).toBeTruthy();
+    expect(table.getByText('disrupted (offline)')).toBeTruthy();
+    expect(table.getByText('affected')).toBeTruthy();
+  });
+
+  it('has no axe violations in either view', async () => {
+    const user = userEvent.setup();
+    const world = await shown();
+    expect(world.id).toBe('small');
+    const container = document.body;
+    expect((await axe.run(container)).violations).toEqual([]);
+    await user.click(original());
+    expect((await axe.run(container)).violations).toEqual([]);
   });
 });

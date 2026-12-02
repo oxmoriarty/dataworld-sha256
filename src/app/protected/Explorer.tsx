@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { useProtectedStores, useStoreSelector } from '../../state';
 import { Link } from '../router/Link';
 import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
 import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { LimitationsBlock, excludedTypeLabels } from '../worlds/LimitationsBlock';
+import { ScenarioDiffTable } from '../worlds/ScenarioDiffTable';
 import { ExplorerCanvas } from './explorer/ExplorerCanvas';
 
 export default function ExplorerView() {
@@ -15,6 +17,9 @@ export default function ExplorerView() {
     activeRun.worldRevision === selected.world.revision
       ? activeRun
       : null;
+  // Session choice for the compare view. Simulated is the default whenever a run is shown.
+  const [compareView, setCompareView] = useState<'original' | 'simulated'>('simulated');
+  const showSimulated = compareView === 'simulated';
   return (
     <section aria-labelledby="view-title" className="space-y-4">
       <h1 id="view-title" className="text-2xl font-semibold">
@@ -58,6 +63,44 @@ export default function ExplorerView() {
             </p>
           )}
           {selected.status === 'ready' && run && (
+            <fieldset className="space-y-1" data-testid="compare-toggle">
+              <legend className="text-sm font-medium">Compare view</legend>
+              <div className="flex gap-4">
+                {(
+                  [
+                    ['original', 'Original'],
+                    ['simulated', 'Simulated'],
+                  ] as const
+                ).map(([value, text]) => (
+                  <label key={value} className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="compare-view"
+                      value={value}
+                      checked={compareView === value}
+                      onChange={() => {
+                        setCompareView(value);
+                      }}
+                    />
+                    <span>{text}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {selected.status === 'ready' && run && (
+            <section aria-labelledby="explorer-diff-title" className="space-y-2">
+              <h2 id="explorer-diff-title" className="text-lg font-semibold">
+                Original and simulated compared
+              </h2>
+              <ScenarioDiffTable
+                diff={run.result.diff}
+                entities={selected.world.entities}
+                idPrefix="explorer-diff"
+              />
+            </section>
+          )}
+          {selected.status === 'ready' && run && (
             <LimitationsBlock
               excludedTypes={excludedTypeLabels(selected.world.relationships, run.flowTypes)}
               isSynthetic={selected.item.summary.isSynthetic}
@@ -68,7 +111,8 @@ export default function ExplorerView() {
             <ExplorerCanvas
               world={selected.world}
               layouts={stores.repositories.layouts}
-              scenario={run?.result ?? null}
+              scenario={run && showSimulated ? run.result : null}
+              compareView={run ? compareView : undefined}
             />
           )}
         </>

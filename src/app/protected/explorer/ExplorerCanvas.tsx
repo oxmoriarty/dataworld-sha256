@@ -93,17 +93,35 @@ export interface ExplorerCanvasProps {
    * the layout is not computed again when it changes.
    */
   readonly scenario?: ScenarioResult | null;
+  /** Which compare view is chosen while a run exists. Only reported as a data attribute. */
+  readonly compareView?: 'original' | 'simulated';
 }
 
-export function ExplorerCanvas({ world, layouts, scenario = null }: ExplorerCanvasProps) {
+export function ExplorerCanvas({
+  world,
+  layouts,
+  scenario = null,
+  compareView,
+}: ExplorerCanvasProps) {
   return (
     <ReactFlowProvider>
-      <ExplorerCanvasInner key={world.id} world={world} layouts={layouts} scenario={scenario} />
+      <ExplorerCanvasInner
+        key={world.id}
+        world={world}
+        layouts={layouts}
+        scenario={scenario}
+        compareView={compareView}
+      />
     </ReactFlowProvider>
   );
 }
 
-function ExplorerCanvasInner({ world, layouts, scenario = null }: ExplorerCanvasProps) {
+function ExplorerCanvasInner({
+  world,
+  layouts,
+  scenario = null,
+  compareView,
+}: ExplorerCanvasProps) {
   const { setCenter, getZoom } = useReactFlow();
   const [filters, setFilters] = useState(EMPTY_VIEW_STATE);
   const counts = useMemo(() => countTypes(world), [world]);
@@ -518,6 +536,7 @@ function ExplorerCanvasInner({ world, layouts, scenario = null }: ExplorerCanvas
             data-highlighted-nodes={highlight ? highlight.nodeKeys.size : 0}
             data-highlighted-edges={highlight ? highlight.edgeKeys.size : 0}
             data-scenario-active={styling ? 'true' : 'false'}
+            data-compare-view={compareView}
             data-disrupted-keys={stylingKeys?.disrupted ?? ''}
             data-affected-keys={stylingKeys?.affected ?? ''}
             data-retains-keys={stylingKeys?.retains ?? ''}

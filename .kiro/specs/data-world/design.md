@@ -241,6 +241,8 @@ Single-page app. Public pages: landing, registration, verify email, login, forgo
 ### 3.3 Explorer screen
 Centre canvas. Top bar: search, filters, fit, compare, sync indicator, wallet chip. Left: legend and filters. Right: inspector. Bottom drawer: scenario summary strip.
 
+**Decision (P7.7, R-6.5 AC1, recorded 2026-12-02):** the compare control is an Original / Simulated toggle plus a diff table. A side-by-side view is not shipped: layout runs on the main thread (6.2 s at 500 nodes, 138.6 s at 2,000), selection restyles every node and edge (134 ms to 397 ms median), and the R-4.10 AC2 target is not verified on a mid-range laptop. Pan and zoom measured 60 fps on a server CPU and drag is outside the AC2 target, so the decision rests on that cost and the missing laptop run, not on a measured miss. Measurements and reasoning are in `docs/compare-view.md` and `docs/explorer-performance.md`.
+
 ### 3.4 Visual language
 Dark neutral canvas (slate 900 to 950), blue accent, white light theme. Nodes: rounded rectangle, Lucide icon per type, type colour stripe, state badge. Entity states: disrupted (red ring, power-off icon), affected (amber dashed ring, alert icon), retains alternative (blue dot, git-branch icon). Sync, wallet and provenance statuses: icon plus text.
 
