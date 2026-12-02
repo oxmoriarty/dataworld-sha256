@@ -101,7 +101,7 @@ describe('scenario styling', () => {
     expect(attr('data-affected-keys')).toBe('b');
     expect(attr('data-retains-keys')).toBe('');
     expect(attr('data-affected-edges')).toBe('r1');
-    expect(screen.getByTestId('legend-scenario').textContent).toContain('Path retained');
+    expect(screen.getByTestId('legend-scenario').textContent).toContain('Source path retained');
     view.rerender(<ExplorerCanvas world={world} scenario={null} />);
     expect(attr('data-scenario-active')).toBe('false');
     expect(attr('data-disrupted-keys')).toBe('');

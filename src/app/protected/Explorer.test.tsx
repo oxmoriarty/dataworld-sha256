@@ -259,6 +259,14 @@ describe('Explorer compare view', () => {
     expect(text('diff-rels-after')).toBe(String(diff.affectedRelationshipCount));
     expect(text('diff-reach-before')).toBe(String(diff.sourceReachable.before));
     expect(text('diff-reach-after')).toBe(String(diff.sourceReachable.after));
+    const groups = screen.getByTestId('connected-groups-label');
+    expect(groups.textContent).toBe('Connected groups');
+    expect(groups.getAttribute('aria-describedby')).toBe(
+      screen.getByTestId('connected-groups-tooltip').id,
+    );
+    expect(screen.getByTestId('connected-groups-tooltip').textContent).toContain(
+      'weakly connected components',
+    );
     expect(text('diff-groups-before')).toBe(String(diff.weakComponents.before));
     expect(text('diff-groups-after')).toBe(String(diff.weakComponents.after));
     // Hand-computed for the small world: a disrupted, f affected, r1 affected.

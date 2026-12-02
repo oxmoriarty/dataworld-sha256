@@ -40,7 +40,7 @@ export const SCENARIO_STATE_STYLES: Readonly<Record<ScenarioNodeState, ScenarioS
     borderStyle: 'dashed',
   },
   retains: {
-    label: 'Path retained',
+    label: 'Source path retained',
     description: 'Affected, and still has a path from a source entity.',
     Icon: GitBranch,
     ink: '#166534',

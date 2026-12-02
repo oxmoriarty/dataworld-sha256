@@ -182,6 +182,16 @@ describe('Scenario Lab', () => {
       'Every affected entity still has a path from a source entity.',
     );
 
+    const compare = screen.getByTestId('scenario-compare');
+    expect(compare.textContent).toContain('Entities reachable from a source: ');
+    expect(compare.textContent).toContain('2 before, 2 after');
+    expect(compare.textContent).not.toContain('weak components');
+    const groups = within(compare).getByTestId('connected-groups-label');
+    const tip = within(compare).getByTestId('connected-groups-tooltip');
+    expect(groups.getAttribute('aria-describedby')).toBe(tip.id);
+    expect(tip.textContent).toContain('weakly connected components');
+    expect(tip.textContent).toContain('relationship direction is ignored');
+
     const limits = screen.getByTestId('limitations').textContent;
     for (const s of [
       LIMITATION_CONNECTIVITY_ONLY,

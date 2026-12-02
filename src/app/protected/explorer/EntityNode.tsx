@@ -50,7 +50,7 @@ function EntityNodeView({ data, selected }: NodeProps<EntityNodeData>) {
         <span className="block truncate text-xs leading-tight">{data.typeLabel}</span>
         {scenario && ScenarioIcon ? (
           <span
-            className="flex items-center gap-1 truncate text-xs font-medium leading-tight"
+            className="flex items-center gap-1 truncate text-[11px] font-medium leading-tight"
             style={{ color: scenario.ink }}
             title={scenario.description}
           >

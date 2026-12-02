@@ -1,3 +1,4 @@
+import { ConnectedGroupsLabel, REACHABLE_FROM_SOURCE_LABEL } from './metricLabels';
 import type { ScenarioDiff } from '../../core/simulation';
 
 /** Rows shown in a list before the rest is summarised as a count. */
@@ -76,7 +77,7 @@ export function ScenarioDiffTable({
           </tr>
           <tr>
             <th scope="row" className="border border-border px-2 py-1 font-normal">
-              Entities reachable from a source
+              {REACHABLE_FROM_SOURCE_LABEL}
             </th>
             <td className="border border-border px-2 py-1" data-testid="diff-reach-before">
               {diff.sourceReachable.before}
@@ -87,7 +88,7 @@ export function ScenarioDiffTable({
           </tr>
           <tr>
             <th scope="row" className="border border-border px-2 py-1 font-normal">
-              Connected groups (weak components)
+              <ConnectedGroupsLabel />
             </th>
             <td className="border border-border px-2 py-1" data-testid="diff-groups-before">
               {diff.weakComponents.before}

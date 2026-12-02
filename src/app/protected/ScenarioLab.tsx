@@ -1,3 +1,4 @@
+import { ConnectedGroupsLabel, REACHABLE_FROM_SOURCE_LABEL } from '../worlds/metricLabels';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildGraph } from '../../core/graph';
 import type { World } from '../../core/model/types';
@@ -357,11 +358,11 @@ function ScenarioPanel({ world, isSynthetic }: { world: World; isSynthetic: bool
             <h3 className="font-medium">Before and after</h3>
             <ul className="list-disc pl-6">
               <li>
-                Entities reachable from a source: {result.diff.sourceReachable.before} before,{' '}
+                {REACHABLE_FROM_SOURCE_LABEL}: {result.diff.sourceReachable.before} before,{' '}
                 {result.diff.sourceReachable.after} after
               </li>
               <li>
-                Connected groups: {result.diff.weakComponents.before} before,{' '}
+                <ConnectedGroupsLabel />: {result.diff.weakComponents.before} before,{' '}
                 {result.diff.weakComponents.after} after
               </li>
             </ul>
