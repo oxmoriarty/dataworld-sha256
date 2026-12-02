@@ -163,7 +163,7 @@ Conventions
 
 Everything here is online write-through. There is no outbox until P17.5. A save made offline is refused with a reason, and the work stays in the user's local draft or UI state.
 
-- [ ] P16.1 Write schema migrations (files only): tables, enumerations and CHECKs, composite FKs, `set null (world_id)` with the documented fallback, indexes, JSONB size checks (bounds chosen below the platform request limit), `upload_state` columns, `world_layouts` with previous-version columns, `app_notices`. No counting constraints.
+- [x] P16.1 Write schema migrations (files only): tables, enumerations and CHECKs, composite FKs, `set null (world_id)` with the documented fallback, indexes, JSONB size checks (bounds chosen below the platform request limit), `upload_state` columns, `world_layouts` with previous-version columns, `app_notices`. No counting constraints.
   - Deps: P15.1. Req: R-14.1, R-14.5 AC2, R-14.6. Done when: SQL reviewed against `design.md` 4.2; documented apply order.
 - [ ] P16.2 Write RLS, grants and trigger migrations (files only): RLS enabled, `anon` revoked, per-table grants, policies with `(select auth.uid())`, `bump_revision`, `layout_versioning`, `block_user_id_change`, `world_import_guard`, `anchor_tx_guard`, `file_state_guard`. A lint test fails on any per-user counting trigger, constant or policy.
   - Deps: P16.1. Req: R-14.2, R-14.3, R-14.4, R-14.5 AC1. Done when: matrix in `design.md` 4.3 matches the SQL, reviewed table by table; lint test passes and is shown to fail on a planted counting trigger.
