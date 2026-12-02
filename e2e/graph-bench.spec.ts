@@ -55,3 +55,28 @@ test('multi-source BFS on 5,000 nodes and 15,000 relationships stays under 500 m
   expect(m.medianMs).toBeLessThan(BROWSER_LIMIT_MS);
   expect(m.maxMs).toBeLessThan(BROWSER_LIMIT_MS);
 });
+
+test('full propagate on 5,000 nodes and 15,000 relationships stays under 500 ms in the browser', async ({
+  page,
+  browser,
+}, info) => {
+  await page.goto(`${site.origin}/`);
+  await page.waitForFunction(
+    () => (window as unknown as Record<string, unknown>).__DW_E2E_GRAPH__ !== undefined,
+  );
+  const m = await page.evaluate((): Result => {
+    const hook = (window as unknown as Record<string, unknown>).__DW_E2E_GRAPH__ as {
+      runPropagate: (warmup: number, runs: number) => Result;
+    };
+    return hook.runPropagate(5, 30);
+  });
+  const line = { ...m, browserVersion: browser.version() };
+  info.annotations.push({ type: 'graph-propagate-browser', description: JSON.stringify(line) });
+  console.log(`graph-propagate-browser ${JSON.stringify(line)}`);
+  expect(m.nodes).toBe(5000);
+  expect(m.relationships).toBe(15000);
+  expect(m.matchesReference).toBe(true);
+  expect(m.reached).toBeGreaterThan(2500);
+  expect(m.medianMs).toBeLessThan(BROWSER_LIMIT_MS);
+  expect(m.maxMs).toBeLessThan(BROWSER_LIMIT_MS);
+});

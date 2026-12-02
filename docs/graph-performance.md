@@ -96,14 +96,39 @@ This is one machine and one browser. A Node result does not prove browser perfor
 browser result does not cover slower phones, other engines or a busy page. Re-measure on target
 hardware before relying on it.
 
+## Full propagation benchmark (P7.1)
+
+`propagate` (`src/core/simulation/propagate.ts`) returns affected entities, hops, one shortest path
+per affected entity, and affected relationships in one call. It runs one flow-filtered BFS and
+rebuilds each path from parent pointers, so it costs more than `bfs` alone.
+
+Method: same large fixture (5,000 entities, 15,000 relationships, 50 tier-0 sources, flow types
+`supplies` and `ships_to`), same timing as above (5 warm-up, 30 timed runs, median, p95, max). The
+timed call is the complete `propagate`, with all four outputs built. Before timing, the result is
+checked against the independent reference (`reference.ts`): affected count, hop count and path
+length per entity, path start in the source set, and the affected relationship list. Limits: Node
+200 ms (median and max), browser 500 ms (median and max). Run `npm run bench:graph` and, after
+`npm run build:e2e` has finished, `npm run bench:graph:browser`.
+
+Environment: Node v22.23.4, Intel Xeon Platinum 8488C, 8 vCPU, Linux container; headless Chromium
+159.0.8154.6 (Playwright 1.65.2). One run each, so treat them as single measurements.
+
+| Environment | Median ms | p95 ms | Max ms | Limit ms |
+| ----------- | --------- | ------ | ------ | -------- |
+| Node        | 6.30      | 7.59   | 7.81   | 200      |
+| Chromium    | 5.20      | 5.80   | 5.90   | 500      |
+
+The result affects 2,760 entities (2,810 reached including the 50 sources). Browser values are
+rounded by Chromium to 0.1 ms. This covers only the traversal-based propagation; scenario
+handling, alternative suppliers and UI cost are measured elsewhere.
+
 ## What is not covered
 
 - **R-4.10 rendering.** The 500 / 1,500 and 2,000 / 6,000 fixtures exist and are tested. Frame
   rate and interaction latency in the Explorer are measured in P5.8 and recorded in
   [explorer-performance.md](explorer-performance.md), not here.
-- **P7 propagation.** These numbers cover reusable traversal (`bfs`, `disruptionReach`,
-  `shortestPath`, structure functions). Full propagation (affected relationships with alternative
-  suppliers, substitute paths and retained upstream paths) is P7 work and needs its own
-  measurement. BFS timings do not show that P7 meets its target.
+- **P7 beyond `propagate`.** The BFS numbers cover reusable traversal. `propagate` has its own
+  section above. Alternative suppliers, substitute paths and retained upstream paths (P7.2 and
+  later) are not measured here.
 - **CI.** Benchmarks are run explicitly. The browser spec is in the default `test:e2e` run. No
   workflow file was changed.

@@ -17,6 +17,7 @@ import {
   topologicalLayers,
   weakComponents,
 } from '../../core/graph/structure';
+import { propagate } from '../../core/simulation/propagate';
 import { ALL_FIXTURES, LARGE_FIXTURE, benchmarkSources, generateGraph } from './generateGraph';
 import { referenceDepths } from './reference';
 
@@ -100,6 +101,39 @@ describe('graph benchmarks (Node)', () => {
       report(`${label} large`, t);
       expect(t.median).toBeLessThan(NODE_LIMIT_MS);
     }
+  });
+});
+
+describe('full propagate benchmark (Node)', () => {
+  it('propagate on the large fixture (affected, relationships, hops, paths) stays under 200 ms', () => {
+    const { index, sources, fixture } = graphOf(LARGE_FIXTURE);
+    const result = propagate(index, sources, fixture.flowTypes);
+    // Check against the independent reference before timing.
+    const expected = referenceDepths(fixture.relationships, sources, fixture.flowTypes);
+    const sourceSet = new Set(sources);
+    expect(result.affected.length).toBe(expected.size - sources.length);
+    expect(result.hops.size).toBe(result.affected.length);
+    expect(result.paths.size).toBe(result.affected.length);
+    for (const key of result.affected) {
+      expect(sourceSet.has(key)).toBe(false);
+      expect(result.hops.get(key)).toBe(expected.get(key));
+      const path = result.paths.get(key);
+      expect(path?.relationships.length).toBe(expected.get(key));
+      expect(sourceSet.has(path?.entities[0] ?? '')).toBe(true);
+      expect(path?.entities.at(-1)).toBe(key);
+    }
+    const flow = new Set(fixture.flowTypes);
+    const reached = new Set(expected.keys());
+    const expectedRelationships = fixture.relationships
+      .filter((r) => flow.has(r.type) && reached.has(r.source))
+      .map((r) => r.key)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    expect(result.affectedRelationships).toEqual(expectedRelationships);
+
+    const t = time(() => propagate(index, sources, fixture.flowTypes));
+    report(`propagate large affected=${String(result.affected.length)}`, t);
+    expect(t.median).toBeLessThan(NODE_LIMIT_MS);
+    expect(t.max).toBeLessThan(NODE_LIMIT_MS);
   });
 });
 
