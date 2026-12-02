@@ -176,8 +176,9 @@ Show all brings the panel back. That test takes 2.6 s in total.
 
 ## Pan with a scenario applied (500 nodes, 1,500 relationships)
 
-Before the fix the first pan with a scenario applied ran at 21.0 to 22.9 fps, under the 30 fps
-target of R-4.10 AC2. Later pans reached 39 to 42 fps, then 60 fps. A CDP trace of the first pan
+Here "first pan" means the first recorded pan, taken after one warm-up pan and zoom. A cold pan
+right after load is not measured. Before the fix the first recorded pan with a scenario applied ran
+at 21.0 to 22.9 fps, under the 30 fps target of R-4.10 AC2. Later pans reached 39 to 42 fps, then 60 fps. A CDP trace of the first recorded pan
 showed the main thread was not the limit: script time was about 0.24 s, style recalculation and
 layout together under 0.05 s. The time was in raster tasks (`DisplayItemList::Raster`) and the
 commit that waits for them. About 870 of the 947 drawn edges are affected and dashed, and Skia

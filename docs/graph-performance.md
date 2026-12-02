@@ -180,7 +180,7 @@ styled node and checks that the disrupted, affected, retains and affected relati
 canvas equal the computed result. It then does one warm-up pan and zoom, followed by 3 recorded pans
 (60 mouse moves) and 3 recorded zooms (25 wheel steps in, 25 out; at 2,000 nodes with a scenario 5 in,
 5 out, see below). Frames are counted with
-`requestAnimationFrame`. Selection is 9 to 12 clicks on disrupted, affected and other nodes, timed
+`requestAnimationFrame`. Selection is up to 12 clicks, cycling through disrupted, affected, retained and unaffected nodes. A click is skipped when no node in that state is drawn, so the recorded sample count varies (6 at 500 nodes, 9 at 2,000 nodes). It is timed
 from click to the next frame with the inspector scenario section showing the expected role. The
 Original / Simulated toggle is timed 5 times each way, until `data-scenario-active` changes and the
 next frame is painted.
@@ -196,7 +196,7 @@ next frame is painted.
 | Toggle to Original        | median 162.4 ms, max 175.2 ms                              |
 | Toggle to Simulated       | median 204.7 ms, max 289.8 ms                              |
 
-The first recorded pan is the first pan after a warm-up pan and zoom. It is above 30 fps. Before the
+The first recorded pan is the first pan after a warm-up pan and zoom. A cold first pan right after load is not measured. It is above 30 fps. Before the
 fix the first pan ran at 21.0 to 22.9 fps (see explorer-performance.md). The 500-node test asserts
 30 fps on all six runs and passed. In the same run without the scenario, selection measured 145.2 ms
 median and pan and zoom ran at 60 fps.
