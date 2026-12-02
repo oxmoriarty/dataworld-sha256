@@ -32,7 +32,7 @@ describe('ConnectedGroupsLabel tooltip', () => {
     fireEvent.keyDown(label, { key: 'Escape' });
     const tip = screen.getByTestId('connected-groups-tooltip');
     expect(tip.getAttribute('data-dismissed')).toBe('true');
-    fireEvent.mouseLeave(label.parentElement as HTMLElement);
+    fireEvent.mouseLeave(label);
     expect(tip.getAttribute('data-dismissed')).toBe('false');
   });
 });
