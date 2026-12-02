@@ -25,6 +25,7 @@
     "check:chunks": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/check-chunks.ts",
     "scan:dist": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/scan-dist.ts",
     "check:migrations": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/lint-migrations.ts",
+    "test:access-control": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/access-control/run.ts",
     "check:security": "npm run check:boundaries && npm run check:secrets && npm run check:migrations"
   },
   "dependencies": {

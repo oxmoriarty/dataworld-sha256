@@ -6,5 +6,7 @@ dist-e2e
 # Only a placeholder-only template may be tracked.
 .env*
 !.env.example
+# Access-control suite run records (owner machine only, docs/access-control-tests.md).
+.access-control-runs
 test-results
 playwright-report
