@@ -7,11 +7,14 @@
  * The protected stores live in React context only. The hook finds them by walking the React
  * fiber tree from the root element, which keeps production code free of any test seam.
  */
+import { buildGraph } from '../../core/graph/buildGraph';
+import { computeScenarioResult } from '../../core/simulation/compare';
 import { locationOfNewWorld } from '../../app/worlds/worldLocation';
 import type { NewWorld } from '../../core/model/types';
-import { summarizeWorld, worldActions, type ProtectedStores } from '../../state';
+import { scenarioActions, summarizeWorld, worldActions, type ProtectedStores } from '../../state';
 import {
   ALL_FIXTURES,
+  benchmarkSources,
   FLOW_TYPES,
   generateGraph,
   type GraphFixtureSpec,
@@ -19,9 +22,33 @@ import {
 
 export const E2E_EXPLORER_HOOK_NAME = '__DW_E2E_EXPLORER__';
 
+/** What the applied scenario run holds, so the benchmark can compare it with what is styled. */
+export interface E2eScenarioSummary {
+  /** Time `computeScenarioResult` took in the page, ms. Not part of the Explorer timings. */
+  computeMs: number;
+  disrupted: string[];
+  affected: string[];
+  retains: string[];
+  affectedRelationships: string[];
+}
+
+export interface E2eCreatedWorld {
+  id: string;
+  nodes: number;
+  scenario?: E2eScenarioSummary;
+}
+
 export interface E2eExplorerHook {
-  /** Creates and registers a world from the named fixture (`interactive`, `rendering`, `large`). */
-  createWorld: (fixture: GraphFixtureSpec['name']) => Promise<{ id: string; nodes: number }>;
+  /**
+   * Creates and registers a world from the named fixture (`interactive`, `rendering`, `large`).
+   * With `applyScenario`, the benchmark disruption (`benchmarkSources`, 50 entities) is computed
+   * and set as the active scenario run before the world is registered, so the Explorer opens
+   * with the scenario already applied.
+   */
+  createWorld: (
+    fixture: GraphFixtureSpec['name'],
+    applyScenario?: boolean,
+  ) => Promise<E2eCreatedWorld>;
 }
 
 interface Fiber {
@@ -55,7 +82,10 @@ function findStores(root: Element): ProtectedStores | null {
   return null;
 }
 
-async function createWorld(name: GraphFixtureSpec['name']) {
+async function createWorld(
+  name: GraphFixtureSpec['name'],
+  applyScenario = false,
+): Promise<E2eCreatedWorld> {
   const spec = ALL_FIXTURES.find((s) => s.name === name);
   if (!spec) throw new Error(`unknown fixture ${name}`);
   const root = document.getElementById('root');
@@ -74,12 +104,38 @@ async function createWorld(name: GraphFixtureSpec['name']) {
   };
   const result = await stores.repositories.worlds.createWorld(input);
   if (!result.ok) throw new Error(`createWorld failed: ${JSON.stringify(result.error)}`);
+  let scenario: E2eScenarioSummary | undefined;
+  if (applyScenario) {
+    const built = buildGraph({ entities: fixture.entities, relationships: fixture.relationships });
+    if (!built.ok) throw new Error('fixture is not a valid graph');
+    const disrupted = [...new Set(benchmarkSources(fixture))].sort();
+    const t0 = performance.now();
+    const computed = computeScenarioResult(built.value.index, disrupted, FLOW_TYPES);
+    const computeMs = performance.now() - t0;
+    scenarioActions.setActiveRun(stores.scenario, {
+      worldId: result.value.id,
+      worldRevision: result.value.revision,
+      disrupted,
+      flowTypes: FLOW_TYPES,
+      result: computed,
+    });
+    const retains = [...computed.alternatives.retainsUpstreamPath]
+      .filter(([key, keeps]) => keeps && computed.propagation.affected.includes(key))
+      .map(([key]) => key);
+    scenario = {
+      computeMs,
+      disrupted: [...computed.propagation.disrupted],
+      affected: [...computed.propagation.affected],
+      retains,
+      affectedRelationships: [...computed.propagation.affectedRelationships],
+    };
+  }
   worldActions.addWorld(
     stores.world,
     summarizeWorld(result.value),
     locationOfNewWorld(result.value),
   );
-  return { id: result.value.id, nodes: result.value.entities.length };
+  return { id: result.value.id, nodes: result.value.entities.length, scenario };
 }
 
 export function installE2eExplorer(target: Window): void {

@@ -1,7 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { canvasBox, centreNodePoint, dragFrom, openFixture } from './support/explorerFixture';
+import {
+  canvasBox,
+  centreNodePoint,
+  dragFrom,
+  openFixture,
+  openFixtureWithScenario,
+} from './support/explorerFixture';
 import { E2E_DIST, copyBuild, startSite, type TestSite } from './support/server';
 
 /**
@@ -211,5 +217,244 @@ for (const [fixture, nodes] of [
         expect(run.fps).toBeGreaterThanOrEqual(MIN_FPS_AT_500);
     }
     expect(select.samplesMs.length).toBe(9);
+  });
+}
+
+interface ScenarioSelectionStats extends SelectionStats {
+  /** Inspector role seen for each sample, in order. */
+  roles: string[];
+}
+
+/**
+ * Click an entity in each scenario state in turn (disrupted, affected, retains, not affected), then
+ * wait for the selection key, for the inspector scenario section with the expected role, and for
+ * the next painted frame. Entities are taken from the drawn nodes by their `dw-*` state class.
+ */
+async function scenarioSelection(page: Page, runs: number): Promise<ScenarioSelectionStats> {
+  const out = await page.evaluate(async (n) => {
+    const canvas = document.querySelector<HTMLElement>('[data-testid="explorer-canvas"]');
+    if (!canvas) throw new Error('no canvas');
+    const wanted = [
+      ['dw-disrupted', 'disrupted'],
+      ['dw-affected', 'affected'],
+      ['dw-retains', 'affected'],
+      ['dw-baseline', 'unaffected'],
+    ] as const;
+    const pools = wanted.map(([cls]) => [
+      ...canvas.querySelectorAll<HTMLElement>(`.react-flow__node.${cls}`),
+    ]);
+    const samples: number[] = [];
+    const roles: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const k = i % wanted.length;
+      const pool = pools[k] ?? [];
+      const el = pool[Math.floor(i / wanted.length) % Math.max(pool.length, 1)];
+      const id = el?.dataset.id;
+      const role = wanted[k]?.[1];
+      if (!el || !id || !role) continue; // no drawn node in that state
+      const t0 = performance.now();
+      const ready = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          obs.disconnect();
+          reject(new Error(`inspector did not show ${role} for ${id}`));
+        }, 15_000);
+        const check = () => {
+          const section = document.querySelector('[data-testid="inspector-scenario"]');
+          if (canvas.dataset.selectedKey === id && section?.getAttribute('data-role') === role) {
+            obs.disconnect();
+            clearTimeout(timer);
+            resolve();
+          }
+        };
+        const obs = new MutationObserver(check);
+        obs.observe(document.body, { attributes: true, childList: true, subtree: true });
+      });
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      await ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+      samples.push(performance.now() - t0);
+      roles.push(role);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return { samples, roles };
+  }, runs);
+  const sorted = [...out.samples].sort((a, b) => a - b);
+  const round = (v: number) => Math.round(v * 10) / 10;
+  return {
+    samplesMs: out.samples.map(round),
+    medianMs: round(sorted[Math.floor(sorted.length / 2)] ?? 0),
+    maxMs: round(sorted[sorted.length - 1] ?? 0),
+    roles: out.roles,
+  };
+}
+
+/**
+ * Switch the compare view radio between Original and Simulated. Each sample runs from the click to
+ * `data-scenario-active` flipping on the canvas, then to the next painted frame. This covers React's
+ * re-render and the browser's next frame, not a full paint of every layer, so it is a close lower
+ * bound on what a user sees.
+ */
+async function toggleViews(page: Page, pairs: number) {
+  const out = await page.evaluate(async (n) => {
+    const canvas = document.querySelector<HTMLElement>('[data-testid="explorer-canvas"]');
+    if (!canvas) throw new Error('no canvas');
+    const radio = (v: string) =>
+      document.querySelector<HTMLInputElement>(`input[name="compare-view"][value="${v}"]`);
+    const flip = async (to: 'original' | 'simulated') => {
+      const el = radio(to);
+      if (!el) throw new Error(`no ${to} radio`);
+      const active = to === 'simulated' ? 'true' : 'false';
+      const t0 = performance.now();
+      const done = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          obs.disconnect();
+          reject(new Error(`view did not switch to ${to}`));
+        }, 30_000);
+        const check = () => {
+          if (canvas.dataset.scenarioActive === active && canvas.dataset.compareView === to) {
+            obs.disconnect();
+            clearTimeout(timer);
+            resolve();
+          }
+        };
+        const obs = new MutationObserver(check);
+        obs.observe(canvas, { attributes: true });
+      });
+      el.click();
+      await done;
+      await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+      const ms = performance.now() - t0;
+      await new Promise((r) => setTimeout(r, 200));
+      const styled = canvas.querySelectorAll(
+        '.react-flow__node.dw-disrupted, .react-flow__node.dw-affected, .react-flow__node.dw-retains',
+      ).length;
+      return { ms, styled };
+    };
+    const toOriginal: number[] = [];
+    const toSimulated: number[] = [];
+    let styledInOriginal = 0;
+    let styledInSimulated = 0;
+    for (let i = 0; i < n; i++) {
+      const a = await flip('original');
+      toOriginal.push(a.ms);
+      styledInOriginal = Math.max(styledInOriginal, a.styled);
+      const b = await flip('simulated');
+      toSimulated.push(b.ms);
+      styledInSimulated = b.styled;
+    }
+    return { toOriginal, toSimulated, styledInOriginal, styledInSimulated };
+  }, pairs);
+  const round = (v: number) => Math.round(v * 10) / 10;
+  const median = (xs: number[]) =>
+    round([...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0);
+  return {
+    toOriginalMs: out.toOriginal.map(round),
+    toSimulatedMs: out.toSimulated.map(round),
+    toOriginalMedianMs: median(out.toOriginal),
+    toSimulatedMedianMs: median(out.toSimulated),
+    maxMs: round(Math.max(...out.toOriginal, ...out.toSimulated)),
+    styledNodesDrawnInOriginal: out.styledInOriginal,
+    styledNodesDrawnInSimulated: out.styledInSimulated,
+  };
+}
+
+const sameSet = (a: string[], b: string[]) => {
+  const set = new Set(b);
+  return a.length === set.size && new Set(a).size === a.length && a.every((k) => set.has(k));
+};
+const keysOf = (attr: string | undefined) => (attr ? attr.split(',') : []);
+
+for (const [fixture, nodes] of [
+  ['interactive', 500],
+  ['rendering', 2000],
+] as const) {
+  test(`${String(nodes)} nodes with a scenario applied: styling, pan, zoom, inspector selection and view toggle`, async ({
+    page,
+  }) => {
+    const { started, scenario } = await openFixtureWithScenario(page, site.origin, fixture);
+    const canvas = page.getByTestId('explorer-canvas');
+    await expect(canvas).toBeVisible({ timeout: 600_000 });
+    await expect(page.getByTestId('canvas-counts')).toContainText(`Showing ${String(nodes)}`);
+    const styled = canvas.locator(
+      '.react-flow__node.dw-disrupted, .react-flow__node.dw-affected, .react-flow__node.dw-retains',
+    );
+    await expect(styled.first()).toBeVisible({ timeout: 600_000 });
+    const firstStyledNodeMs = Date.now() - started;
+    await expect(canvas).toHaveAttribute('data-scenario-active', 'true');
+    await expect(page.getByTestId('explorer-too-large')).toHaveCount(0);
+    await page.waitForTimeout(500);
+
+    // The styled sets on the canvas must equal the sets in the computed result.
+    const data = await canvas.evaluate((el) => ({
+      disrupted: el.getAttribute('data-disrupted-keys') ?? '',
+      affected: el.getAttribute('data-affected-keys') ?? '',
+      retains: el.getAttribute('data-retains-keys') ?? '',
+      edges: el.getAttribute('data-affected-edges') ?? '',
+    }));
+    const styledEqualsResult = {
+      disrupted: sameSet(keysOf(data.disrupted), scenario.disrupted),
+      affected: sameSet(keysOf(data.affected), scenario.affected),
+      retains: sameSet(keysOf(data.retains), scenario.retains),
+      affectedRelationships: sameSet(keysOf(data.edges), scenario.affectedRelationships),
+    };
+    // Drawn elements: React Flow only draws what is in view (onlyRenderVisibleElements).
+    const drawn = {
+      nodes: await canvas.locator('.react-flow__node').count(),
+      disrupted: await canvas.locator('.react-flow__node.dw-disrupted').count(),
+      affected: await canvas.locator('.react-flow__node.dw-affected').count(),
+      retains: await canvas.locator('.react-flow__node.dw-retains').count(),
+      baseline: await canvas.locator('.react-flow__node.dw-baseline').count(),
+      affectedEdges: await canvas.locator('.react-flow__edge.dw-affected-edge').count(),
+      edges: await canvas.locator('.react-flow__edge').count(),
+    };
+
+    const t0 = await viewport(page);
+    await pan(page);
+    const t1 = await viewport(page);
+    expect(t1).not.toBe(t0);
+    await zoom(page);
+    await page.mouse.wheel(0, -240);
+    await page.waitForTimeout(200);
+    expect(await viewport(page)).not.toBe(t1);
+
+    const panRuns: FrameStats[] = [];
+    const zoomRuns: FrameStats[] = [];
+    for (let i = 0; i < 3; i++) panRuns.push(await pan(page));
+    for (let i = 0; i < 3; i++) zoomRuns.push(await zoom(page));
+    await page.getByRole('button', { name: 'fit view' }).click();
+    await page.waitForTimeout(500);
+    const select = await scenarioSelection(page, 12);
+    const toggle = await toggleViews(page, 5);
+    record(`scenario-${String(nodes)}`, {
+      environment: await environment(page),
+      scenario: {
+        computeMs: Math.round(scenario.computeMs * 10) / 10,
+        disrupted: scenario.disrupted.length,
+        affected: scenario.affected.length,
+        retains: scenario.retains.length,
+        affectedRelationships: scenario.affectedRelationships.length,
+      },
+      openToFirstStyledNodeMs: firstStyledNodeMs,
+      styledEqualsResult,
+      drawn,
+      pan: panRuns,
+      zoom: zoomRuns,
+      selectionWithInspector: select,
+      toggle,
+    });
+
+    expect(styledEqualsResult).toEqual({
+      disrupted: true,
+      affected: true,
+      retains: true,
+      affectedRelationships: true,
+    });
+    expect(select.samplesMs.length).toBeGreaterThanOrEqual(6);
+    expect(toggle.styledNodesDrawnInOriginal).toBe(0);
+    expect(toggle.styledNodesDrawnInSimulated).toBeGreaterThan(0);
+    if (nodes === 500) {
+      for (const run of [...panRuns, ...zoomRuns])
+        expect(run.fps).toBeGreaterThanOrEqual(MIN_FPS_AT_500);
+    }
   });
 }

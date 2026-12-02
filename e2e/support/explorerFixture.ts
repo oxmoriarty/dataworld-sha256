@@ -25,6 +25,48 @@ export async function openFixture(page: Page, origin: string, fixture: Fixture) 
   return started;
 }
 
+/** Shape of `E2eScenarioSummary` in `src/testing/e2e/explorerFixtureHook.ts`. */
+export interface AppliedScenario {
+  computeMs: number;
+  disrupted: string[];
+  affected: string[];
+  retains: string[];
+  affectedRelationships: string[];
+}
+
+/**
+ * Like `openFixture`, but the hook also computes the benchmark scenario and sets it as the active
+ * run before the world is registered, so the Explorer opens with the scenario applied. The start
+ * time is taken before the hook is called, so it includes fixture generation, the scenario
+ * computation (reported as `scenario.computeMs`) and saving the world.
+ */
+export async function openFixtureWithScenario(page: Page, origin: string, fixture: Fixture) {
+  await page.addInitScript(() => {
+    (window as unknown as Record<string, unknown>).__DW_E2E_INIT__ = { state: 'authenticated' };
+  });
+  await page.goto(`${origin}/app/explorer`);
+  await page.waitForFunction(
+    () => '__DW_E2E_EXPLORER__' in window && !!document.querySelector('h1'),
+  );
+  const started = Date.now();
+  const created = await page.evaluate(
+    (name) =>
+      (
+        window as unknown as {
+          __DW_E2E_EXPLORER__: {
+            createWorld: (
+              n: string,
+              apply: boolean,
+            ) => Promise<{ id: string; nodes: number; scenario?: AppliedScenario }>;
+          };
+        }
+      ).__DW_E2E_EXPLORER__.createWorld(name, true),
+    fixture,
+  );
+  if (!created.scenario) throw new Error('the hook did not apply a scenario');
+  return { started, scenario: created.scenario };
+}
+
 export async function canvasBox(page: Page) {
   const canvas = page.getByTestId('explorer-canvas');
   await canvas.scrollIntoViewIfNeeded();
