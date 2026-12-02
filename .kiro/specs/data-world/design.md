@@ -28,7 +28,7 @@ Re-evaluate TypeScript 7 when `typescript-eslint` supports it. The contracts wor
 | Styling | Tailwind CSS + @tailwindcss/vite | 4.3.5 | Plugin peers include Vite 8. |
 | Icons | lucide-react | 1.85.0 | Per-icon imports. |
 | Graph rendering | @xyflow/react | 13.0.3 | Peers `react >=18`. |
-| Layout | @dagrejs/dagre | to verify in P5.1 | Deterministic layered layout. ELK only if benchmarks fail. |
+| Layout | @dagrejs/dagre | 3.1.4 | Verified in P5.1: ESM+CJS exports with bundled types, one dependency (@dagrejs/graphlib 4.0.8), no peers, deterministic output asserted in tests. Deterministic layered layout. ELK only if benchmarks fail. |
 | CSV | papaparse (+ @types/papaparse 5.5.2) | 5.7.1 | Worker mode. |
 | Backend platform | Supabase (free plan): Auth, Postgres, Storage | n/a | Via `@supabase/supabase-js` 2.120.0 (browser client, publishable key). |
 | Local persistence | idb | 8.0.4 | Thin typed IndexedDB wrapper. |

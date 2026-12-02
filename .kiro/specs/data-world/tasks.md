@@ -105,7 +105,7 @@ Conventions
 
 ## P5. Interactive World Explorer (M4)
 
-- [ ] P5.1 Flow adapter and dagre layout wrapper (verify dagre package and version here).
+- [x] P5.1 Flow adapter and dagre layout wrapper (verify dagre package and version here).
   - Deps: P4.2, P1.2. Req: R-4.1, R-4.2. Done when: pure-function tests for counts, determinism, DAG ordering, cycle tolerance, override application.
 - [ ] P5.2 Canvas: custom nodes/edges, arrowheads, zoom/pan/fit/minimap, type colours/icons, legend.
   - Deps: P5.1. Req: R-4.1, R-4.3, R-4.7. Done when: screenshots at 3 sizes; palette contrast check.
