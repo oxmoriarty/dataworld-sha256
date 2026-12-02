@@ -45,6 +45,12 @@ export interface LoginOutcome {
   readonly userId: string;
 }
 
+/** Read-only account details for display. Never holds a token. */
+export interface AuthProfile {
+  readonly fullName: string;
+  readonly email: string;
+}
+
 export type LogoutScope = 'local' | 'global';
 
 /**
@@ -98,6 +104,8 @@ export interface AuthService {
   completePasswordReset(newPassword: string): Promise<AuthResult<void>>;
   updateProfile(input: { fullName: string }): Promise<AuthResult<void>>;
   changePassword(newPassword: string): Promise<AuthResult<void>>;
+  /** Name and email of the signed-in user, for display. Never a token. */
+  currentProfile(): Promise<AuthResult<AuthProfile>>;
   currentSession(): Promise<SessionRead>;
   onChange(callback: (event: AuthEvent) => void): Unsubscribe;
 }

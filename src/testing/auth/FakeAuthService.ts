@@ -8,6 +8,7 @@ import { err, ok } from '../../core/result';
 import {
   authFailure,
   type AuthEvent,
+  type AuthProfile,
   type AuthFailureKind,
   type AuthResult,
   type AuthService,
@@ -27,6 +28,7 @@ export type FakeAuthMethod =
   | 'completePasswordReset'
   | 'updateProfile'
   | 'changePassword'
+  | 'currentProfile'
   | 'currentSession';
 
 /** A recorded call. Only non-secret arguments are kept (never a password, code or token). */
@@ -40,6 +42,9 @@ export class FakeAuthService implements AuthService {
   nextUserId = 'user-1';
   /** True when the stored access token has expired, so reading the session needs a refresh. */
   accessTokenExpired = false;
+
+  /** Name and email returned by `currentProfile`. */
+  profile: AuthProfile = { fullName: 'Ada Lovelace', email: 'ada@example.test' };
 
   private storedUserId: string | null = null;
   private online = true;
@@ -172,8 +177,21 @@ export class FakeAuthService implements AuthService {
     );
   }
 
-  updateProfile(): Promise<AuthResult<void>> {
-    return Promise.resolve(this.run('updateProfile', () => ok(undefined)));
+  updateProfile(input?: { fullName: string }): Promise<AuthResult<void>> {
+    return Promise.resolve(
+      this.run('updateProfile', () => {
+        if (input) this.profile = { ...this.profile, fullName: input.fullName };
+        return ok(undefined);
+      }),
+    );
+  }
+
+  currentProfile(): Promise<AuthResult<AuthProfile>> {
+    return Promise.resolve(
+      this.run('currentProfile', () =>
+        this.storedUserId === null ? err(authFailure('session_required')) : ok(this.profile),
+      ),
+    );
   }
 
   changePassword(): Promise<AuthResult<void>> {

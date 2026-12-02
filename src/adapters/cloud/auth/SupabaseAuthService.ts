@@ -184,6 +184,20 @@ export function createSupabaseAuthService(
       return error ? err(toFailure(error)) : ok(undefined);
     },
 
+    async currentProfile() {
+      try {
+        const { data, error } = await auth.getUser();
+        if (error) return err(toFailure(error));
+        const name: unknown = data.user.user_metadata.full_name;
+        return ok({
+          fullName: typeof name === 'string' ? name : '',
+          email: data.user.email ?? '',
+        });
+      } catch {
+        return err(toFailure(new Error('profile read failed')));
+      }
+    },
+
     async currentSession(): Promise<SessionRead> {
       const before = await storedUserId();
       let timer: ReturnType<typeof setTimeout> | undefined;

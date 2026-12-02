@@ -96,14 +96,11 @@ describe('createAuthGuard on public paths', () => {
     }
   });
 
-  it('opens /reset-password only in recovery', () => {
+  it('opens /reset-password in recovery and for visitors without a session', () => {
     expect(at('recovery', '/reset-password')).toEqual({ allow: true });
     expect(at('initializing', '/reset-password')).toEqual({ allow: false, pending: true });
-    expect(at('unauthenticated', '/reset-password')).toEqual({
-      allow: false,
-      redirectTo: '/login',
-    });
-    expect(at('expired', '/reset-password')).toEqual({ allow: false, redirectTo: '/login' });
+    expect(at('unauthenticated', '/reset-password')).toEqual({ allow: true });
+    expect(at('expired', '/reset-password')).toEqual({ allow: true });
     expect(at('authenticated', '/reset-password')).toEqual({ allow: false, redirectTo: '/app' });
   });
 });

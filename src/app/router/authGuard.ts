@@ -26,7 +26,8 @@ function loginRedirect(path: string, search: string, expired: boolean): string {
  *   waits, `unauthenticated` and `expired` go to login, `recovery` goes to the reset page.
  * - Login, register, verify and forgot-password wait while `initializing` and send a signed-in
  *   user on to a sanitised `next` or `/app`.
- * - `/reset-password` is reachable only in `recovery`.
+ * - `/reset-password` shows the form in `recovery`, explains a dead link without a session, and
+ *   sends signed-in users to `/app`.
  * - Everything else is public for everyone.
  */
 export function createAuthGuard(state: SessionState): RouteGuard {
@@ -60,7 +61,9 @@ export function createAuthGuard(state: SessionState): RouteGuard {
     if (path === '/reset-password') {
       if (state.status === 'recovery') return { allow: true };
       if (state.status === 'initializing') return { allow: false, pending: true };
-      return { allow: false, redirectTo: signedIn ? '/app' : '/login' };
+      // Without a session the page itself explains an expired, invalid or reused link (R-13.7).
+      if (state.status === 'unauthenticated' || state.status === 'expired') return { allow: true };
+      return { allow: false, redirectTo: '/app' };
     }
 
     return { allow: true };

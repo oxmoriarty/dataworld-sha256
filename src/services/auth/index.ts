@@ -2,6 +2,7 @@ export type {
   AuthEvent,
   AuthFailure,
   AuthFailureKind,
+  AuthProfile,
   AuthResult,
   AuthService,
   LoginOutcome,

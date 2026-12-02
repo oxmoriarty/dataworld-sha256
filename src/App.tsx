@@ -1,4 +1,9 @@
-import { LogoutProvider, type LogoutAction } from './app/auth/SessionActionsContext';
+import {
+  CompleteResetProvider,
+  LogoutProvider,
+  type CompleteResetAction,
+  type LogoutAction,
+} from './app/auth/SessionActionsContext';
 import { AuthServiceProvider } from './app/auth/AuthServiceContext';
 import { AuthGate } from './app/AuthGate';
 import { routes } from './app/routes';
@@ -14,16 +19,18 @@ import {
 /**
  * `session` is the store the session controller writes to. Without one the app starts signed
  * out, which is what tests and a missing backend configuration need. `auth` is the service the
- * public auth views call. `logout` ends the session (controller plus tab broadcast). Without one they get a service that reports the cloud as unavailable.
+ * public auth views call. `logout` ends the session (controller plus tab broadcast). `completeReset` sets a new password in the recovery state and moves the session state. Without a service they get a service that reports the cloud as unavailable.
  */
 export function App({
   session,
   auth,
   logout,
+  completeReset,
 }: {
   session?: Store<SessionState>;
   auth?: AuthService;
   logout?: LogoutAction;
+  completeReset?: CompleteResetAction;
 }) {
   return (
     <SessionStoreProvider store={session}>
@@ -31,7 +38,9 @@ export function App({
         <ServiceWorkerUi />
         <AuthServiceProvider auth={auth}>
           <LogoutProvider logout={logout}>
-            <AuthGate routes={routes} />
+            <CompleteResetProvider completeReset={completeReset}>
+              <AuthGate routes={routes} />
+            </CompleteResetProvider>
           </LogoutProvider>
         </AuthServiceProvider>
       </ProtectedStoresProvider>

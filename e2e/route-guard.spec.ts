@@ -218,11 +218,16 @@ test.describe('signed-in visitors on public auth pages', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Data World' })).toBeVisible();
   });
 
-  test('/reset-password is closed outside recovery', async ({ page }) => {
+  test('/reset-password without a session explains a dead link and shows no form', async ({
+    page,
+  }) => {
     await start(page, 'unauthenticated');
-    await page.goto(`${site.origin}/reset-password`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Log in' })).toBeVisible();
-    expect(pathOf(page)).toBe('/login');
+    await page.goto(`${site.origin}/reset-password#error=access_denied&error_code=otp_expired`);
+    await expect(
+      page.getByRole('heading', { level: 2, name: 'This link is no longer valid' }),
+    ).toBeVisible();
+    await expect(page.getByLabel('New password')).toHaveCount(0);
+    expect(pathOf(page)).toBe('/reset-password');
   });
 });
 

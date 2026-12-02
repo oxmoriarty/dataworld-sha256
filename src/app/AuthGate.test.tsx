@@ -147,4 +147,44 @@ describe('AuthGate', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeTruthy();
     expect(window.location.pathname).toBe('/app');
   });
+  describe('/reset-password through the guard', () => {
+    const dead = 'This link is no longer valid';
+
+    it.each([
+      [
+        'unauthenticated, error in hash',
+        sessionActions.unauthenticated(),
+        '/reset-password#error=access_denied&error_code=otp_expired',
+      ],
+      [
+        'unauthenticated, error in query',
+        sessionActions.unauthenticated(),
+        '/reset-password?error_code=otp_expired',
+      ],
+      ['unauthenticated, no marker', sessionActions.unauthenticated(), '/reset-password'],
+      ['expired session', sessionActions.expired('u1'), '/reset-password#error_code=otp_expired'],
+    ])('%s: stays on the page and explains the dead link', async (_name, state, path) => {
+      setup(state, path);
+      expect(await screen.findByRole('heading', { level: 2, name: dead })).toBeTruthy();
+      expect(window.location.pathname).toBe('/reset-password');
+      expect(screen.queryByLabelText('New password')).toBeNull();
+      expect(screen.getByRole('link', { name: 'Request a new email' })).toBeTruthy();
+    });
+
+    it('hash error survives from first load to render', async () => {
+      setup(sessionActions.unauthenticated(), '/reset-password#error_code=otp_expired');
+      await screen.findByRole('heading', { level: 2, name: dead });
+      expect(window.location.hash).toBe('#error_code=otp_expired');
+    });
+
+    it('recovery with a valid link shows the form', async () => {
+      setup(sessionActions.recovery(), '/reset-password');
+      expect(await screen.findByLabelText('New password')).toBeTruthy();
+    });
+
+    it('signed-in users are sent to the app', async () => {
+      setup(sessionActions.authenticated('u1'), '/reset-password');
+      expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeTruthy();
+    });
+  });
 });

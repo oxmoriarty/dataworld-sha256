@@ -2,15 +2,23 @@ import { useRef, useState } from 'react';
 import { useLogout } from './SessionActionsContext';
 import type { LogoutScope } from '../../services/auth';
 
-const buttonClass =
-  'inline-flex min-h-9 items-center rounded-md border border-border-on-dark px-3 text-sm font-medium text-fg-inverse hover:bg-canvas-700 disabled:opacity-60';
+const BASE =
+  'inline-flex min-h-9 items-center rounded-md border px-3 text-sm font-medium disabled:opacity-60';
+const TONES = {
+  /** On the dark header. */
+  'on-dark': `${BASE} border-border-on-dark text-fg-inverse hover:bg-canvas-700`,
+  /** On the light page surface of the Account page. */
+  'on-light': `${BASE} border-border bg-surface text-fg`,
+} as const;
 
 /**
  * Sign out of this device (scope `local`) and sign out of every device (scope `global`, after a
- * confirmation). Both scopes are always passed explicitly. Used by the header and the Account page.
+ * confirmation). Both scopes are always passed explicitly. The header uses the default dark tone
+ * and the Account page uses `on-light`, so both places offer the same two actions.
  * It only ends the session. Clearing local data is a separate task.
  */
-export function LogoutControls() {
+export function LogoutControls({ tone = 'on-dark' }: { tone?: keyof typeof TONES }) {
+  const buttonClass = TONES[tone];
   const logout = useLogout();
   const [pending, setPending] = useState<LogoutScope | null>(null);
   const [confirming, setConfirming] = useState(false);

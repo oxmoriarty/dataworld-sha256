@@ -17,6 +17,8 @@ export interface AppSession {
   controller: SessionController;
   /** Logs out through the controller, then tells the other tabs. The scope is required. */
   logout: (scope: LogoutScope) => Promise<AuthResult<void>>;
+  /** Sets the new password in the recovery state and moves the session state. */
+  completeReset: (newPassword: string) => Promise<AuthResult<void>>;
   /** Stops the controller and closes the cross-tab channel. */
   dispose: () => void;
 }
@@ -39,6 +41,7 @@ export function createAppSession(auth: AuthService = createAppAuth()): AppSessio
       if (result.ok) crossTab.announceSignedOut();
       return result;
     },
+    completeReset: (newPassword) => controller.completePasswordReset(newPassword),
     dispose() {
       crossTab.dispose();
       controller.dispose();

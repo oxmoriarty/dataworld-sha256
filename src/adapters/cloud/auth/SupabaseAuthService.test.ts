@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AuthService } from '../../../services/auth';
+import { authFailure, type AuthService } from '../../../services/auth';
 import {
   authError,
   createHarness,
@@ -387,5 +387,34 @@ describe('error mapping', () => {
     expect(text).not.toContain(PASSWORD);
     expect(Object.keys(result.ok ? {} : result.error).sort()).toEqual(['kind', 'message']);
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('currentProfile', () => {
+  it('returns the name and email only', async () => {
+    const payload = {
+      ...userPayload('u1'),
+      user_metadata: { full_name: 'Ada Lovelace' },
+    };
+    const { service } = setup(() => json(200, payload), sessionPayload('u1'));
+    const result = await service.currentProfile();
+    expect(result).toEqual({
+      ok: true,
+      value: { fullName: 'Ada Lovelace', email: 'u1@example.test' },
+    });
+  });
+
+  it('uses an empty name when none is stored', async () => {
+    const { service } = setup(() => json(200, userPayload('u1')), sessionPayload('u1'));
+    expect(await service.currentProfile()).toEqual({
+      ok: true,
+      value: { fullName: '', email: 'u1@example.test' },
+    });
+  });
+
+  it('maps a rejected read to a fixed failure', async () => {
+    const { service } = setup(() => authError(401, 'bad_jwt'), sessionPayload('u1'));
+    const result = await service.currentProfile();
+    expect(result).toEqual({ ok: false, error: authFailure('session_required') });
   });
 });

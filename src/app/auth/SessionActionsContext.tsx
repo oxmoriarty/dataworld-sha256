@@ -22,3 +22,26 @@ export function LogoutProvider({
 export function useLogout(): LogoutAction {
   return useContext(LogoutContext);
 }
+
+export type CompleteResetAction = (newPassword: string) => Promise<AuthResult<void>>;
+
+/**
+ * The session controller's password reset, which sets the password and then moves the session
+ * state. Null without a provider: the reset view then calls the AuthService directly.
+ */
+const CompleteResetContext = createContext<CompleteResetAction | null>(null);
+
+export function CompleteResetProvider({
+  completeReset,
+  children,
+}: {
+  completeReset?: CompleteResetAction;
+  children: ReactNode;
+}) {
+  const inherited = useContext(CompleteResetContext);
+  return <CompleteResetContext value={completeReset ?? inherited}>{children}</CompleteResetContext>;
+}
+
+export function useCompleteReset(): CompleteResetAction | null {
+  return useContext(CompleteResetContext);
+}

@@ -18,6 +18,7 @@ export function createUnavailableAuthService(): AuthService {
     completePasswordReset: unavailable,
     updateProfile: unavailable,
     changePassword: unavailable,
+    currentProfile: unavailable,
     currentSession: () => Promise.resolve({ kind: 'none' }),
     onChange: () => () => undefined,
   };
