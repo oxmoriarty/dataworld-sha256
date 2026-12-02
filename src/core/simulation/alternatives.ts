@@ -5,11 +5,10 @@
 import { compareKeys, type GraphIndex } from '../graph/graphIndex';
 import { flowRelationships } from '../graph/traversal';
 import type { PropagationResult } from './propagate';
+import { ALTERNATIVES_STRUCTURAL_STATEMENT } from './limitations';
 import { reachFromSources } from './sourceReach';
 
-/** R-6.4 AC3. P7.4 consolidates the limitation statements. */
-export const ALTERNATIVES_STRUCTURAL_STATEMENT =
-  'These are structural findings from the graph. The graph does not encode capacity, lead time, qualification, or interchangeability.';
+export { ALTERNATIVES_STRUCTURAL_STATEMENT };
 
 export interface SubstituteFinding {
   /** The disrupted entity D. */

@@ -139,7 +139,7 @@ Conventions
   - Deps: P7.1. Req: R-6.4. Done when: diamond and chain fixtures; sample dataset expectations; forbidden-wording test.
 - [x] P7.3 Compare data model.
   - Deps: P7.1. Req: R-6.5 AC2. Done when: hand-computed values.
-- [ ] P7.4 Assumptions/limitations constants and forbidden-term scan.
+- [x] P7.4 Assumptions/limitations constants and forbidden-term scan.
   - Deps: P1.3. Req: R-1.4, R-6.7. Done when: scan test; six statements asserted.
 - [ ] P7.5 Scenario Lab UI: select entities, flow types, run, result summary, limitations block, reset. Runs on any world the user can open, offline included.
   - Deps: P7.1, P7.2, P7.4, P5.3, P15.4. Req: R-6.1, R-6.6. Done when: component tests; Playwright "disable battery supplier then reset" after login and offline; duplicates ignored.

@@ -6,14 +6,20 @@
  * Tests match them case-insensitively on word boundaries, including the inflections "-s", "-es",
  * "-ed" and "-ing" and the irregular "lost" (see `findForbiddenTerms`).
  */
-export const FORBIDDEN_RESULT_TERMS: readonly string[] = [
+export const R14_FORBIDDEN_TERMS: readonly string[] = [
   'shortage',
   'loss',
   'delay',
   'revenue',
   'cost',
-  'backup',
-  'guaranteed redundancy',
+];
+
+/** R-6.4 AC4. Applies to scenario result text only; "backup" is legitimate elsewhere. */
+export const ALTERNATIVE_FORBIDDEN_TERMS: readonly string[] = ['backup', 'guaranteed redundancy'];
+
+export const FORBIDDEN_RESULT_TERMS: readonly string[] = [
+  ...R14_FORBIDDEN_TERMS,
+  ...ALTERNATIVE_FORBIDDEN_TERMS,
 ];
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
