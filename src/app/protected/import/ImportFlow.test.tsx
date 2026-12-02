@@ -582,6 +582,20 @@ describe('flow types', () => {
     expect((onCommitted.mock.calls[0]?.[0] as World).flowTypes).toEqual(['delivers']);
   });
 
+  it('imports a file with no relationships, with no flow types and no alert', async () => {
+    const { user, onCommitted } = setup();
+    await chooseA(user, ENTITIES, 'source id,destination id,relationship type\n');
+    await suggestAll(user);
+    expect(flowBoxes()).toEqual([]);
+    await nameWorld(user);
+    expect(screen.queryByText('Select at least one flow type.')).toBeNull();
+    await user.click(confirmButton());
+    await screen.findByRole('heading', { name: 'World created' });
+    const world = onCommitted.mock.calls[0]?.[0] as World;
+    expect(world.relationships).toHaveLength(0);
+    expect(world.flowTypes).toEqual([]);
+  });
+
   it('lists no types and blocks nothing extra before the preview is valid', () => {
     setup();
     expect(flowBoxes()).toEqual([]);

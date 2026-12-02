@@ -242,10 +242,9 @@ export function ImportFlow({
   const parsedFlowTypes = selectedFlowTypes(availableTypes, deselectedTypes);
   const nameProblem = name.trim() === '' ? 'Enter a name for the world.' : null;
   const flowProblem =
-    output !== null && !output.blocking && parsedFlowTypes.length === 0
-      ? availableTypes.length === 0
-        ? 'The relationships contain no types to use as flow types.'
-        : 'Select at least one flow type.'
+    // A file without relationships has no types to choose from, so there is nothing to require.
+    output !== null && !output.blocking && availableTypes.length > 0 && parsedFlowTypes.length === 0
+      ? 'Select at least one flow type.'
       : null;
   const canConfirm =
     output !== null &&
