@@ -1,4 +1,11 @@
 -- OPTIONAL FALLBACK. NOT a migration and NOT applied by default.
+-- DO NOT RUN THIS FILE DIRECTLY against a database that already has 0002 and 0003 applied.
+-- The two `drop constraint` statements below are commented out on purpose. If you run the
+-- statements as they are, the plain foreign keys are added NEXT TO the composite ones, and the
+-- composite `on delete set null (world_id)` keys remain. When you copy this file into a reviewed
+-- migration for a PostgreSQL below 15 project, UNCOMMENT both `drop constraint` lines first (and
+-- remove the composite constraint from 0002 and 0003 in that project's copy so they never run).
+-- The trigger also needs the P16.2 `worlds` select policy so RLS shows the caller their own worlds.
 --
 -- Use only if the project's PostgreSQL is older than 15, where
 --   foreign key (world_id, user_id) references worlds (id, user_id) on delete set null (world_id)

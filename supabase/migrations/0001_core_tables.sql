@@ -67,7 +67,9 @@ create table if not exists public.entities (
   constraint entities_name_length check (char_length(name) between 1 and 1000),
   constraint entities_description_length check (description is null or char_length(description) <= 1000),
   constraint entities_attributes_object check (jsonb_typeof(attributes) = 'object'),
-  constraint entities_attributes_size check (octet_length(attributes::text) <= 8192)
+  -- jsonb::text adds one space after each ':' and ',' (at most 2 * 200 columns = 400 bytes), so the
+  -- bound is the importer's compact 8,192 bytes plus that padding (8,592). See supabase/README.md.
+  constraint entities_attributes_size check (octet_length(attributes::text) <= 8592)
 );
 alter table public.entities enable row level security;
 create index if not exists entities_world_type_idx on public.entities (world_id, type);
@@ -95,7 +97,9 @@ create table if not exists public.relationships (
   constraint relationships_type_length check (char_length(type) between 1 and 1000),
   constraint relationships_type_label_length check (char_length(type_label) between 1 and 1000),
   constraint relationships_attributes_object check (jsonb_typeof(attributes) = 'object'),
-  constraint relationships_attributes_size check (octet_length(attributes::text) <= 8192)
+  -- jsonb::text adds one space after each ':' and ',' (at most 2 * 200 columns = 400 bytes), so the
+  -- bound is the importer's compact 8,192 bytes plus that padding (8,592). See supabase/README.md.
+  constraint relationships_attributes_size check (octet_length(attributes::text) <= 8592)
 );
 alter table public.relationships enable row level security;
 create index if not exists relationships_world_source_idx on public.relationships (world_id, source_key);
