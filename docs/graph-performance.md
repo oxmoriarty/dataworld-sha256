@@ -122,13 +122,41 @@ The result affects 2,760 entities (2,810 reached including the 50 sources). Brow
 rounded by Chromium to 0.1 ms. This covers only the traversal-based propagation; scenario
 handling, alternative suppliers and UI cost are measured elsewhere.
 
+## Full scenario result benchmark (P7.5)
+
+`computeScenarioResult` (`src/core/simulation/compare.ts`) is what the Scenario Lab runs: `propagate`,
+`findAlternatives` (retained upstream paths and substitute candidates) and `compareScenario`
+(changed entities, source reachability and weak component counts before and after) in one call.
+
+Method: same large fixture (5,000 entities, 15,000 relationships, seed `0x5eed5000`, 50 tier-0
+sources disrupted together, flow types `supplies` and `ships_to`), same timing (5 warm-up, 30 timed
+runs, median, p95, max). The index is built before timing. Before timing, the affected count, the
+per-entity hop count (browser only), the changed-entity count and the retained-path map size are
+checked against the independent reference. Limits: Node 200 ms (median and max), browser 500 ms
+(median and max). Run `npm run bench:graph` and, after `npm run build:e2e` has finished,
+`npm run bench:graph:browser`.
+
+Environment: Node v22.23.4, Intel Xeon Platinum 8488C, 8 vCPU, Linux container; headless Chromium
+159.0.8154.6 (Playwright 1.65.2). One run each.
+
+| Environment | Median ms | p95 ms | Max ms | Limit ms |
+| ----------- | --------- | ------ | ------ | -------- |
+| Node        | 72.61     | 90.82  | 93.69  | 200      |
+| Chromium    | 42.00     | 46.10  | 46.10  | 500      |
+
+The scenario affects 2,760 entities (2,810 reached including the 50 sources), which is a large
+scenario. A single-entity scenario touches far fewer. The Node result uses about 36% of its limit,
+so this is the benchmark with the least headroom. The cost is mostly the compare step (two source
+reachability passes and two weak-component passes over a rebuilt flow subgraph). The Scenario Lab
+runs it on the main thread. No optimisation was applied.
+
 ## What is not covered
 
 - **R-4.10 rendering.** The 500 / 1,500 and 2,000 / 6,000 fixtures exist and are tested. Frame
   rate and interaction latency in the Explorer are measured in P5.8 and recorded in
   [explorer-performance.md](explorer-performance.md), not here.
-- **P7 beyond `propagate`.** The BFS numbers cover reusable traversal. `propagate` has its own
-  section above. Alternative suppliers, substitute paths and retained upstream paths (P7.2 and
-  later) are not measured here.
+- **UI cost.** The BFS and `propagate` numbers cover reusable traversal and `computeScenarioResult`
+  has its own section above. Rendering the Scenario Lab result lists (capped at 100 rows per
+  list) is not measured here.
 - **CI.** Benchmarks are run explicitly. The browser spec is in the default `test:e2e` run. No
   workflow file was changed.

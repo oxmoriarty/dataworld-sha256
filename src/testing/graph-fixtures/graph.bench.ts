@@ -17,6 +17,7 @@ import {
   topologicalLayers,
   weakComponents,
 } from '../../core/graph/structure';
+import { computeScenarioResult } from '../../core/simulation/compare';
 import { propagate } from '../../core/simulation/propagate';
 import { ALL_FIXTURES, LARGE_FIXTURE, benchmarkSources, generateGraph } from './generateGraph';
 import { referenceDepths } from './reference';
@@ -132,6 +133,25 @@ describe('full propagate benchmark (Node)', () => {
 
     const t = time(() => propagate(index, sources, fixture.flowTypes));
     report(`propagate large affected=${String(result.affected.length)}`, t);
+    expect(t.median).toBeLessThan(NODE_LIMIT_MS);
+    expect(t.max).toBeLessThan(NODE_LIMIT_MS);
+  });
+});
+
+describe('scenario result benchmark (Node)', () => {
+  it('computeScenarioResult (propagate, alternatives, compare) on the large fixture stays under 200 ms', () => {
+    const { index, sources, fixture } = graphOf(LARGE_FIXTURE);
+    const result = computeScenarioResult(index, sources, fixture.flowTypes);
+    const expected = referenceDepths(fixture.relationships, sources, fixture.flowTypes);
+    expect(result.propagation.affected.length).toBe(expected.size - sources.length);
+    expect(result.diff.entitiesChangedState.length).toBe(expected.size);
+    expect(result.diff.sourceReachable.after).toBeLessThanOrEqual(
+      result.diff.sourceReachable.before,
+    );
+    expect(result.alternatives.retainsUpstreamPath.size).toBe(result.propagation.affected.length);
+
+    const t = time(() => computeScenarioResult(index, sources, fixture.flowTypes));
+    report(`computeScenarioResult large affected=${String(result.propagation.affected.length)}`, t);
     expect(t.median).toBeLessThan(NODE_LIMIT_MS);
     expect(t.max).toBeLessThan(NODE_LIMIT_MS);
   });

@@ -4,6 +4,7 @@
  * covers the algorithm only: fixture generation and index building happen before the clock starts.
  */
 import { buildGraph } from '../../core/graph/buildGraph';
+import { computeScenarioResult } from '../../core/simulation/compare';
 import { propagate } from '../../core/simulation/propagate';
 import { bfs, flowRelationships } from '../../core/graph/traversal';
 import { LARGE_FIXTURE, benchmarkSources, generateGraph } from '../graph-fixtures/generateGraph';
@@ -30,6 +31,7 @@ export interface GraphBenchResult {
 export interface E2eGraphHook {
   run: (warmup: number, runs: number) => GraphBenchResult;
   runPropagate: (warmup: number, runs: number) => GraphBenchResult;
+  runScenarioResult: (warmup: number, runs: number) => GraphBenchResult;
 }
 
 function run(warmup: number, runs: number): GraphBenchResult {
@@ -112,7 +114,50 @@ function runPropagate(warmup: number, runs: number): GraphBenchResult {
   };
 }
 
+/** Full scenario result (propagate, alternatives, compare); checked against the reference first. */
+function runScenarioResult(warmup: number, runs: number): GraphBenchResult {
+  const fixture = generateGraph(LARGE_FIXTURE);
+  const built = buildGraph({ entities: fixture.entities, relationships: fixture.relationships });
+  if (!built.ok) throw new Error('fixture is not a valid graph');
+  const { index } = built.value;
+  const sources = benchmarkSources(fixture);
+  const expected = referenceDepths(fixture.relationships, sources, fixture.flowTypes);
+  const first = computeScenarioResult(index, sources, fixture.flowTypes);
+  const affected = first.propagation.affected;
+  let matches =
+    affected.length === expected.size - sources.length &&
+    first.diff.entitiesChangedState.length === expected.size &&
+    first.alternatives.retainsUpstreamPath.size === affected.length;
+  for (const key of affected) {
+    if (first.propagation.hops.get(key) !== expected.get(key)) matches = false;
+  }
+
+  for (let i = 0; i < warmup; i++) computeScenarioResult(index, sources, fixture.flowTypes);
+  const samples: number[] = [];
+  for (let i = 0; i < runs; i++) {
+    const start = performance.now();
+    computeScenarioResult(index, sources, fixture.flowTypes);
+    samples.push(performance.now() - start);
+  }
+  const sorted = [...samples].sort((a, b) => a - b);
+  return {
+    nodes: fixture.entities.length,
+    relationships: fixture.relationships.length,
+    seed: LARGE_FIXTURE.seed,
+    sources: sources.length,
+    warmup,
+    runs,
+    reached: affected.length + first.propagation.disrupted.length,
+    matchesReference: matches,
+    samplesMs: samples.map((s) => Math.round(s * 100) / 100),
+    medianMs: sorted[Math.floor(runs / 2)] ?? 0,
+    p95Ms: sorted[Math.floor(runs * 0.95)] ?? 0,
+    maxMs: sorted[runs - 1] ?? 0,
+    userAgent: navigator.userAgent,
+  };
+}
+
 export function installE2eGraph(target: Window): void {
-  const hook: E2eGraphHook = { run, runPropagate };
+  const hook: E2eGraphHook = { run, runPropagate, runScenarioResult };
   Object.defineProperty(target, E2E_GRAPH_HOOK_NAME, { value: hook, configurable: true });
 }
