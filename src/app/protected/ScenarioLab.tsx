@@ -3,13 +3,13 @@ import { buildGraph } from '../../core/graph';
 import type { World } from '../../core/model/types';
 import {
   ALTERNATIVES_STRUCTURAL_STATEMENT,
-  buildLimitations,
   computeScenarioResult,
   defaultFlowTypes as chooseFlowTypes,
 } from '../../core/simulation';
 import { scenarioActions, useProtectedStores, useStoreSelector } from '../../state';
 import { useLocation } from '../router/history';
 import { Link } from '../router/Link';
+import { LimitationsBlock } from '../worlds/LimitationsBlock';
 import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
 import { useSelectedWorld } from '../worlds/useSelectedWorld';
 
@@ -400,16 +400,7 @@ function ScenarioPanel({ world, isSynthetic }: { world: World; isSynthetic: bool
         </p>
       )}
 
-      <section aria-labelledby="limits-title" className="space-y-1" data-testid="limitations">
-        <h2 id="limits-title" className="text-lg font-semibold">
-          Limitations
-        </h2>
-        <ul className="list-disc pl-6">
-          {buildLimitations({ excludedTypes: excluded, isSynthetic }).map((statement) => (
-            <li key={statement}>{statement}</li>
-          ))}
-        </ul>
-      </section>
+      <LimitationsBlock excludedTypes={excluded} isSynthetic={isSynthetic} titleId="limits-title" />
     </div>
   );
 }

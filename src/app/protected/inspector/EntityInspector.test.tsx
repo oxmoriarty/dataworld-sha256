@@ -4,6 +4,7 @@ import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildGraph } from '../../../core/graph';
 import type { Entity, Relationship } from '../../../core/model/types';
+import { computeScenarioResult } from '../../../core/simulation';
 import { EntityInspector } from './EntityInspector';
 import { buildInspectorModel } from './inspectorModel';
 
@@ -138,5 +139,52 @@ describe('EntityInspector', () => {
     const { container } = render(<EntityInspector model={m} onSelect={vi.fn()} />);
     const res = await axe.run(container);
     expect(res.violations).toEqual([]);
+  });
+});
+
+describe('EntityInspector scenario section', () => {
+  const entities = [ent('s1'), ent('d'), ent('x'), ent('y'), ent('s2')];
+  const rels = [
+    rel('r1', 's1', 'd'),
+    rel('r2', 'd', 'x'),
+    rel('r3', 'x', 'y'),
+    rel('r4', 's2', 'y'),
+  ];
+  const modelWith = (key: string) => {
+    const built = buildGraph({ entities, relationships: rels });
+    if (!built.ok) throw new Error('bad');
+    const result = computeScenarioResult(built.value.index, ['d'], ['supplies']);
+    const m = buildInspectorModel(built.value.index, key, result);
+    if (!m) throw new Error('missing');
+    return m;
+  };
+
+  it('shows role, disrupting entity and the shortest path for an affected entity', async () => {
+    const { container } = render(<EntityInspector model={modelWith('y')} onSelect={vi.fn()} />);
+    expect(screen.getByTestId('inspector-role').textContent).toBe('Affected');
+    expect(screen.getByTestId('inspector-disrupting').textContent).toBe('d');
+    expect(screen.getByTestId('inspector-path').getAttribute('data-path-keys')).toBe('d,x,y');
+    expect(screen.getByTestId('inspector-retains').textContent).toContain('Still has a path');
+    expect(screen.getByText('Shortest dependency path (2 hops)')).toBeTruthy();
+    const r = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    });
+    expect(r.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it('shows the disrupted and unaffected roles', () => {
+    render(<EntityInspector model={modelWith('d')} onSelect={vi.fn()} />);
+    expect(screen.getByTestId('inspector-role').textContent).toBe('Disrupted');
+    expect(screen.queryByTestId('inspector-path')).toBeNull();
+    cleanup();
+    render(<EntityInspector model={modelWith('s1')} onSelect={vi.fn()} />);
+    expect(screen.getByTestId('inspector-role').textContent).toBe('Not affected');
+  });
+
+  it('selects a disrupting entity from the list', () => {
+    const onSelect = vi.fn();
+    render(<EntityInspector model={modelWith('x')} onSelect={onSelect} />);
+    fireEvent.click(within(screen.getByTestId('inspector-disrupting')).getByRole('button'));
+    expect(onSelect).toHaveBeenCalledWith('d');
   });
 });

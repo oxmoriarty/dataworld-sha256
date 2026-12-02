@@ -143,7 +143,7 @@ Conventions
   - Deps: P1.3. Req: R-1.4, R-6.7. Done when: scan test; six statements asserted.
 - [x] P7.5 Scenario Lab UI: select entities, flow types, run, result summary, limitations block, reset. Runs on any world the user can open, offline included.
   - Deps: P7.1, P7.2, P7.4, P5.3, P15.4. Req: R-6.1, R-6.6. Done when: component tests; Playwright "disable battery supplier then reset" after login and offline; duplicates ignored.
-- [ ] P7.6 Explorer integration: disrupted/affected/retains-path styling and inspector scenario section.
+- [x] P7.6 Explorer integration: disrupted/affected/retains-path styling and inspector scenario section.
   - Deps: P7.5, P6.1. Req: R-4.8, R-5.2. Done when: styled sets equal result sets; path valid.
 - [ ] P7.7 Compare view: toggle plus diff table; side-by-side only if P5.8 allows.
   - Deps: P7.3, P7.6. Req: R-6.5. Done when: Original shows no disruption styling.

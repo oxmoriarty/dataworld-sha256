@@ -25,8 +25,10 @@ import {
   hasOverrides,
   layoutWorld,
   recordMove,
+  type ScenarioNodeState,
   resetAll,
   resetFilters,
+  scenarioStyling,
   toFlow,
   toggleEntityType,
   toggleRelationshipType,
@@ -35,6 +37,7 @@ import {
 import { buildGraph } from '../../../core/graph';
 import type { World } from '../../../core/model/types';
 import type { Result } from '../../../core/result';
+import type { ScenarioResult } from '../../../core/simulation';
 import type { LayoutRepository } from '../../../services/repositories';
 import { EntityInspector } from '../inspector/EntityInspector';
 import { buildInspectorModel } from '../inspector/inspectorModel';
@@ -62,6 +65,18 @@ const EDGE_TYPES = { rel: RelationshipEdge };
 const ARROW = { type: MarkerType.ArrowClosed, color: '#475569' } as const;
 const FIT_VIEW_OPTIONS = { padding: 0.15 } as const;
 
+const joinKeys = (keys: ReadonlySet<string>): string => [...keys].sort().join(',');
+
+const SCENARIO_ARIA: Readonly<Record<ScenarioNodeState, string>> = {
+  baseline: '',
+  disrupted: ', disrupted',
+  affected: ', affected',
+  retains: ', affected, still has a path from a source entity',
+};
+
+const scenarioAriaLabel = (name: string, typeLabel: string, state?: ScenarioNodeState): string =>
+  `${name}, ${typeLabel}${state ? SCENARIO_ARIA[state] : ''}`;
+
 const nameOf = (world: World, key: string): string =>
   world.entities.find((e) => e.key === key)?.name ?? key;
 
@@ -73,17 +88,22 @@ export interface ExplorerCanvasProps {
   readonly world: World;
   /** Where moved nodes are saved. Without it, moves only last while the canvas is open. */
   readonly layouts?: LayoutRepository;
+  /**
+   * The scenario run to show, or null for baseline styling. Styling only adds classes and data:
+   * the layout is not computed again when it changes.
+   */
+  readonly scenario?: ScenarioResult | null;
 }
 
-export function ExplorerCanvas({ world, layouts }: ExplorerCanvasProps) {
+export function ExplorerCanvas({ world, layouts, scenario = null }: ExplorerCanvasProps) {
   return (
     <ReactFlowProvider>
-      <ExplorerCanvasInner key={world.id} world={world} layouts={layouts} />
+      <ExplorerCanvasInner key={world.id} world={world} layouts={layouts} scenario={scenario} />
     </ReactFlowProvider>
   );
 }
 
-function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
+function ExplorerCanvasInner({ world, layouts, scenario = null }: ExplorerCanvasProps) {
   const { setCenter, getZoom } = useReactFlow();
   const [filters, setFilters] = useState(EMPTY_VIEW_STATE);
   const counts = useMemo(() => countTypes(world), [world]);
@@ -171,11 +191,25 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
       ),
     });
   }, [tooLarge, wholeWorldTooLarge, world, searchable]);
+  const styling = useMemo(() => (scenario ? scenarioStyling(scenario) : null), [scenario]);
+  // Sorted once per styling, not on every canvas render (the sets can hold thousands of keys).
+  const stylingKeys = useMemo(
+    () =>
+      styling
+        ? {
+            disrupted: joinKeys(styling.disrupted),
+            affected: joinKeys(styling.affected),
+            retains: joinKeys(styling.retains),
+            affectedEdges: joinKeys(styling.affectedEdges),
+          }
+        : null,
+    [styling],
+  );
   const graph = useMemo(() => {
     if (!layout) return null;
     if (!layout.ok) return layout;
-    return toFlow(world, overrides, filters, null, layout.value);
-  }, [layout, world, overrides, filters]);
+    return toFlow(world, overrides, filters, styling, layout.value);
+  }, [layout, world, overrides, filters, styling]);
   const styles = useMemo(() => {
     const types = new Map<string, string>();
     for (const e of world.entities) types.set(e.type, e.typeLabel);
@@ -200,7 +234,9 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
             width: n.width,
             height: n.height,
             selected: n.selected,
-            ariaLabel: `${n.data.name}, ${n.data.typeLabel}`,
+            ariaLabel: scenarioAriaLabel(n.data.name, n.data.typeLabel, n.data.scenarioState),
+            // dw-* scenario classes are selector hooks for tests only; styling is inline.
+            className: n.data.scenarioState ? `dw-${n.data.scenarioState}` : undefined,
             data: n.data,
           }))
         : [],
@@ -216,6 +252,7 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
             target: e.target,
             selected: e.selected,
             markerEnd: ARROW,
+            className: e.data.scenarioAffected === true ? 'dw-affected-edge' : undefined,
             data: e.data,
           }))
         : [],
@@ -247,8 +284,11 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
     return built.ok ? built.value.index : null;
   }, [world]);
   const inspectorModel = useMemo(
-    () => (fullIndex && selectedKey !== null ? buildInspectorModel(fullIndex, selectedKey) : null),
-    [fullIndex, selectedKey],
+    () =>
+      fullIndex && selectedKey !== null
+        ? buildInspectorModel(fullIndex, selectedKey, scenario)
+        : null,
+    [fullIndex, selectedKey, scenario],
   );
   const highlight = useMemo(
     () => (index ? computeHighlight(index, selectedKey) : null),
@@ -289,7 +329,9 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
       return {
         ...n,
         selected,
-        className: selected ? 'dw-selected' : lit ? 'dw-neighbour' : 'dw-dimmed',
+        className: [selected ? 'dw-selected' : lit ? 'dw-neighbour' : 'dw-dimmed', n.className]
+          .filter(Boolean)
+          .join(' '),
         data: { ...n.data, dimmed: !lit },
       };
     });
@@ -300,7 +342,7 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
       const lit = highlight.edgeKeys.has(e.id);
       return {
         ...e,
-        className: lit ? 'dw-highlighted' : 'dw-dimmed',
+        className: [lit ? 'dw-highlighted' : 'dw-dimmed', e.className].filter(Boolean).join(' '),
         data: { ...e.data, dimmed: !lit },
       };
     });
@@ -475,6 +517,11 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
             data-selected-key={highlight?.selectedKey ?? ''}
             data-highlighted-nodes={highlight ? highlight.nodeKeys.size : 0}
             data-highlighted-edges={highlight ? highlight.edgeKeys.size : 0}
+            data-scenario-active={styling ? 'true' : 'false'}
+            data-disrupted-keys={stylingKeys?.disrupted ?? ''}
+            data-affected-keys={stylingKeys?.affected ?? ''}
+            data-retains-keys={stylingKeys?.retains ?? ''}
+            data-affected-edges={stylingKeys?.affectedEdges ?? ''}
             className="h-[60vh] min-h-80 rounded-md border border-border bg-surface-subtle"
           >
             <ReactFlow
@@ -505,7 +552,7 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
             </ReactFlow>
           </div>
         )}
-        <Legend styles={styles} />
+        <Legend styles={styles} scenario={styling !== null} />
         <EntityInspector
           model={inspectorModel}
           onSelect={onChoose}

@@ -1,12 +1,20 @@
-import { useProtectedStores } from '../../state';
+import { useProtectedStores, useStoreSelector } from '../../state';
 import { Link } from '../router/Link';
 import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
 import { useSelectedWorld } from '../worlds/useSelectedWorld';
+import { LimitationsBlock, excludedTypeLabels } from '../worlds/LimitationsBlock';
 import { ExplorerCanvas } from './explorer/ExplorerCanvas';
 
 export default function ExplorerView() {
   const selected = useSelectedWorld();
   const stores = useProtectedStores();
+  const activeRun = useStoreSelector(stores.scenario, (s) => s.activeRun);
+  const run =
+    selected.status === 'ready' &&
+    activeRun?.worldId === selected.world.id &&
+    activeRun.worldRevision === selected.world.revision
+      ? activeRun
+      : null;
   return (
     <section aria-labelledby="view-title" className="space-y-4">
       <h1 id="view-title" className="text-2xl font-semibold">
@@ -38,8 +46,30 @@ export default function ExplorerView() {
               <p role="status">Loading world</p>
             )}
           </div>
+          {selected.status === 'ready' && run && (
+            <p data-testid="scenario-strip" className="text-sm">
+              Scenario shown: {run.result.propagation.disrupted.length} disrupted,{' '}
+              {run.result.propagation.affected.length} affected,{' '}
+              {run.result.diff.affectedRelationshipCount} relationships affected.{' '}
+              <Link to="/app/scenarios" className="underline">
+                Open Scenario Lab
+              </Link>{' '}
+              to change or reset it.
+            </p>
+          )}
+          {selected.status === 'ready' && run && (
+            <LimitationsBlock
+              excludedTypes={excludedTypeLabels(selected.world.relationships, run.flowTypes)}
+              isSynthetic={selected.item.summary.isSynthetic}
+              titleId="explorer-limits-title"
+            />
+          )}
           {selected.status === 'ready' && (
-            <ExplorerCanvas world={selected.world} layouts={stores.repositories.layouts} />
+            <ExplorerCanvas
+              world={selected.world}
+              layouts={stores.repositories.layouts}
+              scenario={run?.result ?? null}
+            />
           )}
         </>
       )}

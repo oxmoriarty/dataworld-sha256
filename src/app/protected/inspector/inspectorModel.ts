@@ -1,5 +1,12 @@
 /** Pure view-model for the entity inspector (R-5.1). No React, no I/O. */
-import { neighbours, type GraphIndex } from '../../../core/graph';
+import {
+  compareKeys,
+  flowRelationships,
+  neighbours,
+  type GraphIndex,
+  type GraphPath,
+} from '../../../core/graph';
+import type { ScenarioResult } from '../../../core/simulation';
 
 /** Lists longer than this are collapsed behind "show all" (R-5.1 AC5). */
 export const COLLAPSE_LIMIT = 25;
@@ -24,6 +31,29 @@ export interface InspectorAttribute {
   readonly value: string;
 }
 
+export interface InspectorPathStep {
+  readonly key: string;
+  readonly name: string;
+  /** Label of the relationship that leads to this entity. Null for the first entity. */
+  readonly viaLabel: string | null;
+}
+
+/** What the active scenario says about one entity (R-5.2 AC1). */
+export interface InspectorScenario {
+  readonly role: 'disrupted' | 'affected' | 'unaffected';
+  /**
+   * Disrupted entities from which this entity is reachable over the flow types, sorted by key.
+   * For a disrupted entity this is the entity itself. Empty when unaffected.
+   */
+  readonly disrupting: readonly { readonly key: string; readonly name: string }[];
+  /** For an affected entity: whether it still has a path from a source entity. Otherwise null. */
+  readonly retainsPath: boolean | null;
+  /** One shortest path from the nearest disrupted entity, for an affected entity. */
+  readonly path: readonly InspectorPathStep[] | null;
+  readonly pathKeys: readonly string[];
+  readonly hops: number | null;
+}
+
 export interface InspectorModel {
   readonly key: string;
   readonly name: string;
@@ -38,10 +68,88 @@ export interface InspectorModel {
   readonly incoming: readonly InspectorRelationshipRow[];
   readonly outgoing: readonly InspectorRelationshipRow[];
   readonly connected: readonly InspectorConnectedRow[];
+  /** Null when no scenario is shown. */
+  readonly scenario: InspectorScenario | null;
+}
+
+/** Disrupted entities that reach `key` over the flow types: a reverse walk, O(V + E). */
+function disruptingEntities(
+  index: GraphIndex,
+  result: ScenarioResult,
+  key: string,
+): readonly string[] {
+  const isFlow = flowRelationships(result.propagation.flowTypes);
+  const disrupted = new Set(result.propagation.disrupted);
+  const seen = new Set<string>([key]);
+  const found: string[] = [];
+  for (const at of seen) {
+    for (const r of index.in.get(at) ?? []) {
+      if (!isFlow(r) || seen.has(r.source)) continue;
+      seen.add(r.source);
+      if (disrupted.has(r.source)) found.push(r.source);
+    }
+  }
+  return found.sort(compareKeys);
+}
+
+function pathSteps(index: GraphIndex, path: GraphPath): InspectorPathStep[] {
+  return path.entities.map((k, i) => {
+    const via = i === 0 ? undefined : path.relationships[i - 1];
+    const rel = via === undefined ? undefined : index.relationships.get(via);
+    return {
+      key: k,
+      name: index.entities.get(k)?.name ?? k,
+      viaLabel: i === 0 ? null : (rel?.typeLabel ?? via ?? ''),
+    };
+  });
+}
+
+/** The scenario facts for one entity, taken from the result and the graph. Null for no run. */
+export function buildInspectorScenario(
+  index: GraphIndex,
+  result: ScenarioResult | null,
+  key: string,
+): InspectorScenario | null {
+  if (result === null) return null;
+  const { propagation, alternatives } = result;
+  const named = (k: string) => ({ key: k, name: index.entities.get(k)?.name ?? k });
+  if (propagation.disrupted.includes(key)) {
+    return {
+      role: 'disrupted',
+      disrupting: [named(key)],
+      retainsPath: null,
+      path: null,
+      pathKeys: [],
+      hops: null,
+    };
+  }
+  const path = propagation.paths.get(key);
+  if (!path) {
+    return {
+      role: 'unaffected',
+      disrupting: [],
+      retainsPath: null,
+      path: null,
+      pathKeys: [],
+      hops: null,
+    };
+  }
+  return {
+    role: 'affected',
+    disrupting: disruptingEntities(index, result, key).map(named),
+    retainsPath: alternatives.retainsUpstreamPath.get(key) ?? false,
+    path: pathSteps(index, path),
+    pathKeys: path.entities,
+    hops: path.relationships.length,
+  };
 }
 
 /** Builds the model for one entity, or null when the key is not in the index. */
-export function buildInspectorModel(index: GraphIndex, key: string): InspectorModel | null {
+export function buildInspectorModel(
+  index: GraphIndex,
+  key: string,
+  scenario: ScenarioResult | null = null,
+): InspectorModel | null {
   const entity = index.entities.get(key);
   if (!entity) return null;
   const row = (relationshipKey: string, otherKey: string): InspectorRelationshipRow | null => {
@@ -87,6 +195,7 @@ export function buildInspectorModel(index: GraphIndex, key: string): InspectorMo
         const e = index.entities.get(k);
         return { key: k, name: e?.name ?? k, typeLabel: e?.typeLabel ?? '' };
       }),
+    scenario: buildInspectorScenario(index, scenario, key),
   };
 }
 

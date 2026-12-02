@@ -5,6 +5,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { World } from '../../../core/model/types';
 import { createInMemoryRepositories } from '../../../adapters/memory/memoryRepositories';
 import * as flow from '../../../adapters/flow';
+import { buildGraph } from '../../../core/graph';
+import { computeScenarioResult } from '../../../core/simulation';
 import { ExplorerCanvas, MINIMAP_MAX_NODES, RENDER_THRESHOLD } from './ExplorerCanvas';
 import { Legend } from './Legend';
 import { buildTypeStyles } from './palette';
@@ -79,6 +81,64 @@ function worldOf(count: number): World {
     relationships: [],
   } as unknown as World;
 }
+
+describe('scenario styling', () => {
+  const result = computeScenarioResult(
+    (() => {
+      const built = buildGraph(world);
+      if (!built.ok) throw new Error('bad graph');
+      return built.value.index;
+    })(),
+    ['a'],
+    ['supplies'],
+  );
+  const attr = (name: string) => screen.getByTestId('explorer-canvas').getAttribute(name);
+
+  it('sets the scenario data attributes from the result, and baseline has none', () => {
+    const view = render(<ExplorerCanvas world={world} scenario={result} />);
+    expect(attr('data-scenario-active')).toBe('true');
+    expect(attr('data-disrupted-keys')).toBe('a');
+    expect(attr('data-affected-keys')).toBe('b');
+    expect(attr('data-retains-keys')).toBe('');
+    expect(attr('data-affected-edges')).toBe('r1');
+    expect(screen.getByTestId('legend-scenario').textContent).toContain('Path retained');
+    view.rerender(<ExplorerCanvas world={world} scenario={null} />);
+    expect(attr('data-scenario-active')).toBe('false');
+    expect(attr('data-disrupted-keys')).toBe('');
+    expect(attr('data-affected-keys')).toBe('');
+    expect(attr('data-affected-edges')).toBe('');
+    expect(screen.queryByTestId('legend-scenario')).toBeNull();
+  });
+
+  it('does not lay the world out again when the scenario changes', () => {
+    const layoutWorld = vi.mocked(flow.layoutWorld);
+    const view = render(<ExplorerCanvas world={world} />);
+    const calls = layoutWorld.mock.calls.length;
+    view.rerender(<ExplorerCanvas world={world} scenario={result} />);
+    view.rerender(<ExplorerCanvas world={world} scenario={null} />);
+    expect(layoutWorld.mock.calls.length).toBe(calls);
+  });
+
+  it('shows the scenario section in the inspector, with an empty state at baseline', async () => {
+    const view = render(<ExplorerCanvas world={world} scenario={result} />);
+    fireEvent.change(screen.getByLabelText('Search entities'), { target: { value: 'Beta' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Beta/ }));
+    expect(screen.getByTestId('inspector-role').textContent).toBe('Affected');
+    expect(screen.getByTestId('inspector-path').getAttribute('data-path-keys')).toBe('a,b');
+    expect(screen.getByTestId('inspector-disrupting').textContent).toBe('Alpha');
+    view.rerender(<ExplorerCanvas world={world} scenario={null} />);
+    expect(screen.queryByTestId('inspector-scenario')).toBeNull();
+    expect(screen.getByTestId('inspector').textContent).toContain('No scenario is active');
+  });
+
+  it('has no axe violations with a scenario shown', async () => {
+    const { container } = render(<ExplorerCanvas world={world} scenario={result} />);
+    const r = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    });
+    expect(r.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+});
 
 describe('canvas thresholds', () => {
   it('draws the minimap at the cap and omits it one node above', () => {

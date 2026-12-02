@@ -8,9 +8,10 @@ import {
   type EdgeProps,
 } from '@xyflow/react';
 import { memo } from 'react';
+import { AFFECTED_EDGE_DASH, AFFECTED_EDGE_STROKE } from './scenarioStates';
 
 export type RelationshipEdgeData = Edge<
-  { relationshipKey: string; typeLabel: string; dimmed?: boolean },
+  { relationshipKey: string; typeLabel: string; dimmed?: boolean; scenarioAffected?: boolean },
   'rel'
 >;
 
@@ -25,6 +26,7 @@ function RelationshipEdgeView(props: EdgeProps<RelationshipEdgeData>) {
   const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition } = props;
   const labelsVisible = useViewportStore(showLabels);
   const dimmed = props.data?.dimmed === true;
+  const affected = props.data?.scenarioAffected === true;
   const [path, labelX, labelY] = getBezierPath({
     sourceX,
     sourceY,
@@ -40,8 +42,9 @@ function RelationshipEdgeView(props: EdgeProps<RelationshipEdgeData>) {
         path={path}
         markerEnd={props.markerEnd}
         style={{
-          stroke: dimmed ? '#cbd5e1' : '#475569',
-          strokeWidth: props.selected || !dimmed ? 1.5 : 1,
+          stroke: dimmed ? '#cbd5e1' : affected ? AFFECTED_EDGE_STROKE : '#475569',
+          strokeWidth: affected && !dimmed ? 2.5 : props.selected || !dimmed ? 1.5 : 1,
+          strokeDasharray: affected ? AFFECTED_EDGE_DASH : undefined,
         }}
       />
       {labelsVisible && !dimmed && props.data?.typeLabel ? (

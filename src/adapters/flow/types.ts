@@ -16,16 +16,16 @@ export interface FlowViewState {
   readonly selectedRelationshipKey: string | null;
 }
 
-/** Placeholder. Simulation styling is added in a later phase; the adapter ignores the value for now. */
-export interface ScenarioResultPlaceholder {
-  readonly scenarioId: string;
-}
+/** Four visibly distinct states while a scenario is shown (R-4.8 AC1). */
+export type ScenarioNodeState = 'baseline' | 'disrupted' | 'affected' | 'retains';
 
 export interface FlowNodeData extends Record<string, unknown> {
   readonly entityKey: string;
   readonly entityType: string;
   readonly typeLabel: string;
   readonly name: string;
+  /** Present only while a scenario is shown. */
+  readonly scenarioState?: ScenarioNodeState;
 }
 
 export interface FlowNode {
@@ -42,6 +42,8 @@ export interface FlowEdgeData extends Record<string, unknown> {
   readonly relationshipKey: string;
   readonly relationshipType: string;
   readonly typeLabel: string;
+  /** True only while a scenario is shown and this relationship is affected (R-4.8 AC2). */
+  readonly scenarioAffected?: boolean;
 }
 
 export interface FlowEdge {

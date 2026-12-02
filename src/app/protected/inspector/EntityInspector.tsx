@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { LIMITATION_AFFECTED_MEANING } from '../../../core/simulation';
 import { Link } from '../../router/Link';
 import {
   COLLAPSE_LIMIT,
   disruptHref,
   inspectorActions,
   type InspectorModel,
+  type InspectorScenario,
   type WorldStatus,
 } from './inspectorModel';
 
@@ -152,6 +154,98 @@ function CollapsibleList<T>({
   );
 }
 
+const ROLE_TEXT: Readonly<Record<InspectorScenario['role'], string>> = {
+  disrupted: 'Disrupted',
+  affected: 'Affected',
+  unaffected: 'Not affected',
+};
+
+function ScenarioSection({
+  scenario,
+  onChoose,
+}: {
+  readonly scenario: InspectorScenario;
+  readonly onChoose: (key: string) => void;
+}) {
+  return (
+    <div data-testid="inspector-scenario" data-role={scenario.role} className="space-y-2 text-sm">
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
+        <dt className="text-fg-muted">Role</dt>
+        <dd data-testid="inspector-role" className="font-medium">
+          {ROLE_TEXT[scenario.role]}
+        </dd>
+        {scenario.role === 'affected' && (
+          <>
+            <dt className="text-fg-muted">Source path</dt>
+            <dd data-testid="inspector-retains">
+              {scenario.retainsPath === true
+                ? 'Still has a path from a source entity.'
+                : 'No path from a source entity that avoids the disrupted entities.'}
+            </dd>
+          </>
+        )}
+        {scenario.role !== 'unaffected' && (
+          <>
+            <dt className="text-fg-muted">
+              {scenario.role === 'disrupted' ? 'Disrupted entity' : 'Disrupting entities'}
+            </dt>
+            <dd data-testid="inspector-disrupting">
+              <ul className="flex flex-wrap gap-x-3">
+                {scenario.disrupting.map((d) => (
+                  <li key={d.key}>
+                    {scenario.role === 'disrupted' ? (
+                      d.name
+                    ) : (
+                      <button
+                        type="button"
+                        className="underline focus-visible:outline-2"
+                        onClick={() => {
+                          onChoose(d.key);
+                        }}
+                      >
+                        {d.name}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        )}
+      </dl>
+      {scenario.role === 'unaffected' && (
+        <p>Not reachable downstream from a disrupted entity over the selected flow types.</p>
+      )}
+      {scenario.role === 'disrupted' && (
+        <p>This entity was selected as disrupted, so it has no dependency path to show.</p>
+      )}
+      {scenario.path !== null && (
+        <div className="space-y-1">
+          <h5 className="font-medium">
+            Shortest dependency path ({scenario.hops} {scenario.hops === 1 ? 'hop' : 'hops'})
+          </h5>
+          <ol
+            data-testid="inspector-path"
+            data-path-keys={scenario.pathKeys.join(',')}
+            aria-label="Shortest dependency path"
+            className="space-y-0.5"
+          >
+            {scenario.path.map((step) => (
+              <li key={step.key}>
+                {step.viaLabel !== null && (
+                  <span className="text-fg-muted">then {step.viaLabel} to </span>
+                )}
+                <span className="font-medium">{step.name}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      <p className="text-xs text-fg-muted">{LIMITATION_AFFECTED_MEANING}</p>
+    </div>
+  );
+}
+
 const ROW_BUTTON =
   'flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-[-2px]';
 
@@ -205,7 +299,9 @@ export function EntityInspector({
         <dt className="text-fg-muted">Type</dt>
         <dd>{model.typeLabel}</dd>
         <dt className="text-fg-muted">Operational state</dt>
-        <dd className="capitalize">{model.operationalState}</dd>
+        <dd className="capitalize">
+          {model.scenario?.role === 'disrupted' ? 'offline (disrupted)' : model.operationalState}
+        </dd>
       </dl>
       <Actions
         model={model}
@@ -301,7 +397,11 @@ export function EntityInspector({
         )}
       </Section>
       <Section title="Scenario changes">
-        <Empty>No scenario is active, so no changes affect this entity.</Empty>
+        {model.scenario === null ? (
+          <Empty>No scenario is active, so no changes affect this entity.</Empty>
+        ) : (
+          <ScenarioSection scenario={model.scenario} onChoose={choose} />
+        )}
       </Section>
       <Section title="Provenance records">
         <Empty>Provenance records for this entity are not shown yet in this version.</Empty>

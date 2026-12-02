@@ -12,14 +12,8 @@ import { buildGraph, compareKeys, type GraphIndex, type GraphInput } from '../..
 import type { ValidationError } from '../../core/result/errors';
 import { ok, type Result } from '../../core/result/result';
 import { computeLayout, NODE_HEIGHT, NODE_WIDTH } from './layout';
-import type {
-  FlowEdge,
-  FlowGraph,
-  FlowNode,
-  FlowViewState,
-  LayoutOverrides,
-  ScenarioResultPlaceholder,
-} from './types';
+import type { FlowEdge, FlowGraph, FlowNode, FlowViewState, LayoutOverrides } from './types';
+import { scenarioNodeState, type ScenarioStyling } from './scenarioStyling';
 
 export type WorldLayout = ReadonlyMap<string, readonly [number, number]>;
 
@@ -44,8 +38,8 @@ export function toFlow(
   world: GraphInput,
   overrides: LayoutOverrides | null,
   view: FlowViewState,
-  // Reserved for simulation styling (later phase). Intentionally unused.
-  _scenarioResult: ScenarioResultPlaceholder | null,
+  /** Scenario styling only adds data; positions and filters never depend on it. */
+  scenario: ScenarioStyling | null,
   /** Result of `layoutWorld` for this world. Computed here when omitted. */
   layout?: WorldLayout,
 ): Result<FlowGraph, ValidationError> {
@@ -82,7 +76,13 @@ export function toFlow(
         width: NODE_WIDTH,
         height: NODE_HEIGHT,
         selected: view.selectedEntityKey === k,
-        data: { entityKey: k, entityType: e.type, typeLabel: e.typeLabel, name: e.name },
+        data: {
+          entityKey: k,
+          entityType: e.type,
+          typeLabel: e.typeLabel,
+          name: e.name,
+          ...(scenario ? { scenarioState: scenarioNodeState(scenario, k) } : {}),
+        },
       },
     ];
   });
@@ -91,7 +91,12 @@ export function toFlow(
     source: r.source,
     target: r.destination,
     selected: view.selectedRelationshipKey === r.key,
-    data: { relationshipKey: r.key, relationshipType: r.type, typeLabel: r.typeLabel },
+    data: {
+      relationshipKey: r.key,
+      relationshipType: r.type,
+      typeLabel: r.typeLabel,
+      ...(scenario ? { scenarioAffected: scenario.affectedEdges.has(r.key) } : {}),
+    },
   }));
   return ok({ nodes, edges });
 }
