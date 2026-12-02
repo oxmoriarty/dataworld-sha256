@@ -121,6 +121,10 @@ All of module 4.2 is part of the protected application (R-13.2).
 - AC2: A malformed file never throws an unhandled exception; the user sees an error panel.
 - AC3: With "skip invalid rows" the summary states exactly how many rows were skipped.
 - AC4: Identical duplicate rows are merged with a warning; conflicting duplicates are errors.
+  - Relationship identity for merging is the normalized source, destination, type (slug and label) and attributes. The supplied relationship id is not part of identity.
+  - An id-less row and a row with a supplied id and identical content merge into one relationship keyed by the supplied id, in either row order, with a warning on the later row.
+  - Two different supplied ids are kept as distinct relationships, even with identical content.
+  - A supplied id equal to a generated key is a conflict error. Rows that differ only by type label are not identical.
 
 **R-2.5 Normalization.** Values SHALL be normalized deterministically.
 - Trim whitespace, Unicode NFC, collapse internal whitespace in ids and types, strip control and bidirectional-override characters.

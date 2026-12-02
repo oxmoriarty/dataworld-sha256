@@ -156,6 +156,25 @@ describe('buildWorld Mode A', () => {
     expect(serializeWorld(shuffled)).toBe(serializeWorld(a));
   });
 
+  it('serializes the same World for every row order of mixed id-less and supplied-id duplicates', () => {
+    const rows = [
+      ['s1', 'f1', 't', '', 'x'],
+      ['s1', 'f1', 't', '', 'x'],
+      ['s1', 'f1', 't', 'r1', 'x'],
+      ['s1', 'f1', 't', '', 'y'],
+    ];
+    const permute = (items: string[][]): string[][][] =>
+      items.length <= 1
+        ? [items]
+        : items.flatMap((item, i) =>
+            permute([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]),
+          );
+    const serialized = permute(rows).map((p) => serializeWorld(built(modeA(ENTITIES, p)).world));
+    expect(new Set(serialized).size).toBe(1);
+    const world = built(modeA(ENTITIES, rows)).world;
+    expect(world.relationships.map((r) => r.key).sort()).toEqual(['r1', 'rel:s1|t|f1|1']);
+  });
+
   it('generates deterministic relationship keys when no id is mapped', () => {
     const rMap: RelationshipMapping = {
       source: 0,

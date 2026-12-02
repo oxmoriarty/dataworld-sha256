@@ -1130,10 +1130,77 @@ describe('identical duplicate relationship rows (R-2.4 AC4)', () => {
     expect(JSON.stringify(R(...rows))).toBe(JSON.stringify(R(...rows)));
   });
 
-  it('does not merge an id-less row into an earlier row that has a supplied id', () => {
+  it('merges a later id-less row into an earlier row with a supplied id', () => {
     const out = R(['e1', 'e2', 'T', 'r1', 'x'], ['e1', 'e2', 'T', '', 'x']);
-    expect(out.relationships.map((r) => r.key)).toEqual(['r1', 'rel:e1|t|e2|1']);
+    expect(out.relationships.map((r) => r.key)).toEqual(['r1']);
+    expect(mergedRows(out)).toEqual([[3, 'source id']]);
+    expect(find(out, 'duplicate_relationship')).toEqual([]);
+    expect(out.counts).toMatchObject({ errors: 0, warnings: 1, mergedRows: 1, relationships: 1 });
+  });
+
+  it('merges a later row with a supplied id into an earlier id-less row, keyed by the supplied id', () => {
+    const out = R(['e1', 'e2', 'T', '', 'x'], ['e1', 'e2', 'T', 'r1', 'x']);
+    expect(out.relationships.map((r) => r.key)).toEqual(['r1']);
+    expect(mergedRows(out)).toEqual([[3, 'relationship id']]);
+    expect(find(out, 'duplicate_relationship')).toEqual([]);
+    expect(out.counts).toMatchObject({ errors: 0, warnings: 1, mergedRows: 1, relationships: 1 });
+  });
+
+  it('releases the withdrawn generated key slot so other generated keys match the other order', () => {
+    const idless = ['e1', 'e2', 'T', '', 'x'];
+    const other = ['e1', 'e2', 'T', '', 'y'];
+    const another = ['e1', 'e2', 'T', '', 'z'];
+    const idd = ['e1', 'e2', 'T', 'r1', 'x'];
+    const late = R(idless, other, another, idd);
+    const early = R(idd, idless, other, another);
+    const keys = (o: ValidationOutput): [string, unknown][] =>
+      o.relationships.map((r) => [r.key, r.attributes.note]);
+    expect(keys(late)).toEqual([
+      ['r1', 'x'],
+      ['rel:e1|t|e2|1', 'y'],
+      ['rel:e1|t|e2|2', 'z'],
+    ]);
+    expect(keys(early).sort()).toEqual(keys(late).sort());
+    expect(late.counts.mergedRows).toBe(1);
+  });
+
+  it('merges several identical id-less rows and one row with a supplied id into one relationship', () => {
+    const idless = ['e1', 'e2', 'T', '', 'x'];
+    const idd = ['e1', 'e2', 'T', 'r1', 'x'];
+    for (const rows of [
+      [idless, idless, idd],
+      [idless, idd, idless],
+      [idd, idless, idless],
+    ]) {
+      const out = R(...rows);
+      expect(out.relationships.map((r) => r.key)).toEqual(['r1']);
+      expect(out.counts).toMatchObject({ errors: 0, warnings: 2, mergedRows: 2 });
+    }
+  });
+
+  it('keeps two different supplied ids with identical content as distinct relationships', () => {
+    const out = R(['e1', 'e2', 'T', 'r1', 'x'], ['e1', 'e2', 'T', 'r2', 'x']);
+    expect(out.relationships.map((r) => r.key)).toEqual(['r1', 'r2']);
     expect(find(out, 'duplicate_relationship').map((i) => i.row)).toEqual([3]);
+    expect(find(out, 'identical_duplicate_merged')).toEqual([]);
+    const withIdless = R(
+      ['e1', 'e2', 'T', 'r1', 'x'],
+      ['e1', 'e2', 'T', 'r2', 'x'],
+      ['e1', 'e2', 'T', '', 'x'],
+    );
+    expect(withIdless.relationships.map((r) => r.key)).toEqual(['r1', 'r2']);
+    expect(withIdless.counts.mergedRows).toBe(1);
+  });
+
+  it('keeps a supplied id equal to a generated key a conflict with an id-less row', () => {
+    const out = R(['e1', 'e2', 'T', '', 'x'], ['e1', 'e2', 'T', 'rel:e1|t|e2|1', 'x']);
+    expect(find(out, 'duplicate_relationship_conflict').map((i) => i.row)).toEqual([3]);
+    expect(out.relationships.map((r) => r.key)).toEqual(['rel:e1|t|e2|1']);
+  });
+
+  it('does not merge rows that differ only by type label case', () => {
+    const out = R(['e1', 'e2', 'Supplies', '', 'x'], ['e1', 'e2', 'supplies', 'r1', 'x']);
+    expect(out.relationships.map((r) => r.key)).toEqual(['rel:e1|supplies|e2|1', 'r1']);
     expect(find(out, 'identical_duplicate_merged')).toEqual([]);
   });
 });

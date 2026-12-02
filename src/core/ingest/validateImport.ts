@@ -212,10 +212,14 @@ class RelationshipAcceptor {
   readonly relationships: Relationship[] = [];
   mergedRows = 0;
   private readonly byKey = new Map<string, { supplied: boolean; signature: string }>();
-  private readonly occurrences = new Map<string, number>();
+  private readonly indexByKey = new Map<string, number>();
+  /** Generated keys per `rel:<s>|<t>|<d>` prefix, in counter order (slot n is index n - 1). */
+  private readonly generatedByPrefix = new Map<string, string[]>();
   private readonly triples = new Set<string>();
-  /** Content signatures of accepted rows that had no supplied id. */
-  private readonly generatedBySignature = new Set<string>();
+  /** Content signature to the generated key of the accepted row that had no supplied id. */
+  private readonly generatedBySignature = new Map<string, string>();
+  /** Content signature to the first accepted supplied id with that content. */
+  private readonly suppliedBySignature = new Map<string, string>();
 
   /** Returns false when the row has an error. Adds to `out`; call only when `out` has no error. */
   accept(draft: RelationshipDraft, out: RowIssues): boolean {
@@ -227,13 +231,17 @@ class RelationshipAcceptor {
       destination,
       attributesSignature(draft.attributes),
     ]);
-    if (suppliedId === null && this.generatedBySignature.has(signature)) {
+    if (
+      suppliedId === null &&
+      (this.generatedBySignature.has(signature) || this.suppliedBySignature.has(signature))
+    ) {
       out.add('identical_duplicate_merged', draft.sourceColumn);
       this.mergedRows += 1;
       return true;
     }
     const counterKey = relationshipKey(source, type.type, destination, 0);
-    const n = (this.occurrences.get(counterKey) ?? 0) + 1;
+    const generated = this.generatedByPrefix.get(counterKey) ?? [];
+    const n = generated.length + 1;
     const key = suppliedId ?? relationshipKey(source, type.type, destination, n);
     if (suppliedId === null && keyTooLong(key)) {
       out.add('key_too_long', draft.sourceColumn);
@@ -252,15 +260,28 @@ class RelationshipAcceptor {
       );
       return false;
     }
+    if (suppliedId !== null) {
+      const earlierGenerated = this.generatedBySignature.get(signature);
+      if (earlierGenerated !== undefined) {
+        this.adoptSuppliedId(earlierGenerated, suppliedId, signature, counterKey);
+        out.add('identical_duplicate_merged', draft.idColumn);
+        this.mergedRows += 1;
+        return true;
+      }
+    }
     this.byKey.set(key, { supplied: suppliedId !== null, signature });
     if (suppliedId === null) {
-      this.occurrences.set(counterKey, n);
-      this.generatedBySignature.add(signature);
+      generated.push(key);
+      this.generatedByPrefix.set(counterKey, generated);
+      this.generatedBySignature.set(signature, key);
+    } else if (!this.suppliedBySignature.has(signature)) {
+      this.suppliedBySignature.set(signature, suppliedId);
     }
     const triple = JSON.stringify([source, destination, type.type]);
     if (this.triples.has(triple)) out.add('duplicate_relationship', draft.sourceColumn);
     this.triples.add(triple);
     if (source === destination) out.add('self_loop', draft.sourceColumn);
+    this.indexByKey.set(key, this.relationships.length);
     this.relationships.push({
       key,
       type: type.type,
@@ -270,6 +291,57 @@ class RelationshipAcceptor {
       attributes: draft.attributes,
     });
     return true;
+  }
+
+  /**
+   * Re-keys an earlier id-less relationship to a later supplied id with identical content.
+   * The generated key is withdrawn and its counter slot is released: later generated keys with
+   * the same prefix shift down, so the result matches the order where the supplied id came first.
+   */
+  private adoptSuppliedId(
+    generatedKey: string,
+    suppliedId: string,
+    signature: string,
+    counterKey: string,
+  ): void {
+    const slots = this.generatedByPrefix.get(counterKey) ?? [];
+    const slot = slots.indexOf(generatedKey);
+    slots.splice(slot, 1);
+    this.generatedBySignature.delete(signature);
+    this.byKey.delete(generatedKey);
+    const index = this.indexByKey.get(generatedKey) ?? 0;
+    this.indexByKey.delete(generatedKey);
+    this.rekey(index, suppliedId);
+    this.byKey.set(suppliedId, { supplied: true, signature });
+    this.suppliedBySignature.set(signature, suppliedId);
+    for (let i = slot; i < slots.length; i += 1) {
+      const oldKey = slots[i] ?? '';
+      const at = this.indexByKey.get(oldKey) ?? 0;
+      const entry = this.byKey.get(oldKey);
+      const newKey = relationshipKey(
+        this.relationships[at]?.source ?? '',
+        this.relationships[at]?.type ?? '',
+        this.relationships[at]?.destination ?? '',
+        i + 1,
+      );
+      this.byKey.delete(oldKey);
+      this.indexByKey.delete(oldKey);
+      this.rekey(at, newKey);
+      if (entry !== undefined) {
+        this.byKey.set(newKey, entry);
+        if (this.generatedBySignature.get(entry.signature) === oldKey) {
+          this.generatedBySignature.set(entry.signature, newKey);
+        }
+      }
+      slots[i] = newKey;
+    }
+  }
+
+  private rekey(index: number, key: string): void {
+    const current = this.relationships[index];
+    if (current === undefined) return;
+    this.relationships[index] = { ...current, key };
+    this.indexByKey.set(key, index);
   }
 }
 
