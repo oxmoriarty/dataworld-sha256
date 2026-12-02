@@ -1,8 +1,10 @@
+import fs from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   formatIssue,
   lintMigrationDirectory,
   lintMigrationFiles,
+  lintMigrationsDoc,
   parseSql,
   type MigrationRule,
 } from './migrations.ts';
@@ -459,5 +461,142 @@ describe('tokeniser', () => {
 
   it('handles escaped quotes and E-strings', () => {
     expect(parseSql("select 'it''s; ok', E'a\\'b; c';")).toHaveLength(1);
+  });
+});
+
+describe('destructive statements (R-14.6 AC3, AC7)', () => {
+  const stem = '0002_change';
+  const header = `-- destructive-ok: export recorded in docs/migrations.md entry ${stem}\n`;
+  const rules = (sql: string): MigrationRule[] =>
+    lintMigrationFiles([
+      { name: '0001_init.sql', sql: GOOD },
+      { name: `${stem}.sql`, sql },
+    ]).map((i) => i.rule);
+
+  const destructive = [
+    'drop table public.worlds;',
+    'drop table if exists public.worlds cascade;',
+    'drop schema extras cascade;',
+    'truncate public.worlds;',
+    'delete from public.worlds;',
+    'delete from public.worlds where id is null;',
+    'update public.worlds set name = null;',
+    'alter table public.worlds drop column name;',
+    'alter table public.worlds drop name;',
+    'alter table public.worlds alter column name type text;',
+    'alter table public.worlds alter name set data type bigint;',
+    'with d as (delete from public.worlds returning 1) select 1;',
+    'with u as (update public.worlds set name = null returning 1) select 1;',
+    'with u as (update only public.worlds w set name = null returning 1) select 1;',
+    'merge into public.worlds w using s on true when matched then delete;',
+    'merge into public.worlds w using s on true when matched then update set name = null;',
+    'drop type public.t cascade;',
+    'drop type if exists public.t cascade;',
+    'drop extension x cascade;',
+    'drop view public.v cascade;',
+  ];
+
+  it.each(destructive)('fails without the header: %s', (sql) => {
+    expect(rules(sql)).toEqual(['destructive-statement']);
+  });
+
+  it.each(destructive)('passes with the strict header: %s', (sql) => {
+    expect(rules(header + sql)).toEqual([]);
+  });
+
+  it('allows the header after other comment lines but not after a statement', () => {
+    expect(rules(`-- note\n\n${header}drop table public.worlds;`)).toEqual([]);
+    expect(rules(`select 1;\n${header}drop table public.worlds;`)).toEqual([
+      'destructive-statement',
+    ]);
+  });
+
+  it.each([
+    '-- destructive-ok',
+    '-- destructive-ok: ok',
+    '--destructive-ok: export recorded in docs/migrations.md entry 0002_change',
+    '-- Destructive-OK: export recorded in docs/migrations.md entry 0002_change',
+    '-- destructive-ok: export recorded in docs/migrations.md entry 0002_change  extra',
+    '-- destructive-ok: export recorded in docs/migrations.md entry 0009_other',
+    '-- destructive-ok: export recorded in docs/migrations.md entry <migration id>',
+  ])('rejects a malformed or foreign header: %s', (h) => {
+    expect(rules(`${h}\ndrop table public.worlds;`)).toContain('destructive-header');
+    expect(rules(`${h}\ndrop table public.worlds;`)).toContain('destructive-statement');
+  });
+
+  it('allows idempotent non-data statements', () => {
+    expect(
+      rules(`
+drop policy if exists "own rows" on public.worlds;
+create policy "own rows" on public.worlds for select to authenticated using ((select auth.uid()) = user_id);
+drop trigger if exists t on public.worlds;
+drop function if exists public.f();
+drop index if exists public.i;
+alter table public.worlds drop constraint if exists c;
+alter table public.worlds alter column name drop not null;
+alter table public.worlds alter column name drop default;
+alter table public.worlds add column if not exists note text;
+create or replace function public.f() returns int language sql as $$ select 1 $$;
+`),
+    ).toEqual([]);
+  });
+
+  it('allows read-only CTEs, non-destructive merges and plain type or extension drops', () => {
+    expect(
+      rules(`
+with c as (select 1) select * from c for update;
+merge into public.worlds w using s on true when not matched then insert (id) values (1);
+drop type if exists public.t;
+drop extension if exists x;
+`),
+    ).toEqual([]);
+  });
+
+  it('ignores destructive words in function bodies, strings and policies', () => {
+    expect(
+      rules(`
+create function public.f() returns trigger language plpgsql as $$ begin update public.worlds set name = 'x'; delete from public.worlds; return new; end $$;
+comment on table public.worlds is 'drop table later; truncate';
+create policy "u" on public.worlds for update to authenticated using (true);
+`),
+    ).toEqual([]);
+  });
+});
+
+describe('docs/migrations.md placeholders (R-14.6 AC4)', () => {
+  // Credential-shaped values are assembled at run time so this file holds no such literal.
+  const ref = ['abcdefghij', 'klmnopqrst'].join('');
+  const key = ['sb', 'secret', 'A1b2C3d4E5f6G7h8'].join('_');
+  const jwt = ['eyJhbGciOiJI', 'eyJyb2xlIjoi', 'c2lnbmF0dXJl'].join('.');
+  const dbUrl = ['postgresql://', 'postgres', ':', 'hunter22', '@db.example.test/postgres'].join(
+    '',
+  );
+  const token = ['sbp', 'a'.repeat(24)].join('_');
+
+  it('passes for placeholders', () => {
+    const text = [
+      'supabase link --project-ref <project-ref>',
+      'https://<project-ref>.supabase.co',
+      'postgresql://postgres:<password>@db.<project-ref>.supabase.co/postgres',
+    ].join('\n');
+    expect(lintMigrationsDoc('d.md', text)).toEqual([]);
+  });
+
+  it.each([
+    ['project URL', `Open https://${ref}.supabase.co now`],
+    ['project ref flag', `supabase link --project-ref ${ref}`],
+    ['api key', `key ${key}`],
+    ['jwt', `token ${jwt}`],
+    ['database url', `url ${dbUrl}`],
+    ['access token', `token ${token}`],
+  ])('flags a %s', (_name, text) => {
+    expect(lintMigrationsDoc('d.md', `line one\n${text}`).map((i) => [i.rule, i.line])).toEqual([
+      ['doc-placeholder', 2],
+    ]);
+  });
+
+  it('passes for the real document', () => {
+    const text = fs.readFileSync(`${import.meta.dirname}/../../docs/migrations.md`, 'utf8');
+    expect(lintMigrationsDoc('docs/migrations.md', text).map(formatIssue)).toEqual([]);
   });
 });

@@ -24,6 +24,9 @@ export type MigrationRule =
   | 'anon-grant'
   | 'security-definer'
   | 'quota-trigger'
+  | 'destructive-statement'
+  | 'destructive-header'
+  | 'doc-placeholder'
   | 'cannot-verify';
 
 export interface MigrationIssue {
@@ -267,6 +270,97 @@ function grantees(text: string): string[] | null {
   );
 }
 
+/**
+ * Statements that destroy or rewrite data (R-14.6 AC3, AC7). They need the export header below.
+ * Not destructive for data, so allowed: DROP POLICY/TRIGGER/FUNCTION/INDEX/CONSTRAINT ... IF EXISTS
+ * and CREATE OR REPLACE, which keep a migration re-runnable.
+ */
+const DESTRUCTIVE: { re: RegExp; what: string }[] = [
+  { re: /^drop\s+(?:table|schema|database|owned)\b/, what: 'DROP TABLE/SCHEMA/DATABASE/OWNED' },
+  { re: /^truncate\b/, what: 'TRUNCATE' },
+  { re: /^delete\s+from\b/, what: 'DELETE FROM' },
+  {
+    re: /^with\b.*?\b(?:delete\s+from|update\s+(?:only\s+)?[\w."$]+(?:\s+(?:as\s+)?\w+)?\s+set)\b/,
+    what: 'WITH ... DELETE/UPDATE (data-modifying CTE)',
+  },
+  {
+    re: /^merge\b.*?\bwhen\s+(?:not\s+)?matched\b.*?\bthen\s+(?:delete|update)\b/,
+    what: 'MERGE ... DELETE/UPDATE',
+  },
+  {
+    re: /^drop\s+(?:type|extension|domain|view|materialized\s+view|sequence|function|trigger|policy|index)\b.*\bcascade\b/,
+    what: 'DROP ... CASCADE',
+  },
+  { re: /^update\b/, what: 'UPDATE (data rewrite)' },
+  {
+    re: /^alter\s+table\b.*?\sdrop\s+(?!constraint\b|default\b|not\s+null\b|identity\b|expression\b)/,
+    what: 'ALTER TABLE ... DROP COLUMN',
+  },
+  {
+    re: /^alter\s+table\b.*?\salter\s+(?:column\s+)?[\w$]+\s+(?:set\s+data\s+)?type\b/,
+    what: 'ALTER COLUMN ... TYPE',
+  },
+];
+
+/** Strict header: one line, exact wording, id equal to the migration file name without `.sql`. */
+const DESTRUCTIVE_HEADER =
+  /^-- destructive-ok: export recorded in docs\/migrations\.md entry (\S+)$/;
+
+/** Comment lines before the first statement. Returns the destructive-ok lines found there. */
+function headerLines(sql: string): { line: number; text: string }[] {
+  const found: { line: number; text: string }[] = [];
+  const lines = sql.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const text = (lines[i] ?? '').trimEnd();
+    if (text.trim() === '') continue;
+    if (!text.startsWith('--')) break;
+    if (/destructive-ok/i.test(text)) found.push({ line: i + 1, text });
+  }
+  return found;
+}
+
+/**
+ * Checks that the migrations log document holds placeholders only (R-14.6 AC4). It must name no
+ * real project reference or URL, key, token, or database password. Patterns only, no network.
+ */
+export function lintMigrationsDoc(name: string, text: string): MigrationIssue[] {
+  const issues: MigrationIssue[] = [];
+  const rules: { re: RegExp; message: string }[] = [
+    {
+      re: /\b[a-z0-9]{20}\.supabase\.(?:co|in|com)\b/,
+      message: 'Looks like a real project URL (20 character project reference). Use <project-ref>.',
+    },
+    {
+      re: /--project-ref[ =]+(?![<$"'])[a-z0-9]{20}\b|project[ _-]?(?:ref|id)\b[:=\s`]+[a-z]{20}\b/i,
+      message: 'Looks like a real project reference. Use <project-ref>.',
+    },
+    {
+      re: /\bsb_(?:secret|publishable)_[A-Za-z0-9_-]{10,}/,
+      message: 'Looks like a Supabase API key. Use a placeholder.',
+    },
+    {
+      re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\./,
+      message: 'Looks like a JWT. Use a placeholder.',
+    },
+    {
+      re: /\bsbp_[A-Za-z0-9]{20,}/,
+      message: 'Looks like a Supabase access token. Use a placeholder.',
+    },
+    {
+      re: /\bpostgres(?:ql)?:\/\/[^\s:@/]+:(?![<$])[^\s@]+@/,
+      message: 'Looks like a database URL with a password. Use a placeholder.',
+    },
+  ];
+  text.split(/\r?\n/).forEach((l, idx) => {
+    for (const r of rules) {
+      if (r.re.test(l)) {
+        issues.push({ file: name, line: idx + 1, rule: 'doc-placeholder', message: r.message });
+      }
+    }
+  });
+  return issues;
+}
+
 export interface MigrationFile {
   name: string;
   sql: string;
@@ -345,8 +439,40 @@ export function lintMigrationFiles(files: MigrationFile[]): MigrationIssue[] {
   for (const p of parsed) {
     const created: { name: string; line: number }[] = [];
     const enabled = new Set<string>();
+
+    // Destructive statements need a strict header naming this migration (R-14.6 AC3, AC7).
+    const stem = p.name.replace(/\.sql$/, '');
+    const source = files.find((f) => f.name === p.name)?.sql ?? '';
+    let headerOk = false;
+    for (const h of headerLines(source)) {
+      const hm = DESTRUCTIVE_HEADER.exec(h.text);
+      if (!hm) {
+        add(
+          p.name,
+          h.line,
+          'destructive-header',
+          'Malformed destructive-ok header. Use exactly: "-- destructive-ok: export recorded in docs/migrations.md entry <migration id>".',
+        );
+      } else if (hm[1] !== stem) {
+        add(
+          p.name,
+          h.line,
+          'destructive-header',
+          `The header names entry ${hm[1] ?? ''} but this migration is ${stem}.`,
+        );
+      } else headerOk = true;
+    }
     for (const s of p.statements) {
       const t = s.text;
+      const destructive = DESTRUCTIVE.find((d) => d.re.test(t));
+      if (destructive && !headerOk) {
+        add(
+          p.name,
+          s.line,
+          'destructive-statement',
+          `${destructive.what} drops or rewrites data. Export the data first, record it in docs/migrations.md, then add the header "-- destructive-ok: export recorded in docs/migrations.md entry ${stem}" before the first statement (R-14.6 AC7).`,
+        );
+      }
 
       const ct = CREATE_TABLE.exec(t);
       if (ct?.[2] && !ct[1]) created.push({ name: normalizeName(ct[2]), line: s.line });
