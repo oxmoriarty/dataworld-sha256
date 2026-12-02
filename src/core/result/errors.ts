@@ -4,7 +4,12 @@
  */
 
 export type ResourceKind =
-  'world' | 'scenario' | 'provenance_event' | 'anchor_transaction' | 'verification_check';
+  | 'world'
+  | 'scenario'
+  | 'layout'
+  | 'provenance_event'
+  | 'anchor_transaction'
+  | 'verification_check';
 
 export type ConflictReason = 'already_exists' | 'revision_mismatch' | 'invalid_transition';
 

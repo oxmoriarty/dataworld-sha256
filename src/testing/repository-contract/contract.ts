@@ -584,8 +584,130 @@ export function runProvenanceRepositoryContract(name: string, create: Repository
   });
 }
 
+export function runLayoutRepositoryContract(name: string, create: RepositoryFactory): void {
+  describe(`${name} LayoutRepository contract`, () => {
+    it('returns an empty revision 0 layout when none was stored', async () => {
+      const { worlds, layouts } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      expect(value(await layouts.getLayout('world-1'))).toEqual({
+        worldId: 'world-1',
+        positions: {},
+        revision: 0,
+      });
+    });
+
+    it('returns not_found for a missing world', async () => {
+      const { layouts } = await create();
+      expect(error(await layouts.getLayout('nope'))).toMatchObject({
+        kind: 'not_found',
+        resource: 'world',
+      });
+      expect(error(await layouts.applyLayout('nope', {}, 0)).kind).toBe('not_found');
+      expect(error(await layouts.resetLayout('nope', 0)).kind).toBe('not_found');
+    });
+
+    it('merges moves into the stored positions and bumps the revision', async () => {
+      const { worlds, layouts } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      const first = value(await layouts.applyLayout('world-1', { a: [1, 2] }, 0));
+      expect(first).toEqual({ worldId: 'world-1', positions: { a: [1, 2] }, revision: 1 });
+      const second = value(await layouts.applyLayout('world-1', { b: [3, 4], a: [5, 6] }, 1));
+      expect(second.positions).toEqual({ a: [5, 6], b: [3, 4] });
+      expect(second.revision).toBe(2);
+      expect(second.previous).toEqual({ positions: { a: [1, 2] }, revision: 1 });
+      expect(value(await layouts.getLayout('world-1'))).toEqual(second);
+    });
+
+    it('rejects a stale revision with conflict revision_mismatch', async () => {
+      const { worlds, layouts } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await layouts.applyLayout('world-1', { a: [1, 2] }, 0));
+      expect(error(await layouts.applyLayout('world-1', { b: [1, 1] }, 0))).toMatchObject({
+        kind: 'conflict',
+        resource: 'layout',
+        reason: 'revision_mismatch',
+      });
+      expect(error(await layouts.resetLayout('world-1', 0))).toMatchObject({
+        kind: 'conflict',
+        reason: 'revision_mismatch',
+      });
+      expect(value(await layouts.getLayout('world-1')).positions).toEqual({ a: [1, 2] });
+    });
+
+    it('validates moves', async () => {
+      const { worlds, layouts } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      const bad = [
+        { a: [1] },
+        { a: [1, Number.NaN] },
+        { a: [Number.POSITIVE_INFINITY, 1] },
+        { a: ['1', 2] },
+        { 'not-an-entity': [1, 2] },
+      ];
+      for (const moves of bad) {
+        expect(error(await layouts.applyLayout('world-1', moves as never, 0)).kind).toBe(
+          'validation',
+        );
+      }
+      expect(error(await layouts.applyLayout('world-1', null as never, 0)).kind).toBe('validation');
+      expect(value(await layouts.getLayout('world-1')).revision).toBe(0);
+    });
+
+    it('reset stores empty positions, bumps the revision and keeps the previous layout', async () => {
+      const { worlds, layouts } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await layouts.applyLayout('world-1', { a: [1, 2] }, 0));
+      const reset = value(await layouts.resetLayout('world-1', 1));
+      expect(reset.positions).toEqual({});
+      expect(reset.revision).toBe(2);
+      expect(reset.previous).toEqual({ positions: { a: [1, 2] }, revision: 1 });
+      expect(value(await layouts.applyLayout('world-1', { c: [0, 0] }, 2)).positions).toEqual({
+        c: [0, 0],
+      });
+    });
+
+    it('deletes the layout with its world', async () => {
+      const { worlds, layouts } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await layouts.applyLayout('world-1', { a: [1, 2] }, 0));
+      value(await worlds.deleteWorld('world-1'));
+      expect(error(await layouts.getLayout('world-1')).kind).toBe('not_found');
+      value(await worlds.createWorld(makeWorld()));
+      expect(value(await layouts.getLayout('world-1'))).toMatchObject({
+        positions: {},
+        revision: 0,
+      });
+    });
+
+    it('isolates worlds and sets, and does not let callers change stored layouts', async () => {
+      const one = await create();
+      const two = await create();
+      value(await one.worlds.createWorld(makeWorld()));
+      value(await one.worlds.createWorld(makeWorld({ id: 'world-2' })));
+      value(await two.worlds.createWorld(makeWorld()));
+      const input: Record<string, [number, number]> = { a: [1, 2] };
+      const stored = value(await one.layouts.applyLayout('world-1', input, 0));
+      input.a = [9, 9];
+      tryMutate(stored, 'revision');
+      tryMutate(stored.positions, 'a');
+      expect(value(await one.layouts.getLayout('world-1')).positions).toEqual({ a: [1, 2] });
+      expect(value(await one.layouts.getLayout('world-2')).revision).toBe(0);
+      expect(value(await two.layouts.getLayout('world-1')).revision).toBe(0);
+    });
+
+    it('returns JSON-serializable values', async () => {
+      const { worlds, layouts } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await layouts.applyLayout('world-1', { a: [1.5, -2] }, 0));
+      const got = value(await layouts.getLayout('world-1'));
+      expect(json(got)).toEqual(got);
+    });
+  });
+}
+
 export function runRepositoryContracts(name: string, create: RepositoryFactory): void {
   runWorldRepositoryContract(name, create);
   runScenarioRepositoryContract(name, create);
+  runLayoutRepositoryContract(name, create);
   runProvenanceRepositoryContract(name, create);
 }

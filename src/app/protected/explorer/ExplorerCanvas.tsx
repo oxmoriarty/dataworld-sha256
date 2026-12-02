@@ -9,21 +9,31 @@ import {
   useReactFlow,
   type Edge,
   type Node,
+  type OnNodesChange,
 } from '@xyflow/react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  EMPTY_TRACKING,
   EMPTY_VIEW_STATE,
   NODE_HEIGHT,
   NODE_WIDTH,
+  applySaved,
   computeHighlight,
   countTypes,
+  effectiveOverrides,
+  hasOverrides,
+  recordMove,
+  resetAll,
   resetFilters,
   toFlow,
   toggleEntityType,
   toggleRelationshipType,
+  type LayoutTracking,
 } from '../../../adapters/flow';
 import { buildGraph } from '../../../core/graph';
 import type { World } from '../../../core/model/types';
+import type { Result } from '../../../core/result';
+import type { LayoutRepository } from '../../../services/repositories';
 import { EntityNode } from './EntityNode';
 import { ExplorerFilters } from './ExplorerFilters';
 import { ExplorerSearch } from './ExplorerSearch';
@@ -47,20 +57,87 @@ const nameOf = (world: World, key: string): string =>
 export const CENTRE_MIN_ZOOM = 1;
 export const CENTRE_DURATION_MS = 300;
 
-export function ExplorerCanvas({ world }: { world: World }) {
+export interface ExplorerCanvasProps {
+  readonly world: World;
+  /** Where moved nodes are saved. Without it, moves only last while the canvas is open. */
+  readonly layouts?: LayoutRepository;
+}
+
+export function ExplorerCanvas({ world, layouts }: ExplorerCanvasProps) {
   return (
     <ReactFlowProvider>
-      <ExplorerCanvasInner world={world} />
+      <ExplorerCanvasInner key={world.id} world={world} layouts={layouts} />
     </ReactFlowProvider>
   );
 }
 
-function ExplorerCanvasInner({ world }: { world: World }) {
+function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
   const { setCenter, getZoom } = useReactFlow();
   const [filters, setFilters] = useState(EMPTY_VIEW_STATE);
   const counts = useMemo(() => countTypes(world), [world]);
+  const [tracking, setTrackingState] = useState<LayoutTracking>(EMPTY_TRACKING);
+  const trackingRef = useRef<LayoutTracking>(EMPTY_TRACKING);
+  const setTracking = useCallback((next: LayoutTracking) => {
+    trackingRef.current = next;
+    setTrackingState(next);
+  }, []);
+  const [layoutError, setLayoutError] = useState<string | null>(null);
+  // Positions of nodes being dragged right now. Committed to `tracking` when the drag stops.
+  const [dragging, setDragging] = useState<Readonly<Record<string, { x: number; y: number }>>>({});
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  // Saves run one at a time so each uses the revision returned by the previous one.
+  const enqueue = useCallback((task: () => Promise<void>) => {
+    queue.current = queue.current.then(task).catch(() => {
+      if (alive.current) setLayoutError('Layout changes could not be saved.');
+    });
+  }, []);
+  const handleSaved = useCallback(
+    (result: Result<{ revision: number; positions: LayoutTracking['baseOverrides'] }>) => {
+      if (!alive.current) return;
+      if (!result.ok) {
+        setLayoutError(
+          result.error.kind === 'conflict'
+            ? 'The layout changed elsewhere. Reload the page to see the latest layout.'
+            : 'Layout changes could not be saved.',
+        );
+        return;
+      }
+      setLayoutError(null);
+      return result.value;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!layouts) return;
+    let live = true;
+    void layouts.getLayout(world.id).then((result) => {
+      if (!live) return;
+      const saved = handleSaved(result);
+      // Moves made before the load finished stay on top of the saved layout.
+      if (saved)
+        setTracking({
+          ...applySaved(trackingRef.current, saved),
+          localMoves: trackingRef.current.localMoves,
+        });
+    });
+    return () => {
+      live = false;
+    };
+  }, [layouts, world.id, handleSaved, setTracking]);
+
   // Layout is computed over the full graph inside toFlow, so filtering never moves nodes.
-  const graph = useMemo(() => toFlow(world, null, filters, null), [world, filters]);
+  // Overrides sit on top of the computed layout, so they survive filtering and selection.
+  const overrides = useMemo(() => effectiveOverrides(tracking), [tracking]);
+  const graph = useMemo(() => toFlow(world, overrides, filters, null), [world, overrides, filters]);
   // Search only offers entities that are currently visible (hidden ones are excluded).
   const searchable = useMemo(
     () => world.entities.filter((e) => !filters.hiddenEntityTypes.has(e.type)),
@@ -149,9 +226,19 @@ function ExplorerCanvasInner({ world }: { world: World }) {
     };
   }, []);
 
+  const movedNodes = useMemo<Node[]>(
+    () =>
+      Object.keys(dragging).length === 0
+        ? baseNodes
+        : baseNodes.map((n) => {
+            const p = dragging[n.id];
+            return p ? { ...n, position: p } : n;
+          }),
+    [baseNodes, dragging],
+  );
   const nodes = useMemo<Node[]>(() => {
-    if (!highlight) return baseNodes;
-    return baseNodes.map((n) => {
+    if (!highlight) return movedNodes;
+    return movedNodes.map((n) => {
       const selected = n.id === highlight.selectedKey;
       const lit = highlight.nodeKeys.has(n.id);
       return {
@@ -161,7 +248,7 @@ function ExplorerCanvasInner({ world }: { world: World }) {
         data: { ...n.data, dimmed: !lit },
       };
     });
-  }, [baseNodes, highlight]);
+  }, [movedNodes, highlight]);
   const edges = useMemo<Edge[]>(() => {
     if (!highlight) return baseEdges;
     return baseEdges.map((e) => {
@@ -190,6 +277,50 @@ function ExplorerCanvasInner({ world }: { world: World }) {
     },
     [baseNodes, setCenter, getZoom],
   );
+  const onNodesChange = useCallback<OnNodesChange>((changes) => {
+    for (const c of changes) {
+      if (c.type === 'position' && c.dragging === true && c.position) {
+        const { id, position } = c;
+        setDragging((d) => ({ ...d, [id]: { x: position.x, y: position.y } }));
+      }
+    }
+  }, []);
+  const onNodeDragStop = useCallback(
+    (_: unknown, node: Node) => {
+      setDragging({});
+      setTracking(recordMove(trackingRef.current, node.id, [node.position.x, node.position.y]));
+      if (!layouts) return;
+      enqueue(async () => {
+        const snapshot = trackingRef.current.localMoves;
+        if (Object.keys(snapshot).length === 0) return;
+        const saved = handleSaved(
+          await layouts.applyLayout(world.id, snapshot, trackingRef.current.baseRevision),
+        );
+        if (!saved) return;
+        // Moves made while saving stay pending on top of the saved layout.
+        const current = trackingRef.current.localMoves;
+        let next = applySaved(trackingRef.current, saved);
+        for (const [key, pos] of Object.entries(current)) {
+          if (snapshot[key] !== pos) next = recordMove(next, key, pos);
+        }
+        setTracking(next);
+      });
+    },
+    [layouts, world.id, enqueue, handleSaved, setTracking],
+  );
+  const onResetLayout = useCallback(() => {
+    const had = hasOverrides(trackingRef.current);
+    setTracking(resetAll(trackingRef.current));
+    setDragging({});
+    if (!layouts || !had) return;
+    enqueue(async () => {
+      const saved = handleSaved(
+        await layouts.resetLayout(world.id, trackingRef.current.baseRevision),
+      );
+      if (!saved) return;
+      setTracking(applySaved(trackingRef.current, saved));
+    });
+  }, [layouts, world.id, enqueue, handleSaved, setTracking]);
   const onPaneClick = useCallback(() => {
     setSelectedKey(null);
   }, []);
@@ -217,6 +348,18 @@ function ExplorerCanvasInner({ world }: { world: World }) {
             ? `Selected ${nameOf(world, highlight.selectedKey)}, ${String(highlight.neighbourCount)} ${highlight.neighbourCount === 1 ? 'neighbour' : 'neighbours'} highlighted. Press Escape to clear.`
             : 'No entity selected.'}
         </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={onResetLayout}
+            disabled={!hasOverrides(tracking)}
+            className="rounded-md border border-border px-3 py-1 text-sm disabled:opacity-50"
+          >
+            Reset layout
+          </button>
+          <span className="text-sm text-fg-muted">Drag a node with the pointer to move it.</span>
+        </div>
+        {layoutError && <p role="alert">{layoutError}</p>}
         <ExplorerSearch entities={searchable} onChoose={onChoose} />
         <ExplorerFilters
           counts={counts}
@@ -241,6 +384,7 @@ function ExplorerCanvasInner({ world }: { world: World }) {
         />
         <div
           data-testid="explorer-canvas"
+          data-moved-nodes={Object.keys(overrides.positions).length}
           data-selected-key={highlight?.selectedKey ?? ''}
           data-highlighted-nodes={highlight ? highlight.nodeKeys.size : 0}
           data-highlighted-edges={highlight ? highlight.edgeKeys.size : 0}
@@ -251,7 +395,9 @@ function ExplorerCanvasInner({ world }: { world: World }) {
             edges={edges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
-            nodesDraggable={false}
+            nodesDraggable
+            onNodesChange={onNodesChange}
+            onNodeDragStop={onNodeDragStop}
             nodesConnectable={false}
             fitView
             fitViewOptions={FIT_VIEW_OPTIONS}

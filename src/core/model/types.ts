@@ -109,6 +109,18 @@ export interface WorldMetadataPatch {
   readonly flowTypes?: readonly string[];
 }
 
+/** Manually moved nodes only: entity key to [x, y] (top-left, flow coordinates). */
+export type StoredPositions = Readonly<Record<string, readonly [number, number]>>;
+
+/** The layout overrides of one world (design 4.1). Revision 0 means nothing was ever stored. */
+export interface StoredLayout {
+  readonly worldId: string;
+  readonly positions: StoredPositions;
+  readonly revision: number;
+  /** The layout before the latest change. Absent until a change has replaced a stored layout. */
+  readonly previous?: { readonly positions: StoredPositions; readonly revision: number };
+}
+
 export type NewScenario = Omit<Scenario, 'revision'>;
 
 export interface ScenarioPatch {

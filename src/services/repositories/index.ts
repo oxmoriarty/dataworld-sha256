@@ -1,7 +1,9 @@
 export type { ScenarioRepository } from './ScenarioRepository';
+export type { LayoutRepository } from './LayoutRepository';
 export type { WorldRepository } from './WorldRepository';
 export type { ProvenanceEventFilter, ProvenanceRepository } from './ProvenanceRepository';
 
+import type { LayoutRepository } from './LayoutRepository';
 import type { ProvenanceRepository } from './ProvenanceRepository';
 import type { ScenarioRepository } from './ScenarioRepository';
 import type { WorldRepository } from './WorldRepository';
@@ -10,5 +12,6 @@ import type { WorldRepository } from './WorldRepository';
 export interface RepositorySet {
   readonly worlds: WorldRepository;
   readonly scenarios: ScenarioRepository;
+  readonly layouts: LayoutRepository;
   readonly provenance: ProvenanceRepository;
 }

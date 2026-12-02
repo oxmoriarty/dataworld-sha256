@@ -13,11 +13,13 @@ import type {
   ProvenanceEvent,
   Scenario,
   ScenarioChange,
+  StoredLayout,
   World,
   WorldSummary,
 } from '../../core/model/types';
 import {
   validateAnchorTx,
+  validateLayoutMoves,
   validateNewProvenanceEvent,
   validateNewScenario,
   validateNewWorld,
@@ -28,6 +30,7 @@ import {
 } from '../../core/model/validate';
 import { conflict, err, integrity, notFound, ok, validation } from '../../core/result';
 import type {
+  LayoutRepository,
   ProvenanceRepository,
   RepositorySet,
   ScenarioRepository,
@@ -44,6 +47,7 @@ interface State {
   readonly worlds: Map<string, World>;
   readonly scenarios: Map<string, Scenario>;
   readonly events: Map<string, ProvenanceEvent>;
+  readonly layouts: Map<string, StoredLayout>;
 }
 
 function withoutKeys<T extends object, K extends keyof T>(
@@ -113,6 +117,7 @@ function worldRepository(s: State): WorldRepository {
     },
     deleteWorld: (id) => {
       if (!s.worlds.delete(id)) return Promise.resolve(err(notFound('world', id)));
+      s.layouts.delete(id);
       for (const [sid, sc] of s.scenarios) if (sc.worldId === id) s.scenarios.delete(sid);
       for (const [eid, ev] of s.events) {
         if (ev.worldId === id) s.events.set(eid, frozenCopy({ ...ev, worldId: null }));
@@ -171,6 +176,58 @@ function scenarioRepository(s: State): ScenarioRepository {
     },
     deleteScenario: (id) =>
       Promise.resolve(s.scenarios.delete(id) ? ok(undefined) : err(notFound('scenario', id))),
+  };
+}
+
+function currentLayout(s: State, worldId: string): StoredLayout {
+  return (
+    s.layouts.get(worldId) ?? frozenCopy<StoredLayout>({ worldId, positions: {}, revision: 0 })
+  );
+}
+
+function layoutRepository(s: State): LayoutRepository {
+  /** Writes `positions` as the next revision, keeping the replaced stored layout as `previous`. */
+  const write = (cur: StoredLayout, positions: StoredLayout['positions']): StoredLayout => {
+    const next = frozenCopy<StoredLayout>({
+      worldId: cur.worldId,
+      positions,
+      revision: cur.revision + 1,
+      ...(cur.revision > 0
+        ? { previous: { positions: cur.positions, revision: cur.revision } }
+        : {}),
+    });
+    s.layouts.set(cur.worldId, next);
+    return next;
+  };
+  return {
+    getLayout: (worldId) =>
+      Promise.resolve(
+        s.worlds.has(worldId) ? ok(currentLayout(s, worldId)) : err(notFound('world', worldId)),
+      ),
+    applyLayout: (worldId, localMoves, expectedRevision) => {
+      const v = validateLayoutMoves(localMoves);
+      if (!v.ok) return Promise.resolve(v);
+      const world = s.worlds.get(worldId);
+      if (!world) return Promise.resolve(err(notFound('world', worldId)));
+      const known = new Set(world.entities.map((e) => e.key));
+      const issues = Object.keys(v.value).flatMap((k, i) =>
+        known.has(k) ? [] : [{ field: `moves[${String(i)}]`, issue: 'unknown_entity' }],
+      );
+      if (issues.length > 0) return Promise.resolve(err(validation(issues)));
+      const cur = currentLayout(s, worldId);
+      if (cur.revision !== expectedRevision) {
+        return Promise.resolve(err(conflict('layout', 'revision_mismatch')));
+      }
+      return Promise.resolve(ok(write(cur, { ...cur.positions, ...v.value })));
+    },
+    resetLayout: (worldId, expectedRevision) => {
+      if (!s.worlds.has(worldId)) return Promise.resolve(err(notFound('world', worldId)));
+      const cur = currentLayout(s, worldId);
+      if (cur.revision !== expectedRevision) {
+        return Promise.resolve(err(conflict('layout', 'revision_mismatch')));
+      }
+      return Promise.resolve(ok(write(cur, {})));
+    },
   };
 }
 
@@ -307,10 +364,12 @@ export function createInMemoryRepositories(options: InMemoryOptions = {}): Repos
     worlds: new Map(),
     scenarios: new Map(),
     events: new Map(),
+    layouts: new Map(),
   };
   return {
     worlds: worldRepository(state),
     scenarios: scenarioRepository(state),
+    layouts: layoutRepository(state),
     provenance: provenanceRepository(state),
   };
 }

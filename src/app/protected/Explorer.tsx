@@ -1,3 +1,4 @@
+import { useProtectedStores } from '../../state';
 import { Link } from '../router/Link';
 import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
 import { useSelectedWorld } from '../worlds/useSelectedWorld';
@@ -5,6 +6,7 @@ import { ExplorerCanvas } from './explorer/ExplorerCanvas';
 
 export default function ExplorerView() {
   const selected = useSelectedWorld();
+  const stores = useProtectedStores();
   return (
     <section aria-labelledby="view-title" className="space-y-4">
       <h1 id="view-title" className="text-2xl font-semibold">
@@ -36,7 +38,9 @@ export default function ExplorerView() {
               <p role="status">Loading world</p>
             )}
           </div>
-          {selected.status === 'ready' && <ExplorerCanvas world={selected.world} />}
+          {selected.status === 'ready' && (
+            <ExplorerCanvas world={selected.world} layouts={stores.repositories.layouts} />
+          )}
         </>
       )}
     </section>

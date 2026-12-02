@@ -11,6 +11,7 @@ import type {
   NewWorld,
   ReceiptUpdate,
   ScenarioPatch,
+  StoredPositions,
   VerificationCheck,
   WorldMetadataPatch,
 } from './types';
@@ -306,5 +307,27 @@ export function validateReceiptUpdate(input: unknown): Result<ReceiptUpdate, Val
   }
   oneOf(i, input, 'receipt', TERMINAL_RECEIPTS);
   pattern(i, input, 'blockNumber', DIGITS, 'invalid_number', true);
+  return i.result(input);
+}
+
+/** Node moves: an object of entity key to a pair of finite numbers. May be empty. */
+export function validateLayoutMoves(input: unknown): Result<StoredPositions, ValidationError> {
+  const i = new Issues();
+  if (!isObj(input)) {
+    i.add('moves', 'must_be_object');
+    return i.result(input);
+  }
+  for (const key of Object.keys(input)) {
+    const at = `moves[${String(Object.keys(input).indexOf(key))}]`;
+    if (key.length < 1 || key.length > KEY_MAX) i.add(at, 'invalid_key');
+    const pos = input[key];
+    if (
+      !Array.isArray(pos) ||
+      pos.length !== 2 ||
+      !pos.every((n) => typeof n === 'number' && Number.isFinite(n))
+    ) {
+      i.add(at, 'must_be_finite_pair');
+    }
+  }
   return i.result(input);
 }

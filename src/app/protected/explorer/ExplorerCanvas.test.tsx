@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { World } from '../../../core/model/types';
+import { createInMemoryRepositories } from '../../../adapters/memory/memoryRepositories';
 import { ExplorerCanvas, MINIMAP_MAX_NODES } from './ExplorerCanvas';
 import { Legend } from './Legend';
 import { buildTypeStyles } from './palette';
@@ -146,5 +147,73 @@ describe('selection', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(attr('data-selected-key')).toBe('');
     expect(attr('data-highlighted-nodes')).toBe('0');
+  });
+});
+
+describe('ExplorerCanvas layout overrides', () => {
+  const nodeEl = (key: string): HTMLElement => {
+    const el = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${key}"]`);
+    if (!el) throw new Error(`no node ${key}`);
+    return el;
+  };
+  const positionOf = (key: string): string => nodeEl(key).style.transform;
+
+  /** d3-drag reads `event.view`, which jsdom's MouseEvent constructor does not accept. */
+  function mouse(target: Element, type: string, x: number, y: number): void {
+    const e = new MouseEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true });
+    Object.defineProperty(e, 'view', { value: window });
+    fireEvent(target, e);
+  }
+
+  function drag(key: string, dx: number, dy: number): void {
+    const el = nodeEl(key);
+    mouse(el, 'mousedown', 10, 10);
+    mouse(el, 'mousemove', 10 + dx / 2, 10 + dy / 2);
+    mouse(el, 'mousemove', 10 + dx, 10 + dy);
+    mouse(el, 'mouseup', 10 + dx, 10 + dy);
+  }
+
+  it('starts with Reset layout disabled', () => {
+    render(<ExplorerCanvas world={world} />);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reset layout' }).disabled).toBe(
+      true,
+    );
+  });
+
+  it('keeps a dragged node where it was dropped and Reset layout restores the computed position', async () => {
+    const repos = createInMemoryRepositories();
+    const sample = {
+      ...world,
+      schemaVersion: 1,
+      flowTypes: [],
+      sourceLabel: 's',
+      isSynthetic: true,
+      entities: world.entities.map((e) => ({ ...e, attributes: {} })),
+      relationships: world.relationships.map((r) => ({ ...r, attributes: {} })),
+    } as unknown as World;
+    await repos.worlds.createWorld(sample);
+    render(<ExplorerCanvas world={sample} layouts={repos.layouts} />);
+    const before = positionOf('a');
+    act(() => {
+      drag('a', 120, 80);
+    });
+    const reset = screen.getByRole<HTMLButtonElement>('button', { name: 'Reset layout' });
+    await waitFor(() => {
+      expect(reset.disabled).toBe(false);
+    });
+    expect(positionOf('a')).not.toBe(before);
+    await waitFor(async () => {
+      const stored = await repos.layouts.getLayout('w');
+      expect(stored.ok && Object.keys(stored.value.positions)).toEqual(['a']);
+    });
+    fireEvent.click(reset);
+    await waitFor(() => {
+      expect(positionOf('a')).toBe(before);
+    });
+    expect(reset.disabled).toBe(true);
+    await waitFor(async () => {
+      const stored = await repos.layouts.getLayout('w');
+      expect(stored.ok && stored.value.positions).toEqual({});
+    });
   });
 });
