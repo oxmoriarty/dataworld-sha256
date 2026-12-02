@@ -31,6 +31,7 @@ import type { WorldRepository } from '../../../services/repositories';
 import { Link } from '../../router/Link';
 import { buttonClass, FormField, secondaryButtonClass } from '../../public/FormField';
 import { fieldsFor, SLOT_TITLES, withField, type AnyMapping, type SlotId } from './fields';
+import { ExportCsvButton } from './ExportCsvButton';
 import { IssueTable } from './IssueTable';
 import { MappingEditor } from './MappingEditor';
 import { PreviewPanel } from './PreviewPanel';
@@ -336,6 +337,7 @@ export function ImportFlow({
             Import another world
           </button>
         </div>
+        <ExportCsvButton world={created} />
       </section>
     );
   }

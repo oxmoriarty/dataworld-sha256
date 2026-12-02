@@ -60,12 +60,53 @@ function e2eEntry(): Plugin {
   };
 }
 
+/** The only sample files that are published. The README and anything else stay out of the output. */
+const SAMPLE_FILES: readonly string[] = ['entities.csv', 'relationships.csv'];
+const SAMPLE_DIR = path.resolve('src/data/sample');
+
+/**
+ * Publishes `src/data/sample/{entities,relationships}.csv` as plain files at `<base>samples/`
+ * (public by design, D5), and serves them in dev. They are fetched on demand by protected code, so
+ * no sample content enters a JavaScript chunk, and they are never precached (design 5.7).
+ */
+function sampleFiles(): Plugin {
+  let base = '/';
+  return {
+    name: 'dataworld:sample-files',
+    configResolved(config) {
+      base = config.base.endsWith('/') ? config.base : `${config.base}/`;
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const pathname = (req.url ?? '').split('?')[0] ?? '';
+        const prefix = `${base}samples/`;
+        const name = pathname.startsWith(prefix) ? pathname.slice(prefix.length) : '';
+        if (!SAMPLE_FILES.includes(name)) {
+          next();
+          return;
+        }
+        res.setHeader('content-type', 'text/csv; charset=utf-8');
+        res.end(fs.readFileSync(path.join(SAMPLE_DIR, name)));
+      });
+    },
+    generateBundle() {
+      for (const name of SAMPLE_FILES) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `samples/${name}`,
+          source: fs.readFileSync(path.join(SAMPLE_DIR, name)),
+        });
+      }
+    },
+  };
+}
+
 const shell = publicShellSelection();
 
 export default defineConfig(({ mode }) => {
   if (mode === 'e2e') {
     return {
-      plugins: [react(), tailwindcss(), e2eEntry()],
+      plugins: [react(), tailwindcss(), sampleFiles(), e2eEntry()],
       build: { sourcemap: false, outDir: 'dist-e2e' },
     };
   }
@@ -77,6 +118,7 @@ function productionConfig(): UserConfig {
     plugins: [
       react(),
       tailwindcss(),
+      sampleFiles(),
       shell.plugin,
       VitePWA({
         strategies: 'injectManifest',

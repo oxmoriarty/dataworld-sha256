@@ -5,6 +5,7 @@
  */
 import Papa from 'papaparse';
 import { MAX_COLUMNS, MAX_ROWS } from '../../core/ingest/limits';
+import { unguardCell } from '../../core/export/formulaGuard';
 import type { ImportRow, ImportTable } from '../../core/ingest/mapping';
 
 export type Delimiter = ',' | ';' | '\t' | '|';
@@ -204,7 +205,8 @@ export function parseCsvText(input: string, options: ParseOptions): ParseResult 
       skipEmptyLines: false,
       step: (result, parser) => {
         record++;
-        const cells = result.data;
+        // Undo the export formula guard (R-2.8 AC2). Cells of any other shape are unchanged.
+        const cells = result.data.map(unguardCell);
         for (const e of result.errors) {
           // Papa reports a per-row delimiter hint here; the delimiter is explicit, so skip it.
           if (e.type === 'Delimiter') continue;

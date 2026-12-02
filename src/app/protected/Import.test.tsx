@@ -47,6 +47,7 @@ describe('Import route', () => {
     expect(window.location.pathname).toBe('/login');
     expect(screen.queryByLabelText('Entities file (CSV)')).toBeNull();
     expect(screen.queryByRole('radio', { name: /Mode A/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Load sample/ })).toBeNull();
     expect(load).not.toHaveBeenCalled();
   });
 
@@ -54,6 +55,7 @@ describe('Import route', () => {
     setup(sessionActions.authenticated('u1'));
     expect(await screen.findByRole('heading', { level: 1, name: 'Import' })).toBeTruthy();
     expect(screen.getByLabelText('Entities file (CSV)')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Load sample \(synthetic data\)/ })).toBeTruthy();
     expect(screen.queryByText('Placeholder view. Not implemented yet.')).toBeNull();
   });
 

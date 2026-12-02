@@ -38,13 +38,10 @@ export interface TestSite {
   close: () => Promise<void>;
 }
 
-/** Copies a build (production by default) to a temp directory and adds one synthetic sample CSV. */
+/** Copies a build (production by default) to a temp directory. It holds the real `samples/*.csv`. */
 export function copyBuild(from: string = DIST): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-e2e-'));
   fs.cpSync(from, root, { recursive: true });
-  fs.mkdirSync(path.join(root, 'samples'));
-  fs.writeFileSync(path.join(root, 'samples', 'world-entities.csv'), 'id,name\n1,Synthetic\n');
-  fs.writeFileSync(path.join(root, 'samples', 'world-other.csv'), 'id,name\n2,Synthetic\n');
   return root;
 }
 

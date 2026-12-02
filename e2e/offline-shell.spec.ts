@@ -80,6 +80,15 @@ test('Test 2: the precache list holds only the public shell', async ({ page }) =
       );
     }
   }
+  // The sample CSVs are real files in the build and are not precached.
+  for (const name of ['entities.csv', 'relationships.csv']) {
+    expect(fs.existsSync(path.join(site.root, 'samples', name))).toBe(true);
+    expect(urls).not.toContain(`samples/${name}`);
+  }
+  expect(fs.readdirSync(path.join(site.root, 'samples')).sort()).toEqual([
+    'entities.csv',
+    'relationships.csv',
+  ]);
   // Protected chunks exist in the build but are absent from the list.
   expect(distFiles.some((f) => f.startsWith('Dashboard-'))).toBe(true);
   expect(urls).not.toContain(assetUrl(distFiles, 'Dashboard').slice(1));

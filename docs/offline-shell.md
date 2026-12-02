@@ -145,7 +145,11 @@ Mutation checks: making every window count as authenticated fails tests 3 and 4;
 - Protected bundles and samples are not available offline until an authenticated online load of
   the current version has happened. After an update they must be loaded again.
 - Service workers require HTTPS or localhost. The worker is registered in production builds only.
-- No sample CSVs exist yet; the `samples/` rule is tested with a synthetic file.
+- The sample CSVs are real files at `<base>samples/entities.csv` and `samples/relationships.csv`
+  (copied from `src/data/sample/` by the `dataworld:sample-files` plugin in `vite.config.ts`, also
+  in `build:e2e`; served in dev by middleware). They are not precached and are runtime-cached only
+  after an authenticated announce. `npm run check:chunks` fails when sample content is inside any
+  built script, a chunk holds a `src/data/sample/` module, or the precache list names a sample.
 - The Playwright suite runs in CI as a blocking step (`.github/workflows/ci.yml`). Locally:
   `npx playwright install chromium`, then `npm run test:e2e`.
 - The `inlineDynamicImports` deprecation warning from the plugin (see above).

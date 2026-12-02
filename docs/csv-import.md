@@ -103,3 +103,41 @@ code cannot reach (`check:boundaries`) and `scan:dist` rejects.
 - Confirm goes through `src/services/importer/commitImport.ts` into the `WorldRepository` from the
   protected stores bundle. That repository is in-memory, non-persistent and per signed-in user.
 - "Keep original CSV" is shown unchecked and disabled until P16.11.
+
+## Load sample (P3.6)
+
+- The Import page has a "Load sample (synthetic data)" button (`SampleLoader`). It calls
+  `src/services/importer/loadSample.ts`, which fetches `<BASE_URL>samples/entities.csv` and
+  `relationships.csv` on demand, parses them with the same `parseFile` as user files, applies the
+  header suggestions with `data_label` kept as an attribute column, validates, and stores the
+  world with `commitImport`. No entity is built by hand.
+- The world has `isSynthetic: true`, the name "Synthetic demo data: smartphone supply chain" and
+  `sourceLabel: 'Sample'` (`SAMPLE_SOURCE_LABEL`). The model has no location field, so
+  `sourceLabel` is how the sample is recognised (for the P3.7 badge).
+- Delivery decision: a Vite plugin copies only the two CSVs to `samples/` instead of importing
+  them with `?url`. Hashed asset URLs would not match the service worker's `samples/*.csv` rule and
+  would be emitted under `assets/`. The files are public by design (D5) and hold no user data.
+
+## Export CSV (P3.6)
+
+- "Export CSV" (after a world is created or the sample is loaded) downloads two files,
+  `<name>-entities.csv` and `<name>-relationships.csv`. It is a CSV export, not a backup.
+  Logic: `src/core/export/exportCsv.ts` (pure); download: `ExportCsvButton` and `downloadFile.ts`.
+- Columns: `id,type,name,description` then one column per attribute key (sample `data_label`
+  included), and `source id,destination id,relationship type,relationship id` then attribute
+  columns. `type` is the type label. Relationship keys are written as relationship ids.
+- Deterministic: World order, attribute columns in code-unit order, CRLF row endings, RFC 4180
+  quoting (comma, double quote, CR, LF), no timestamps. Header suggestions map every core column.
+- Formula guard (R-2.8 AC1): a cell starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'`.
+- Reversible round trip (R-2.8 AC2): the exporter also adds a `'` to a cell that is one or more
+  quotes followed by a trigger character (`'=x` is written `''=x`). The CSV reader
+  (`parseCsvText`, headers and cells) removes exactly one leading quote from a cell of that shape
+  (`/^'+[=+\-@\t\r]/`). Every other cell is untouched. So re-importing an export rebuilds the same
+  entities, relationships and attributes. Changed import behaviour: a user file whose cell is
+  `'=x`, `'-5` or `'@name` is now read as `=x`, `-5`, `@name`.
+- Not in the files: world id, name, source label, flow types, creation time, revision. A row
+  missing an attribute that other rows have is written with an empty value. An attribute key equal
+  to a core header (for example `id`) is renamed by the reader's duplicate-header rule and cannot
+  round-trip.
+- Tests: `src/adapters/csv/exportRoundTrip.test.ts` (fast-check export, read, map, validate,
+  build equals the original).

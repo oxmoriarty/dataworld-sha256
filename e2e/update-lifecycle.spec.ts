@@ -116,7 +116,7 @@ test('Test 6: cache lifecycle, version change and cleanup', async ({ page, conte
 
   // A signed-in window populates the runtime cache of version 1.
   await announceSession(page, true);
-  await page.evaluate(() => fetch('/samples/world-entities.csv').then((r) => r.text()));
+  await page.evaluate(() => fetch('/samples/entities.csv').then((r) => r.text()));
   await expect
     .poll(async () => (await cacheNames(page)).filter((n) => n.startsWith('dw-runtime-')).length)
     .toBe(1);
@@ -150,7 +150,7 @@ test('Test 6: cache lifecycle, version change and cleanup', async ({ page, conte
   await expect(page.getByRole('heading', { level: 1, name: 'Data World' })).toBeVisible();
   const missing = await page.evaluate(async () => {
     const results: number[] = [];
-    for (const url of ['/assets/never-cached-abc.js', '/samples/world-entities.csv']) {
+    for (const url of ['/assets/never-cached-abc.js', '/samples/entities.csv']) {
       results.push(
         await fetch(url).then(
           (r) => r.status,

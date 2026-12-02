@@ -224,3 +224,15 @@ describe('parseCsvText', () => {
     expect(out.relationships).toHaveLength(rel.table.rows.length);
   });
 });
+
+describe('export formula guard (R-2.8)', () => {
+  it('removes exactly one leading quote from cells of the guarded shape, headers included', () => {
+    const r = parseCsvText("'=h,b\r\n'=x,''-1\r\n'@a,'abc\r\n", { header: true });
+    if (!r.ok) throw new Error('parse failed');
+    expect(r.table.headers).toEqual(['=h', 'b']);
+    expect(r.table.rows.map((x) => x.cells)).toEqual([
+      ['=x', "'-1"],
+      ['@a', "'abc"],
+    ]);
+  });
+});

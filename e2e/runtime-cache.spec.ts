@@ -42,16 +42,16 @@ test('Test 3: runtime cache restrictions', async ({ page }) => {
 
   // Before an authenticated load, eligible requests are served but never stored.
   expect(await load(assetUrl(files, 'Explorer'))).toBe('loaded');
-  expect(await fetchStatus('/samples/world-other.csv')).toBe(200);
+  expect(await fetchStatus('/samples/relationships.csv')).toBe(200);
   expect(await runtimeUrls(page)).toEqual([]);
 
   // After an authenticated load, same-origin protected bundles and samples are cached.
   await announceSession(page, true);
   expect(await load(assetUrl(files, 'Dashboard'))).toBe('loaded');
-  expect(await fetchStatus('/samples/world-entities.csv')).toBe(200);
+  expect(await fetchStatus('/samples/entities.csv')).toBe(200);
   await expect
     .poll(async () => (await runtimeUrls(page)).sort())
-    .toEqual([assetUrl(files, 'Dashboard'), '/samples/world-entities.csv'].sort());
+    .toEqual([assetUrl(files, 'Dashboard'), '/samples/entities.csv'].sort());
 
   // Never cached, even when authenticated: API style paths, other origins, Supabase hosts,
   // query strings, wrong file types, and HTML served for a missing bundle.
@@ -72,7 +72,7 @@ test('Test 3: runtime cache restrictions', async ({ page }) => {
     'https://abc.supabase.co/rest/v1/worlds',
     'https://abc.supabase.co/auth/v1/token',
     `${external.origin}${assetUrl(files, 'Reports')}`,
-    `${external.origin}/samples/world-entities.csv`,
+    `${external.origin}/samples/entities.csv`,
     `${assetUrl(files, 'Reports')}?v=2`,
     '/assets/missing-chunk-abc123.js',
   ];
@@ -88,7 +88,7 @@ test('Test 3: runtime cache restrictions', async ({ page }) => {
 
   const all = await listCaches(page);
   expect((await runtimeUrls(page)).sort()).toEqual(
-    [assetUrl(files, 'Dashboard'), '/samples/world-entities.csv'].sort(),
+    [assetUrl(files, 'Dashboard'), '/samples/entities.csv'].sort(),
   );
   for (const entry of all) {
     expect(entry.url).not.toMatch(/auth|rest|rpc|storage|supabase|\?/);
@@ -98,8 +98,8 @@ test('Test 3: runtime cache restrictions', async ({ page }) => {
   // After sign-out the same eligible requests stop populating the cache.
   await announceSession(page, false);
   expect(await load(assetUrl(files, 'Reports'))).toBe('loaded');
-  expect(await fetchStatus('/samples/world-other.csv')).toBe(200);
+  expect(await fetchStatus('/samples/relationships.csv')).toBe(200);
   expect((await runtimeUrls(page)).sort()).toEqual(
-    [assetUrl(files, 'Dashboard'), '/samples/world-entities.csv'].sort(),
+    [assetUrl(files, 'Dashboard'), '/samples/entities.csv'].sort(),
   );
 });

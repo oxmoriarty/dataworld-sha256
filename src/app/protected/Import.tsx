@@ -1,6 +1,7 @@
 import { parseCsvFile } from '../../adapters/csv/parseInWorker';
 import { useProtectedStores } from '../../state';
 import { ImportFlow } from './import/ImportFlow';
+import { SampleLoader } from './import/SampleLoader';
 
 export default function ImportView() {
   const stores = useProtectedStores();
@@ -15,6 +16,11 @@ export default function ImportView() {
           then confirm.
         </p>
       </div>
+      <SampleLoader
+        key={`sample-${stores.userId}`}
+        repository={stores.repositories.worlds}
+        parseFile={(file, options) => parseCsvFile(file, options)}
+      />
       <ImportFlow
         key={stores.userId}
         repository={stores.repositories.worlds}
