@@ -98,7 +98,7 @@ Conventions
 
 - [x] P4.1 Iterative BFS (multi-source, parent pointers), shortest path, deterministic ordering.
   - Deps: P2.2. Req: R-3.3, R-6.2, R-6.3. Done when: hand-computed fixtures; fast-check oracle against naive DFS.
-- [ ] P4.2 Weak components, cycle detection, topological layering, degree stats.
+- [x] P4.2 Weak components, cycle detection, topological layering, degree stats.
   - Deps: P2.2. Req: R-3.3. Done when: unit tests, cyclic termination test.
 - [ ] P4.3 Benchmark fixtures at 500, 2,000 and 5,000 nodes and performance tests.
   - Deps: P4.1, P4.2. Req: R-3.3 AC3, R-6.8, R-4.10. Done when: timings recorded; thresholds enforced with margins.
