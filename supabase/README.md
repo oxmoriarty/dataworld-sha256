@@ -7,14 +7,15 @@ applies each migration by hand (design 5.13, R-14.6).
 
 Apply `supabase/migrations/` files in numeric order, one at a time, after review:
 
-| Order | File                           | Contents                                                                                                                  |
-| ----- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| 0001  | `0001_core_tables.sql`         | `worlds`, `entities`, `relationships`, `world_layouts`, `scenarios`, `scenario_results`, `impact_reports`                 |
-| 0002  | `0002_provenance_tables.sql`   | `provenance_events`, `anchor_transactions`, `verification_checks`                                                         |
-| 0003  | `0003_files_and_notices.sql`   | `source_files`, `world_backups`, `app_notices`                                                                            |
-| 0004  | `0004_grants_and_policies.sql` | Revokes, grants and RLS policies for every table                                                                          |
-| 0005  | `0005_triggers.sql`            | Trigger functions and triggers (revision, layout versioning, owner lock, import guard, transaction and file state guards) |
-| next  | (later tasks)                  | The Storage buckets and `storage.objects` policies. Each continues the numbering without gaps.                            |
+| Order | File                                    | Contents                                                                                                                  |
+| ----- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 0001  | `0001_core_tables.sql`                  | `worlds`, `entities`, `relationships`, `world_layouts`, `scenarios`, `scenario_results`, `impact_reports`                 |
+| 0002  | `0002_provenance_tables.sql`            | `provenance_events`, `anchor_transactions`, `verification_checks`                                                         |
+| 0003  | `0003_files_and_notices.sql`            | `source_files`, `world_backups`, `app_notices`                                                                            |
+| 0004  | `0004_grants_and_policies.sql`          | Revokes, grants and RLS policies for every table                                                                          |
+| 0005  | `0005_triggers.sql`                     | Trigger functions and triggers (revision, layout versioning, owner lock, import guard, transaction and file state guards) |
+| 0006  | `0006_storage_buckets_and_policies.sql` | Private buckets `source-csv` and `backups`, `storage.objects` policies (reserve-then-upload)                              |
+| next  | (later tasks)                           | Each continues the numbering without gaps.                                                                                |
 
 Every table has Row Level Security enabled in the file that creates it, so no table is readable
 through the API until 0004 adds grants and policies. `npm run check:migrations` checks
@@ -71,6 +72,37 @@ Deviations from the illustrative text in design 4.3 (all tighten it, none widens
 No `SECURITY DEFINER` function exists. These files have not been executed against a database in
 this repository (no Postgres here). The access-control suite (P16.4) runs them against the owner's
 project.
+
+## Storage (0006, design 4.4)
+
+Buckets: `source-csv` (private, 10 MiB, `text/csv`, `text/plain`, `application/vnd.ms-excel`) and
+`backups` (private, 50 MiB, `application/json`, `application/gzip`). Policies on `storage.objects`
+are `TO authenticated` only: select and delete in the caller's own folder
+(`(storage.foldername(name))[1] = (select auth.uid())::text`), and insert only in the own folder
+when a `source_files` (bucket `source-csv`) or `world_backups` (bucket `backups`) row for exactly
+that path exists, owned by the caller, in `upload_state = 'reserved'`. No UPDATE policy, so no
+overwrite or upsert. `scripts/storage-migration.repo.test.ts` checks this against the SQL.
+
+Deviations from the illustrative SQL in design 4.4 (both tighten it):
+
+- The insert policy pairs each bucket with its own table (a `backups` object needs a
+  `world_backups` row, not a `source_files` row) and requires `upload_state = 'reserved'`.
+- Bucket rows use `on conflict (id) do update` so the migration can be re-applied and keeps the
+  buckets private with the documented limits.
+
+Sources consulted (supabase.com docs, fetched when 0006 was written):
+
+| Page                                            | Confirmed                                                                                                                                                       | Not confirmed                                                                       |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `/docs/guides/storage/security/access-control`  | Policies on `storage.objects` govern all file operations; upload needs only INSERT; upsert needs SELECT and UPDATE; `create policy ... to authenticated` syntax | That RLS is already on for `storage.objects` (implied: no uploads without policies) |
+| `/docs/guides/storage/schema/helper-functions`  | `storage.foldername(name)` returns the folder array, `[1]` is the first segment                                                                                 |                                                                                     |
+| `/docs/guides/storage/buckets/creating-buckets` | `insert into storage.buckets (id, name, public)` is the SQL way; size and MIME restrictions exist per bucket                                                    | `on conflict do update` support for every Storage release                           |
+| `/docs/guides/storage/schema/design`            | Columns `public`, `file_size_limit` (bigint), `allowed_mime_types` (text[]); schema is otherwise read-only                                                      |                                                                                     |
+| `/docs/guides/storage/uploads/file-limits`      | Free plan global limit at most 50 MB; a bucket limit cannot exceed the global limit                                                                             | The current default of the global setting; the owner checks it in P16.5             |
+
+Design 4.4 and the documentation agree. The owner confirms in P16.5 that the Global file size limit
+is 50 MB, that the SQL editor can write to `storage.buckets`, and that a request with only the
+publishable key is refused. The Storage API checks the declared MIME type, not file content.
 
 ## Optional fallback (outside `migrations/`)
 
