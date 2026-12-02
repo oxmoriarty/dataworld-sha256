@@ -196,6 +196,12 @@ Checks with a CSS override in the page, first pan fps:
 
 Dash count drives the cost, and stroke width does not. The fix keeps the dash pattern, width and
 colour, so every non-colour cue of R-4.8 stays. `src/index.css` promotes `.react-flow__viewport`
-to its own compositor layer while a scenario is active, so a pan moves rasterised tiles instead
-of rasterising the dashed edges again. After the fix the first pan runs at 51.5 fps, then 60 and 60. Zoom stays at 60 fps. Selection (median 207 ms) and the view toggle (164 ms to original,
-205 ms to simulated) are unchanged.
+to its own compositor layer only while a scenario is active and the pane is being dragged
+(`[data-scenario-active='true'] .react-flow__pane.dragging .react-flow__viewport`), so a pan moves
+rasterised tiles instead of rasterising the dashed edges again.
+
+The first version of the fix applied `will-change: transform` for as long as a scenario was active.
+It lifted the first pan, but at 2,000 nodes it made zoom out extremely slow (see
+[graph-performance.md](graph-performance.md)), so it was scoped to the drag. After the scoped fix
+at 500 nodes the pan runs at 52.7, 59.1 and 60 fps, zoom at 60, 60 and 60 fps. Selection (median
+202 ms) and the view toggle (172 ms to original, 222 ms to simulated) are unchanged within noise.

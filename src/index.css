@@ -51,8 +51,11 @@
  * stroke much more slowly than a solid one, and without a compositor layer the browser
  * re-rasterises the newly exposed edges on every pan frame (about 21 fps on 500 nodes and
  * 1,500 edges). Promoting the viewport to its own layer lets the pan move already rasterised
- * tiles on the compositor. See docs/explorer-performance.md.
+ * tiles on the compositor. The hint is applied only while the pane is being dragged (React
+ * Flow's `.dragging` class): left on permanently it made zoom out at 2,000 nodes take 13 to
+ * 207 s per step, because the layer was re-rasterised at every scale. See
+ * docs/explorer-performance.md and docs/graph-performance.md.
  */
-[data-scenario-active='true'] .react-flow__viewport {
+[data-scenario-active='true'] .react-flow__pane.dragging .react-flow__viewport {
   will-change: transform;
 }

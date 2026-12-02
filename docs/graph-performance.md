@@ -153,8 +153,10 @@ runs it on the main thread. No optimisation was applied.
 ## Explorer with a scenario applied (P7.8, R-4.10)
 
 Command: `npm run bench:explorer` (`e2e/explorer-scale.spec.ts`), run after the viewport compositor
-fix in commit `2872c5a` (`will-change: transform` on `.react-flow__viewport` while a scenario is
-active). These are browser results. The Node results are in the sections above and in the next
+fix, scoped to the pane drag (`will-change: transform` on `.react-flow__viewport` only while a
+scenario is active and the pane has React Flow's `.dragging` class; the first version in commit
+`2872c5a` applied it for the whole time a scenario was active, and the numbers in the 2,000 node
+section below were taken with that version except where marked "after the scoped fix"). These are browser results. The Node results are in the sections above and in the next
 section; the two are not comparable. Methods for the 500 and 2,000 node plain Explorer runs are in
 [explorer-performance.md](explorer-performance.md).
 
@@ -185,14 +187,14 @@ next frame is painted.
 
 ### 500 nodes, scenario applied (Chromium)
 
-| Measure                   | Result                                                    |
-| ------------------------- | --------------------------------------------------------- |
-| Open to first styled node | 6.6 s                                                     |
-| Pan, 3 recorded runs      | 51.4, 60, 60 fps (first run p95 gap 33.4 ms, max 66.7 ms) |
-| Zoom, 3 recorded runs     | 60, 60, 60 fps (max gap 16.8 ms)                          |
-| Selection with inspector  | median 214.7 ms, max 303.3 ms (6 samples)                 |
-| Toggle to Original        | median 162.4 ms, max 175.2 ms                             |
-| Toggle to Simulated       | median 204.7 ms, max 289.8 ms                             |
+| Measure                   | Result                                                     |
+| ------------------------- | ---------------------------------------------------------- |
+| Open to first styled node | 6.6 s                                                      |
+| Pan, 3 recorded runs      | 52.7, 59.1, 60 fps (first run p95 gap 33.4 ms, max 100 ms) |
+| Zoom, 3 recorded runs     | 60, 60, 60 fps (max gap 16.8 ms)                           |
+| Selection with inspector  | median 214.7 ms, max 303.3 ms (6 samples)                  |
+| Toggle to Original        | median 162.4 ms, max 175.2 ms                              |
+| Toggle to Simulated       | median 204.7 ms, max 289.8 ms                              |
 
 The first recorded pan is the first pan after a warm-up pan and zoom. It is above 30 fps. Before the
 fix the first pan ran at 21.0 to 22.9 fps (see explorer-performance.md). The 500-node test asserts
@@ -248,12 +250,31 @@ each new scale. With the layer removed, the same gesture ran at under 1 s per st
 
 This replaces the earlier statement in this document that removing `will-change` did not change the
 per-step cost. That short check did not cover the zoom-out half of the gesture at this depth. The
-evidence therefore points at `will-change: transform` (commit `2872c5a`) as the cause of the slow
-zoom out with a scenario at 2,000 nodes. No production change was made: removing it would give up the
-pan gain it was added for (21 to 23 fps before the fix at 500 nodes, 52 to 60 fps after), and pan with
-the layer removed was not re-measured at 2,000 nodes. A fix that keeps the pan gain (for example
-applying the hint only during a pan, or only below a node count) needs its own measurement at 500 and
-2,000 nodes. Zoom of this kind is not covered by an R-4.10 target at 2,000 nodes.
+evidence pointed at the permanent `will-change: transform` (commit `2872c5a`) as the cause of the
+slow zoom out with a scenario at 2,000 nodes.
+
+#### After the scoped fix (will-change only while the pane is dragged)
+
+Change: `src/index.css` selector is now
+`[data-scenario-active='true'] .react-flow__pane.dragging .react-flow__viewport`. Between drags
+`will-change` is `auto`, so wheel zoom no longer runs on a promoted layer. All scenario indicators
+and non-colour cues are unchanged. Same environment, `--grep` runs of the two scenario tests.
+
+| Measure (after scoped fix)        | 500 nodes                 | 2,000 nodes                    |
+| --------------------------------- | ------------------------- | ------------------------------ |
+| Pan, 3 recorded runs              | 52.7, 59.1, 60 fps        | 11.8, 14.5, 58.5 fps           |
+| Zoom, 3 recorded runs             | 60, 60, 60 fps (25 steps) | 58.3, 58.7, 58.4 fps (5 steps) |
+| Zoom max frame gap                | 16.8 ms                   | 50 ms                          |
+| Selection with inspector (median) | 201.7 ms                  | 1,140.6 ms                     |
+| Toggle to Original / Simulated    | 172 / 222 ms (median)     | 502 / 506 ms (median)          |
+
+Result: the 500 node first pan stays at 52.7 fps (R-4.10 AC2 asks for 30; the test asserts it on all
+six runs and passed). The 2,000 node zoom completes at about 58 fps, with each of the three recorded
+zooms taking about 5 s, where the permanent layer gave 13 to 207 s per zoom-out step in the trace. The 2,000 node test took 3.8 min in total, including a 147 s open. The 2,000 node first
+pans (11.8 and 14.5 fps) are about the same as with the permanent layer (12.9 and 16.3 fps), so the
+scoping costs nothing measurable there. R-4.10 sets no pan target at 2,000 nodes. The earlier 2,000
+node figures above (zoom 56.6 to 57.3 fps) were taken with the permanent layer and only at 5 steps.
+The zoom trace was not repeated after the fix; the end-to-end test timings are the evidence.
 
 Not covered: a mid-range laptop, headed Chromium, other browsers, other scenario shapes.
 
