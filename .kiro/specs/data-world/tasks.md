@@ -96,7 +96,7 @@ Conventions
 
 ## P4. Graph processing and algorithms (M4)
 
-- [ ] P4.1 Iterative BFS (multi-source, parent pointers), shortest path, deterministic ordering.
+- [x] P4.1 Iterative BFS (multi-source, parent pointers), shortest path, deterministic ordering.
   - Deps: P2.2. Req: R-3.3, R-6.2, R-6.3. Done when: hand-computed fixtures; fast-check oracle against naive DFS.
 - [ ] P4.2 Weak components, cycle detection, topological layering, degree stats.
   - Deps: P2.2. Req: R-3.3. Done when: unit tests, cyclic termination test.
