@@ -355,6 +355,23 @@ describe('Explorer scenario reset (R-6.6 AC2)', () => {
     spy.mockRestore();
   });
 
+  it('moves focus to the heading when the shortcut resets while the button has focus', async () => {
+    await shown();
+    resetButton().focus();
+    press({}, resetButton());
+    expectBaseline();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Explorer' }));
+  });
+
+  it('leaves focus where it is when the shortcut resets from elsewhere', async () => {
+    await shown();
+    const radio = screen.getByRole('radio', { name: 'Original' });
+    radio.focus();
+    press({}, radio);
+    expectBaseline();
+    expect(document.activeElement).not.toBe(screen.getByRole('heading', { name: 'Explorer' }));
+  });
+
   it('resets from the Original compare view too, and a later run starts on Simulated', async () => {
     const user = userEvent.setup();
     setup();

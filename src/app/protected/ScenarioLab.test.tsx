@@ -227,6 +227,26 @@ describe('Scenario Lab', () => {
     expect(current().scenario.getState().activeRun).toBeNull();
   });
 
+  it('does not reset while typing in the entity search box', async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByTestId('no-world');
+    await add(small);
+    await pick(user, /Alpha \(a\)/);
+    await user.click(screen.getByRole('button', { name: 'Run scenario' }));
+    await screen.findByTestId('scenario-result');
+    await user.click(screen.getByLabelText('Find entity'));
+    await user.keyboard('{Alt>}{Shift>}r{/Shift}{/Alt}');
+    expect(screen.getByTestId('scenario-result')).toBeTruthy();
+    expect(current().scenario.getState().activeRun).not.toBeNull();
+    // From a checkbox the shortcut still works.
+    screen.getByRole('checkbox', { name: 'supplies' }).focus();
+    await user.keyboard('{Alt>}{Shift>}r{/Shift}{/Alt}');
+    await waitFor(() => {
+      expect(current().scenario.getState().activeRun).toBeNull();
+    });
+  });
+
   it('recomputes when a flow type is toggled and lists the excluded types', async () => {
     const user = userEvent.setup();
     setup();
