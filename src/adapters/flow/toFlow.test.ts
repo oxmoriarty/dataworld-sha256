@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Entity, Relationship } from '../../core/model/types';
-import { EMPTY_VIEW_STATE, toFlow, type FlowGraph, type FlowViewState } from './index';
+import { EMPTY_VIEW_STATE, layoutWorld, toFlow, type FlowGraph, type FlowViewState } from './index';
 
 const ent = (key: string, type = 'site'): Entity => ({
   key,
@@ -160,6 +160,15 @@ describe('toFlow', () => {
     expect(toFlow(world([ent('a')], [rel('r', 'a', 'zz')]), null, EMPTY_VIEW_STATE, null).ok).toBe(
       false,
     );
+  });
+
+  it('gives the same result with a precomputed layoutWorld layout', () => {
+    const w = dag();
+    const layout = layoutWorld(w);
+    if (!layout.ok) throw new Error('expected ok');
+    const v = view({ hiddenEntityTypes: new Set(['hub']) });
+    expect(toFlow(w, null, v, null, layout.value)).toEqual(toFlow(w, null, v, null));
+    expect(layoutWorld(world([ent('a')], [rel('r', 'a', 'zz')])).ok).toBe(false);
   });
 
   it('handles an empty world', () => {

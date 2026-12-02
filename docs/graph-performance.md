@@ -98,9 +98,9 @@ hardware before relying on it.
 
 ## What is not covered
 
-- **R-4.10 rendering.** The 500 / 1,500 and 2,000 / 6,000 fixtures exist and are tested, but frame
-  rate and interaction latency need the P5 Explorer and are measured in P5.8. No rendering result
-  is reported here.
+- **R-4.10 rendering.** The 500 / 1,500 and 2,000 / 6,000 fixtures exist and are tested. Frame
+  rate and interaction latency in the Explorer are measured in P5.8 and recorded in
+  [explorer-performance.md](explorer-performance.md), not here.
 - **P7 propagation.** These numbers cover reusable traversal (`bfs`, `disruptionReach`,
   `shortestPath`, structure functions). Full propagation (affected relationships with alternative
   suppliers, substitute paths and retained upstream paths) is P7 work and needs its own

@@ -23,6 +23,7 @@ import {
   countTypes,
   effectiveOverrides,
   hasOverrides,
+  layoutWorld,
   recordMove,
   resetAll,
   resetFilters,
@@ -46,6 +47,13 @@ import { TypeStylesContext } from './TypeStylesContext';
 
 /** The minimap is drawn only up to this many nodes (design 8). */
 export const MINIMAP_MAX_NODES = 1000;
+
+/**
+ * Above this many rendered nodes (after filters) the Explorer asks for a filter instead of
+ * drawing (R-4.10). A technical safeguard for browser rendering: the same for every user and
+ * world, never a limit on world size, saving or exporting.
+ */
+export const RENDER_THRESHOLD = 2000;
 
 const NODE_TYPES = { entity: EntityNode };
 const EDGE_TYPES = { rel: RelationshipEdge };
@@ -139,12 +147,33 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
   // Layout is computed over the full graph inside toFlow, so filtering never moves nodes.
   // Overrides sit on top of the computed layout, so they survive filtering and selection.
   const overrides = useMemo(() => effectiveOverrides(tracking), [tracking]);
-  const graph = useMemo(() => toFlow(world, overrides, filters, null), [world, overrides, filters]);
   // Search only offers entities that are currently visible (hidden ones are excluded).
   const searchable = useMemo(
     () => world.entities.filter((e) => !filters.hiddenEntityTypes.has(e.type)),
     [world, filters.hiddenEntityTypes],
   );
+  // Above the render threshold nothing is laid out or drawn, so the panel appears at once.
+  const tooLarge = searchable.length > RENDER_THRESHOLD;
+  // The layout depends only on the world, so filters, selection and drags reuse it. A world above
+  // the threshold is never laid out whole: once filters bring it under, only the shown entities
+  // are laid out, so the remaining nodes may move when entity type filters change.
+  const wholeWorldTooLarge = world.entities.length > RENDER_THRESHOLD;
+  const layout = useMemo(() => {
+    if (tooLarge) return null;
+    if (!wholeWorldTooLarge) return layoutWorld(world);
+    const shown = new Set(searchable.map((e) => e.key));
+    return layoutWorld({
+      entities: searchable,
+      relationships: world.relationships.filter(
+        (r) => shown.has(r.source) && shown.has(r.destination),
+      ),
+    });
+  }, [tooLarge, wholeWorldTooLarge, world, searchable]);
+  const graph = useMemo(() => {
+    if (!layout) return null;
+    if (!layout.ok) return layout;
+    return toFlow(world, overrides, filters, null, layout.value);
+  }, [layout, world, overrides, filters]);
   const styles = useMemo(() => {
     const types = new Map<string, string>();
     for (const e of world.entities) types.set(e.type, e.typeLabel);
@@ -161,7 +190,7 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
 
   const baseNodes = useMemo<Node[]>(
     () =>
-      graph.ok
+      graph?.ok
         ? graph.value.nodes.map((n) => ({
             id: n.id,
             type: 'entity',
@@ -177,7 +206,7 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
   );
   const baseEdges = useMemo<Edge[]>(
     () =>
-      graph.ok
+      graph?.ok
         ? graph.value.edges.map((e) => ({
             id: e.id,
             type: 'rel',
@@ -194,6 +223,7 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
   // Selection is separate from layout: positions come from baseNodes and never change here.
   // The index covers only visible entities and relationships, so highlights match the screen.
   const index = useMemo(() => {
+    if (tooLarge) return null;
     const visible = new Set(searchable.map((e) => e.key));
     const built = buildGraph({
       ...world,
@@ -206,7 +236,7 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
       ),
     });
     return built.ok ? built.value.index : null;
-  }, [world, searchable, filters.hiddenRelationshipTypes]);
+  }, [tooLarge, world, searchable, filters.hiddenRelationshipTypes]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const highlight = useMemo(
     () => (index ? computeHighlight(index, selectedKey) : null),
@@ -340,7 +370,7 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
     setSelectedKey(null);
   }, []);
 
-  if (!graph.ok) {
+  if (graph && !graph.ok) {
     return <p role="alert">This world cannot be drawn: {graph.error.message}</p>;
   }
 
@@ -348,8 +378,11 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
     <TypeStylesContext.Provider value={styles}>
       <div className="space-y-3">
         <p data-testid="canvas-counts" className="text-sm text-fg-muted">
-          Showing {nodes.length} entities and {edges.length} relationships.
-          {nodes.length !== world.entities.length || edges.length !== world.relationships.length
+          {tooLarge
+            ? `Not drawn: ${String(searchable.length)} entities match the current filters.`
+            : `Showing ${String(nodes.length)} entities and ${String(edges.length)} relationships.`}
+          {!tooLarge &&
+          (nodes.length !== world.entities.length || edges.length !== world.relationships.length)
             ? ` Filtered from ${String(world.entities.length)} entities and ${String(world.relationships.length)} relationships.`
             : ''}
         </p>
@@ -398,42 +431,66 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
             setFilters(resetFilters);
           }}
         />
-        <div
-          data-testid="explorer-canvas"
-          onKeyDown={onCanvasKeyDown}
-          data-moved-nodes={Object.keys(overrides.positions).length}
-          data-selected-key={highlight?.selectedKey ?? ''}
-          data-highlighted-nodes={highlight ? highlight.nodeKeys.size : 0}
-          data-highlighted-edges={highlight ? highlight.edgeKeys.size : 0}
-          className="h-[60vh] min-h-80 rounded-md border border-border bg-surface-subtle"
-        >
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={NODE_TYPES}
-            edgeTypes={EDGE_TYPES}
-            nodesDraggable
-            nodesFocusable
-            edgesFocusable={false}
-            onNodesChange={onNodesChange}
-            onNodeDragStop={onNodeDragStop}
-            nodesConnectable={false}
-            fitView
-            fitViewOptions={FIT_VIEW_OPTIONS}
-            minZoom={0.05}
-            maxZoom={2}
-            onNodeClick={onNodeClick}
-            onPaneClick={onPaneClick}
-            onlyRenderVisibleElements
-            proOptions={{ hideAttribution: true }}
+        {tooLarge ? (
+          <div
+            data-testid="explorer-too-large"
+            role="region"
+            aria-labelledby="too-large-title"
+            className="space-y-2 rounded-md border border-border bg-surface-subtle p-4"
           >
-            <Background />
-            <Controls showInteractive={false} />
-            {nodes.length <= MINIMAP_MAX_NODES && (
-              <MiniMap pannable zoomable ariaLabel="Minimap" nodeColor={minimapColor} />
-            )}
-          </ReactFlow>
-        </div>
+            <h3 id="too-large-title" className="font-semibold">
+              Too large to draw, apply a filter
+            </h3>
+            <p className="max-w-prose text-sm">
+              {String(searchable.length)} entities match the current filters. The Explorer draws up
+              to {String(RENDER_THRESHOLD)} entities at a time. Hide some entity types above to
+              bring the count down, and the graph is drawn. Laying out a large selection takes time,
+              and the page can stop responding for a while. A few hundred entities draw in seconds;
+              2,000 can take minutes.
+            </p>
+            <p className="max-w-prose text-sm text-fg-muted">
+              This is a rendering safeguard for the browser, the same for everyone. It is not a
+              limit on world size. Your world is complete. Saving and exporting are not affected.
+            </p>
+          </div>
+        ) : (
+          <div
+            data-testid="explorer-canvas"
+            onKeyDown={onCanvasKeyDown}
+            data-moved-nodes={Object.keys(overrides.positions).length}
+            data-selected-key={highlight?.selectedKey ?? ''}
+            data-highlighted-nodes={highlight ? highlight.nodeKeys.size : 0}
+            data-highlighted-edges={highlight ? highlight.edgeKeys.size : 0}
+            className="h-[60vh] min-h-80 rounded-md border border-border bg-surface-subtle"
+          >
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={NODE_TYPES}
+              edgeTypes={EDGE_TYPES}
+              nodesDraggable
+              nodesFocusable
+              edgesFocusable={false}
+              onNodesChange={onNodesChange}
+              onNodeDragStop={onNodeDragStop}
+              nodesConnectable={false}
+              fitView
+              fitViewOptions={FIT_VIEW_OPTIONS}
+              minZoom={0.05}
+              maxZoom={2}
+              onNodeClick={onNodeClick}
+              onPaneClick={onPaneClick}
+              onlyRenderVisibleElements
+              proOptions={{ hideAttribution: true }}
+            >
+              <Background />
+              <Controls showInteractive={false} />
+              {nodes.length <= MINIMAP_MAX_NODES && (
+                <MiniMap pannable zoomable ariaLabel="Minimap" nodeColor={minimapColor} />
+              )}
+            </ReactFlow>
+          </div>
+        )}
         <Legend styles={styles} />
       </div>
     </TypeStylesContext.Provider>

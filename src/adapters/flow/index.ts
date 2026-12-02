@@ -1,6 +1,6 @@
 export * from './types';
 export { computeLayout, NODE_HEIGHT, NODE_WIDTH } from './layout';
-export { toFlow } from './toFlow';
+export { layoutWorld, toFlow, type WorldLayout } from './toFlow';
 export { computeHighlight, type Highlight } from './highlight';
 export {
   DEFAULT_SEARCH_LIMIT,

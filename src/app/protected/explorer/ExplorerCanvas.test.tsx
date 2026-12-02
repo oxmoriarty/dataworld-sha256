@@ -4,10 +4,16 @@ import axe from 'axe-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { World } from '../../../core/model/types';
 import { createInMemoryRepositories } from '../../../adapters/memory/memoryRepositories';
-import { ExplorerCanvas, MINIMAP_MAX_NODES } from './ExplorerCanvas';
+import * as flow from '../../../adapters/flow';
+import { ExplorerCanvas, MINIMAP_MAX_NODES, RENDER_THRESHOLD } from './ExplorerCanvas';
 import { Legend } from './Legend';
 import { buildTypeStyles } from './palette';
 import { LABEL_ZOOM_THRESHOLD, labelsVisibleAt } from './RelationshipEdge';
+
+vi.mock('../../../adapters/flow', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../adapters/flow')>();
+  return { ...actual, layoutWorld: vi.fn(actual.layoutWorld) };
+});
 
 beforeAll(() => {
   class RO {
@@ -87,6 +93,76 @@ describe('canvas thresholds', () => {
     expect(labelsVisibleAt(0.59)).toBe(false);
     expect(labelsVisibleAt(0.6)).toBe(true);
     expect(labelsVisibleAt(1)).toBe(true);
+  });
+});
+
+describe('render threshold', () => {
+  it('draws at the threshold and shows the safeguard panel one entity above', () => {
+    expect(RENDER_THRESHOLD).toBe(2000);
+    const at = render(<ExplorerCanvas world={worldOf(RENDER_THRESHOLD)} />);
+    expect(screen.queryByTestId('explorer-too-large')).toBeNull();
+    expect(screen.getByTestId('explorer-canvas')).toBeTruthy();
+    at.unmount();
+    render(<ExplorerCanvas world={worldOf(RENDER_THRESHOLD + 1)} />);
+    const panel = screen.getByTestId('explorer-too-large');
+    expect(panel.textContent).toContain('Too large to draw, apply a filter');
+    expect(panel.textContent).toContain('rendering safeguard');
+    expect(panel.textContent).toContain('same for everyone');
+    expect(screen.queryByTestId('explorer-canvas')).toBeNull();
+    // Filters and Reset layout stay on the page.
+    expect(screen.getByRole('button', { name: 'Reset layout' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Entity types' })).toBeTruthy();
+  });
+
+  it('draws again once filters bring the count to the threshold', () => {
+    const w = worldOf(RENDER_THRESHOLD + 1);
+    const mixed = {
+      ...w,
+      entities: w.entities.map((e, i) =>
+        i < 10 ? { ...e, type: 'extra', typeLabel: 'Extra' } : e,
+      ),
+    } as World;
+    render(<ExplorerCanvas world={mixed} />);
+    expect(screen.getByTestId('explorer-too-large')).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Extra/ }));
+    expect(screen.queryByTestId('explorer-too-large')).toBeNull();
+    expect(screen.getByTestId('explorer-canvas')).toBeTruthy();
+  });
+
+  it('lays out the whole world at or under the threshold and only shown entities above it', () => {
+    const layoutSpy = vi.mocked(flow.layoutWorld);
+    layoutSpy.mockClear();
+    render(<ExplorerCanvas world={worldOf(RENDER_THRESHOLD)} />);
+    expect(layoutSpy).toHaveBeenCalledTimes(1);
+    expect(layoutSpy.mock.calls[0]?.[0].entities).toHaveLength(RENDER_THRESHOLD);
+    cleanup();
+
+    const w = worldOf(RENDER_THRESHOLD + 11);
+    const mixed = {
+      ...w,
+      entities: w.entities.map((e, i) =>
+        i < 10 ? { ...e, type: 'extra', typeLabel: 'Extra' } : e,
+      ),
+      relationships: [
+        { key: 'r0', id: 'r0', source: 'e0', destination: 'e20', type: 'x', typeLabel: 'x' },
+        { key: 'r1', id: 'r1', source: 'e20', destination: 'e21', type: 'x', typeLabel: 'x' },
+      ],
+    } as unknown as World;
+    layoutSpy.mockClear();
+    render(<ExplorerCanvas world={mixed} />);
+    // Too large: nothing is laid out.
+    expect(layoutSpy).not.toHaveBeenCalled();
+    // Hiding 'thing' leaves 10 entities; layout covers only those, and no relationship survives.
+    fireEvent.click(screen.getByRole('checkbox', { name: /Thing/ }));
+    expect(layoutSpy).toHaveBeenCalledTimes(1);
+    const input = layoutSpy.mock.calls[0]?.[0];
+    expect(input?.entities).toHaveLength(10);
+    expect(input?.entities.every((e) => e.type === 'extra')).toBe(true);
+    expect(input?.relationships).toHaveLength(0);
+    layoutSpy.mockClear();
+    // Showing all again goes back over the threshold: no layout.
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(layoutSpy).not.toHaveBeenCalled();
   });
 });
 

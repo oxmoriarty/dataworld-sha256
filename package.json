@@ -17,6 +17,7 @@
     "test:e2e": "playwright test",
     "bench:graph": "vitest run --config vitest.bench.config.ts",
     "bench:graph:browser": "playwright test e2e/graph-bench.spec.ts",
+    "bench:explorer": "DW_BENCH_EXPLORER=1 playwright test e2e/explorer-scale.spec.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:boundaries": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/check-boundaries.ts",

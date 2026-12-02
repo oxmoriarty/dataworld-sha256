@@ -119,7 +119,7 @@ Conventions
   - Deps: P5.2, P1.4. Req: R-4.2 AC4. Done when: overrides applied on top of the computed layout; reset removes them; unit tests for override bookkeeping.
 - [x] P5.7 Keyboard navigation and accessible names; help popover.
   - Deps: P5.3. Req: R-4.9, R-1.5. Done when: Playwright keyboard-only selection; axe clean.
-- [ ] P5.8 Scale handling and benchmarks at 500 and 2,000 nodes (visible-only rendering, edge-label threshold, "too large to draw" panel worded as a rendering safeguard).
+- [x] P5.8 Scale handling and benchmarks at 500 and 2,000 nodes (visible-only rendering, edge-label threshold, "too large to draw" panel worded as a rendering safeguard). Known limits: opening a 2,000-node world freezes the tab for about 139 s (layout on the main thread) and R-4.10 AC2 is unverified on a laptop; see docs/explorer-performance.md.
   - Deps: P5.2, P4.3. Req: R-4.10. Done when: measurements recorded in the PR with method and hardware; panel never blocks saving or export.
 - [ ] P5.9 Dashboard (counts, types, scenario status, location and sync status placeholders, provenance and wallet summary placeholders, empty states).
   - Deps: P3.6, P1.2. Req: R-12.1 AC1, AC3 and AC4. Done when: counts equal graph counts.

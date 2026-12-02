@@ -4,8 +4,11 @@
  * removes only those edges; nodes stay (R-4.6). Layout is computed once over the full graph (all
  * entities and relationships), then filters are applied, so toggling a filter never moves the
  * remaining nodes. Overrides replace the computed position of the nodes they name.
+ *
+ * The layout only depends on the world, so callers that re-run `toFlow` for filter, selection or
+ * override changes can compute it once with `layoutWorld` and pass it in (P5.8).
  */
-import { buildGraph, compareKeys, type GraphInput } from '../../core/graph';
+import { buildGraph, compareKeys, type GraphIndex, type GraphInput } from '../../core/graph';
 import type { ValidationError } from '../../core/result/errors';
 import { ok, type Result } from '../../core/result/result';
 import { computeLayout, NODE_HEIGHT, NODE_WIDTH } from './layout';
@@ -18,25 +21,39 @@ import type {
   ScenarioResultPlaceholder,
 } from './types';
 
-export function toFlow(
-  world: GraphInput,
-  overrides: LayoutOverrides | null,
-  view: FlowViewState,
-  // Reserved for simulation styling (later phase). Intentionally unused.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _scenarioResult: ScenarioResultPlaceholder | null,
-): Result<FlowGraph, ValidationError> {
+export type WorldLayout = ReadonlyMap<string, readonly [number, number]>;
+
+/** Layered layout of every entity and relationship in the world, ignoring filters. */
+export function layoutWorld(world: GraphInput): Result<WorldLayout, ValidationError> {
   const built = buildGraph(world);
   if (!built.ok) return built;
-  const { index } = built.value;
+  return ok(layoutIndex(built.value.index));
+}
 
-  const computed = computeLayout(
+function layoutIndex(index: GraphIndex): WorldLayout {
+  return computeLayout(
     [...index.entityKeys],
     index.relationshipKeys.flatMap((k) => {
       const r = index.relationships.get(k);
       return r ? [{ key: r.key, source: r.source, destination: r.destination }] : [];
     }),
   );
+}
+
+export function toFlow(
+  world: GraphInput,
+  overrides: LayoutOverrides | null,
+  view: FlowViewState,
+  // Reserved for simulation styling (later phase). Intentionally unused.
+  _scenarioResult: ScenarioResultPlaceholder | null,
+  /** Result of `layoutWorld` for this world. Computed here when omitted. */
+  layout?: WorldLayout,
+): Result<FlowGraph, ValidationError> {
+  const built = buildGraph(world);
+  if (!built.ok) return built;
+  const { index } = built.value;
+
+  const computed = layout ?? layoutIndex(index);
 
   const nodeKeys = index.entityKeys.filter((k) => {
     const e = index.entities.get(k);

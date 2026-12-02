@@ -8,6 +8,8 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: 'e2e',
   testMatch: '**/*.spec.ts',
+  // The Explorer scale benchmark (P5.8) is slow; it runs with `npm run bench:explorer`.
+  testIgnore: process.env.DW_BENCH_EXPLORER === '1' ? [] : ['**/explorer-scale.spec.ts'],
   globalSetup: './e2e/support/global-setup.ts',
   fullyParallel: false,
   workers: 1,
