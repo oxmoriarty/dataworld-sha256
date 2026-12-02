@@ -9,3 +9,12 @@ export {
   type SearchResult,
   type SearchableEntity,
 } from './search';
+export {
+  countTypes,
+  hasHiddenTypes,
+  resetFilters,
+  toggleEntityType,
+  toggleRelationshipType,
+  type TypeCount,
+  type TypeCounts,
+} from './filters';

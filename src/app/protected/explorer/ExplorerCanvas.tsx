@@ -16,11 +16,16 @@ import {
   NODE_HEIGHT,
   NODE_WIDTH,
   computeHighlight,
+  countTypes,
+  resetFilters,
   toFlow,
+  toggleEntityType,
+  toggleRelationshipType,
 } from '../../../adapters/flow';
 import { buildGraph } from '../../../core/graph';
 import type { World } from '../../../core/model/types';
 import { EntityNode } from './EntityNode';
+import { ExplorerFilters } from './ExplorerFilters';
 import { ExplorerSearch } from './ExplorerSearch';
 import { Legend } from './Legend';
 import { buildTypeStyles } from './palette';
@@ -52,7 +57,15 @@ export function ExplorerCanvas({ world }: { world: World }) {
 
 function ExplorerCanvasInner({ world }: { world: World }) {
   const { setCenter, getZoom } = useReactFlow();
-  const graph = useMemo(() => toFlow(world, null, EMPTY_VIEW_STATE, null), [world]);
+  const [filters, setFilters] = useState(EMPTY_VIEW_STATE);
+  const counts = useMemo(() => countTypes(world), [world]);
+  // Layout is computed over the full graph inside toFlow, so filtering never moves nodes.
+  const graph = useMemo(() => toFlow(world, null, filters, null), [world, filters]);
+  // Search only offers entities that are currently visible (hidden ones are excluded).
+  const searchable = useMemo(
+    () => world.entities.filter((e) => !filters.hiddenEntityTypes.has(e.type)),
+    [world, filters.hiddenEntityTypes],
+  );
   const styles = useMemo(() => {
     const types = new Map<string, string>();
     for (const e of world.entities) types.set(e.type, e.typeLabel);
@@ -100,10 +113,21 @@ function ExplorerCanvasInner({ world }: { world: World }) {
   );
 
   // Selection is separate from layout: positions come from baseNodes and never change here.
+  // The index covers only visible entities and relationships, so highlights match the screen.
   const index = useMemo(() => {
-    const built = buildGraph(world);
+    const visible = new Set(searchable.map((e) => e.key));
+    const built = buildGraph({
+      ...world,
+      entities: searchable,
+      relationships: world.relationships.filter(
+        (r) =>
+          !filters.hiddenRelationshipTypes.has(r.type) &&
+          visible.has(r.source) &&
+          visible.has(r.destination),
+      ),
+    });
     return built.ok ? built.value.index : null;
-  }, [world]);
+  }, [world, searchable, filters.hiddenRelationshipTypes]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const highlight = useMemo(
     () => (index ? computeHighlight(index, selectedKey) : null),
@@ -115,7 +139,8 @@ function ExplorerCanvasInner({ world }: { world: World }) {
       if (e.key !== 'Escape') return;
       const t = e.target;
       // Escape typed in a text field belongs to that field (for example the search box).
-      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return;
+      if (t instanceof HTMLTextAreaElement) return;
+      if (t instanceof HTMLInputElement && t.type !== 'checkbox' && t.type !== 'radio') return;
       setSelectedKey(null);
     };
     document.addEventListener('keydown', onKey);
@@ -178,6 +203,9 @@ function ExplorerCanvasInner({ world }: { world: World }) {
       <div className="space-y-3">
         <p data-testid="canvas-counts" className="text-sm text-fg-muted">
           Showing {nodes.length} entities and {edges.length} relationships.
+          {nodes.length !== world.entities.length || edges.length !== world.relationships.length
+            ? ` Filtered from ${String(world.entities.length)} entities and ${String(world.relationships.length)} relationships.`
+            : ''}
         </p>
         <p
           data-testid="selection-status"
@@ -189,7 +217,28 @@ function ExplorerCanvasInner({ world }: { world: World }) {
             ? `Selected ${nameOf(world, highlight.selectedKey)}, ${String(highlight.neighbourCount)} ${highlight.neighbourCount === 1 ? 'neighbour' : 'neighbours'} highlighted. Press Escape to clear.`
             : 'No entity selected.'}
         </p>
-        <ExplorerSearch entities={world.entities} onChoose={onChoose} />
+        <ExplorerSearch entities={searchable} onChoose={onChoose} />
+        <ExplorerFilters
+          counts={counts}
+          hiddenEntityTypes={filters.hiddenEntityTypes}
+          hiddenRelationshipTypes={filters.hiddenRelationshipTypes}
+          onToggleEntityType={(t) => {
+            // Hiding the selected entity's type clears the selection.
+            if (
+              selectedKey !== null &&
+              world.entities.some((e) => e.key === selectedKey && e.type === t)
+            ) {
+              setSelectedKey(null);
+            }
+            setFilters((v) => toggleEntityType(v, t));
+          }}
+          onToggleRelationshipType={(t) => {
+            setFilters((v) => toggleRelationshipType(v, t));
+          }}
+          onShowAll={() => {
+            setFilters(resetFilters);
+          }}
+        />
         <div
           data-testid="explorer-canvas"
           data-selected-key={highlight?.selectedKey ?? ''}
