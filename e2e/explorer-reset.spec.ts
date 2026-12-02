@@ -167,6 +167,18 @@ test('Alt+Shift+R typed in the search box does not reset; from the page it does'
   await page.getByRole('radio', { name: 'Simulated' }).focus();
   await page.keyboard.press('Alt+Shift+R');
   await expectBaseline(page, canvas);
+  // The focused radio left with the scenario; focus moved to the heading, not the page body.
+  await expect(page.getByRole('heading', { level: 1, name: 'Explorer' })).toBeFocused();
+});
+
+test('Alt+Shift+R with the Reset scenario button focused keeps focus on the heading', async ({
+  page,
+}) => {
+  const canvas = await openExplorerWithScenario(page);
+  await page.getByRole('button', { name: 'Reset scenario' }).focus();
+  await page.keyboard.press('Alt+Shift+R');
+  await expectBaseline(page, canvas);
+  await expect(page.getByRole('heading', { level: 1, name: 'Explorer' })).toBeFocused();
 });
 
 test('the shortcut is registered once, by the mounted view only, and removed on leaving it', async ({

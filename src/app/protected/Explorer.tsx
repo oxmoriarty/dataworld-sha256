@@ -25,16 +25,17 @@ export default function ExplorerView() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   // The same operation as the Scenario Lab: drop the active run. The World is not touched, and no
   // scenario is saved yet, so there is nothing else to keep.
-  const resetButtonRef = useRef<HTMLButtonElement>(null);
   const reset = useCallback(() => {
-    // The button unmounts with the run. If it has focus, by click, Enter or the shortcut, move
-    // focus to the heading so keyboard users stay on the page instead of falling to the body.
-    const hadFocus =
-      resetButtonRef.current !== null && document.activeElement === resetButtonRef.current;
+    // The strip with the Reset button and the compare toggle unmount with the run. If focus is in
+    // either, by click, Enter or the shortcut, move it to the heading so keyboard users stay on the
+    // page instead of falling to the body.
+    const active = document.activeElement;
+    const inScenarioControls =
+      active instanceof HTMLElement && active.closest('[data-scenario-controls]') !== null;
     scenarioActions.resetRun(stores.scenario);
     setCompareView('simulated');
     setAnnouncement('Scenario reset');
-    if (hadFocus) headingRef.current?.focus();
+    if (inScenarioControls) headingRef.current?.focus();
   }, [stores]);
   useScenarioResetShortcut(run !== null, reset);
   return (
@@ -72,7 +73,7 @@ export default function ExplorerView() {
             )}
           </div>
           {selected.status === 'ready' && run && (
-            <p data-testid="scenario-strip" className="text-sm">
+            <p data-testid="scenario-strip" data-scenario-controls className="text-sm">
               Scenario shown: {run.result.propagation.disrupted.length} disrupted,{' '}
               {run.result.propagation.affected.length} affected,{' '}
               {run.result.diff.affectedRelationshipCount} relationships affected.{' '}
@@ -83,7 +84,6 @@ export default function ExplorerView() {
               <button
                 type="button"
                 className="inline-flex min-h-9 items-center rounded-md border border-border bg-surface px-3 text-sm"
-                ref={resetButtonRef}
                 aria-keyshortcuts="Alt+Shift+R"
                 onClick={reset}
               >
@@ -93,7 +93,7 @@ export default function ExplorerView() {
             </p>
           )}
           {selected.status === 'ready' && run && (
-            <fieldset className="space-y-1" data-testid="compare-toggle">
+            <fieldset className="space-y-1" data-testid="compare-toggle" data-scenario-controls>
               <legend className="text-sm font-medium">Compare view</legend>
               <div className="flex gap-4">
                 {(
