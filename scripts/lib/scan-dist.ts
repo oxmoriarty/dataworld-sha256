@@ -96,8 +96,15 @@ export function contentFindings(text: string, rel: string): Finding[] {
     if (line.includes('src/testing/')) {
       add(finding(rel, 'testing-code', 'Reference to src/testing in the output', i + 1));
     }
-    if (/__DW_E2E_|FakeAuthService/.test(line)) {
-      add(finding(rel, 'e2e-hook', 'e2e session hook or auth test double in the output', i + 1));
+    if (/__DW_E2E_|FakeAuthService|dataworld-graph-fixture/.test(line)) {
+      add(
+        finding(
+          rel,
+          'e2e-hook',
+          'e2e session hook, auth test double or graph benchmark fixture in the output',
+          i + 1,
+        ),
+      );
     }
     for (const m of line.matchAll(/VITE_[A-Z0-9_]+/g)) {
       if (!VITE_ALLOWED_NAMES.has(m[0])) {

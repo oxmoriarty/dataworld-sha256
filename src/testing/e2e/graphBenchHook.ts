@@ -1,0 +1,73 @@
+/**
+ * E2e-only hook (P4.3): lets Playwright time multi-source BFS in a real browser on the generated
+ * 5,000-node fixture. Like the CSV hook it exists only in `vite build --mode e2e`. Timing
+ * covers the algorithm only: fixture generation and index building happen before the clock starts.
+ */
+import { buildGraph } from '../../core/graph/buildGraph';
+import { bfs, flowRelationships } from '../../core/graph/traversal';
+import { LARGE_FIXTURE, benchmarkSources, generateGraph } from '../graph-fixtures/generateGraph';
+import { referenceDepths } from '../graph-fixtures/reference';
+
+export const E2E_GRAPH_HOOK_NAME = '__DW_E2E_GRAPH__';
+
+export interface GraphBenchResult {
+  nodes: number;
+  relationships: number;
+  seed: number;
+  sources: number;
+  warmup: number;
+  runs: number;
+  reached: number;
+  matchesReference: boolean;
+  samplesMs: number[];
+  medianMs: number;
+  p95Ms: number;
+  maxMs: number;
+  userAgent: string;
+}
+
+export interface E2eGraphHook {
+  run: (warmup: number, runs: number) => GraphBenchResult;
+}
+
+function run(warmup: number, runs: number): GraphBenchResult {
+  const fixture = generateGraph(LARGE_FIXTURE);
+  const built = buildGraph({ entities: fixture.entities, relationships: fixture.relationships });
+  if (!built.ok) throw new Error('fixture is not a valid graph');
+  const { index } = built.value;
+  const sources = benchmarkSources(fixture);
+  const filter = flowRelationships(fixture.flowTypes);
+  const expected = referenceDepths(fixture.relationships, sources, fixture.flowTypes);
+  const first = bfs(index, sources, { filter });
+  let matches = first.depth.size === expected.size;
+  for (const [key, d] of first.depth) if (expected.get(key) !== d) matches = false;
+
+  for (let i = 0; i < warmup; i++) bfs(index, sources, { filter });
+  const samples: number[] = [];
+  for (let i = 0; i < runs; i++) {
+    const start = performance.now();
+    bfs(index, sources, { filter });
+    samples.push(performance.now() - start);
+  }
+  const sorted = [...samples].sort((a, b) => a - b);
+  return {
+    nodes: fixture.entities.length,
+    relationships: fixture.relationships.length,
+    seed: LARGE_FIXTURE.seed,
+    sources: sources.length,
+    warmup,
+    runs,
+    reached: first.order.length,
+    matchesReference: matches,
+    samplesMs: samples.map((s) => Math.round(s * 100) / 100),
+    medianMs: sorted[Math.floor(runs / 2)] ?? 0,
+    p95Ms: sorted[Math.floor(runs * 0.95)] ?? 0,
+    maxMs: sorted[runs - 1] ?? 0,
+    userAgent: navigator.userAgent,
+  };
+}
+
+export function installE2eGraph(target: Window): void {
+  const hook: E2eGraphHook = { run };
+  Object.defineProperty(target, E2E_GRAPH_HOOK_NAME, { value: hook, configurable: true });
+}

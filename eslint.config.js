@@ -27,6 +27,7 @@ export default tseslint.config(
       'e2e/**/*.ts',
       'vite.config.ts',
       'vitest.config.ts',
+      'vitest.bench.config.ts',
       'playwright.config.ts',
       'eslint.config.js',
     ],
