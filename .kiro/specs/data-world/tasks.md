@@ -18,36 +18,36 @@ Conventions
 
 ## P1. Project foundation and architecture (M1)
 
-- [ ] P1.1 Scaffold Vite + React + TypeScript with the selected versions; verify TypeScript 6.0.3 with a clean install, `typecheck`, `build`, `lint` and `test` on a trivial test. Fall back to 5.9.3 only if a concrete failure is recorded. Update `design.md` section 1.1 with the result.
+- [x] P1.1 Scaffold Vite + React + TypeScript with the selected versions; verify TypeScript 6.0.3 with a clean install, `typecheck`, `build`, `lint` and `test` on a trivial test. Fall back to 5.9.3 only if a concrete failure is recorded. Update `design.md` section 1.1 with the result.
   - Deps: none. Req: stack, R-1.6. Done when: all five scripts pass on a clean clone; versions pinned in the lockfile; Node 22 recorded in `.nvmrc`/`engines`.
-- [ ] P1.2 Tailwind 4, Lucide, theme tokens (blue, white, dark neutral); in-house History-API router with path routes, public and protected route trees, lazy loading, redirects (see `design.md` 3.6); header with world switcher, sync indicator and wallet chip placeholders; view stubs. Decide whether to keep the in-house router or adopt `react-router` and record why.
+- [x] P1.2 Tailwind 4, Lucide, theme tokens (blue, white, dark neutral); in-house History-API router with path routes, public and protected route trees, lazy loading, redirects (see `design.md` 3.6); header with world switcher, sync indicator and wallet chip placeholders; view stubs. Decide whether to keep the in-house router or adopt `react-router` and record why.
   - Deps: P1.1. Req: R-1.5. Done when: component tests render every route stub; router tests for matching, redirects and lazy loading; keyboard focus order; axe clean on the shell.
-- [ ] P1.3 Lint/format; dependency-boundary tests (core must not import react, @xyflow/react, viem, @supabase/*, idb, papaparse, DOM or network globals; `app/public` must not import `app/protected`; the standalone verifier must not import cloud repositories; `src/testing/**` must not be reachable from the production entry point); `.gitignore` for `.env*`; secret-scan script (patterns: `sb_secret_`, service-role JWT shape, private-key and mnemonic shapes, SMTP credential keys and values such as `smtp_pass`, `SMTP_PASSWORD` and app-password assignments, `VITE_` variables holding secrets); migration lint (RLS present for new tables, no `anon` grants, no `SECURITY DEFINER`, no per-user counting trigger, ordered file names).
+- [x] P1.3 Lint/format; dependency-boundary tests (core must not import react, @xyflow/react, viem, @supabase/*, idb, papaparse, DOM or network globals; `app/public` must not import `app/protected`; the standalone verifier must not import cloud repositories; `src/testing/**` must not be reachable from the production entry point); `.gitignore` for `.env*`; secret-scan script (patterns: `sb_secret_`, service-role JWT shape, private-key and mnemonic shapes, SMTP credential keys and values such as `smtp_pass`, `SMTP_PASSWORD` and app-password assignments, `VITE_` variables holding secrets); migration lint (RLS present for new tables, no `anon` grants, no `SECURITY DEFINER`, no per-user counting trigger, ordered file names).
   - Deps: P1.1. Req: R-3.1 AC1, R-13.5 AC2, AC4 and AC5, R-9.1 AC7, R-14.6 AC3, R-14.2 AC6. Done when: deliberate violations on a scratch branch make each check fail (recorded in the PR), including a planted SMTP password-like value and a planted `SECURITY DEFINER`.
-- [ ] P1.4 Application state approach (context stores), `Result` and typed error conventions, and the repository interfaces (`WorldRepository`, `ScenarioRepository`, `ProvenanceRepository`) with an in-memory implementation and a shared contract test suite.
+- [x] P1.4 Application state approach (context stores), `Result` and typed error conventions, and the repository interfaces (`WorldRepository`, `ScenarioRepository`, `ProvenanceRepository`) with an in-memory implementation and a shared contract test suite.
   - Deps: P1.1. Req: R-1.2. Done when: the contract tests pass against the in-memory implementation (reused later by local and cloud implementations).
-- [ ] P1.5 CI workflow: typecheck, lint, unit tests, boundary tests, secret scan, `npm audit` report. README skeleton stating blockchain is "not yet live" and listing the platform limits as platform limits, not quotas.
+- [x] P1.5 CI workflow: typecheck, lint, unit tests, boundary tests, secret scan, `npm audit` report. README skeleton stating blockchain is "not yet live" and listing the platform limits as platform limits, not quotas.
   - Deps: P1.3. Req: R-19.4. Done when: CI green.
-- [ ] P1.6 Spike: offline app shell with vite-plugin-pwa 2.0.0 on Vite 8. Precache only the public shell. Runtime cache-first for same-origin static assets of lazy protected bundles and sample files after an authenticated load. No caching of Supabase, RPC, or auth traffic. Update prompt that never forces reload. Fall back to a hand-written service worker if incompatible.
+- [x] P1.6 Spike: offline app shell with vite-plugin-pwa 2.0.0 on Vite 8. Precache only the public shell. Runtime cache-first for same-origin static assets of lazy protected bundles and sample files after an authenticated load. No caching of Supabase, RPC, or auth traffic. Update prompt that never forces reload. Fall back to a hand-written service worker if incompatible.
   - Deps: P1.2. Req: R-16.1. Done when: Playwright test loads the built app, goes offline, reloads, and sees the public shell; a test asserts the precache list contains no protected chunk or sample file and no route caches external hosts; decision recorded.
-- [ ] P1.7 Public asset scan (`scripts/scan-dist`): scans the production build output for the P1.3 secret patterns, SMTP credential keys and values, private-key blocks, any `VITE_` value outside the allowlist (Supabase URL, publishable key, registry address, RPC URL), any file from `src/testing`, `supabase/`, `docs/`, any `.env`-style file, and any source map. Runs in CI after the build.
+- [x] P1.7 Public asset scan (`scripts/scan-dist`): scans the production build output for the P1.3 secret patterns, SMTP credential keys and values, private-key blocks, any `VITE_` value outside the allowlist (Supabase URL, publishable key, registry address, RPC URL), any file from `src/testing`, `supabase/`, `docs/`, any `.env`-style file, and any source map. Runs in CI after the build.
   - Deps: P1.1, P1.3. Req: R-19.7 AC2 to AC4, R-13.5 AC2. Done when: passes on a clean build; fails on each planted violation (recorded in the PR); source maps are not emitted.
 
 ## P15. Authentication and protected shell (M2)
 
-- [ ] P15.1 **[GATE]** Approve Revision 4, which records decisions D1 to D5 (Gmail SMTP, administrator-handled account removal, one Supabase project, accepted security and privacy model, public static assets). Owner inputs needed later: P15.8, P15.11, P15.12, P16.5, P14.7 (support contact).
+- [x] P15.1 **[GATE]** Approve Revision 4, which records decisions D1 to D5 (Gmail SMTP, administrator-handled account removal, one Supabase project, accepted security and privacy model, public static assets). Owner inputs needed later: P15.8, P15.11, P15.12, P16.5, P14.7 (support contact).
   - Deps: none. Done when: your approval is recorded. No setup is performed by approving.
-- [ ] P15.2 Supabase client module, config validation (project URL and publishable key only), and key guard that fails the build if a secret key appears.
+- [x] P15.2 Supabase client module, config validation (project URL and publishable key only), and key guard that fails the build if a secret key appears.
   - Deps: P1.3. Req: R-13.5 AC1 and AC2. Done when: unit tests; secret-scan test with planted secrets.
-- [ ] P15.3 `AuthService` interface, Supabase implementation, test double, and `SessionStore` state machine (`initializing`, `unauthenticated`, `authenticated`, `authenticated-offline`, `expired`, `recovery`). Spike tests against the installed supabase-js types and a mocked network settle the [VERIFY] items: signup OTP type, resend, recovery event and whether recovery accepts a code, offline `getSession()` behaviour, flow type and redirect behaviour with path routing. Record results in `design.md` 1.3.
+- [x] P15.3 `AuthService` interface, Supabase implementation, test double, and `SessionStore` state machine (`initializing`, `unauthenticated`, `authenticated`, `authenticated-offline`, `expired`, `recovery`). Spike tests against the installed supabase-js types and a mocked network settle the [VERIFY] items: signup OTP type, resend, recovery event and whether recovery accepts a code, offline `getSession()` behaviour, flow type and redirect behaviour with path routing. Record results in `design.md` 1.3.
   - Deps: P15.2, P1.2. Req: R-13.1, R-13.3, R-13.6, R-13.7. Done when: state-machine tests for every transition; spike results recorded; no live project needed.
-- [ ] P15.4 Route guard and public/protected split: `AuthGate`, lazy protected bundle, `next` return-path sanitising (same-origin `/app/` paths only), redirects for signed-in visitors on public pages. Anonymous-denial tests.
+- [x] P15.4 Route guard and public/protected split: `AuthGate`, lazy protected bundle, `next` return-path sanitising (same-origin `/app/` paths only), redirects for signed-in visitors on public pages. Anonymous-denial tests.
   - Deps: P15.3, P1.2. Req: R-13.2, R-16.2 AC1, R-19.1 AC6. Done when: Playwright visits every protected route without a session and asserts redirect and no application UI; the build output shows public entry chunks do not import protected chunks; a test asserts no IndexedDB database is created or opened before a session; `next=https://evil.example` and `next=//evil` are rejected.
-- [ ] P15.5 Registration and email verification UI: full name, email, password, confirmation, field validation, uniform "check your email" outcome, verification screen with code entry, resend with 60 s cooldown, error mapping. Wallet is never mentioned or requested.
+- [x] P15.5 Registration and email verification UI: full name, email, password, confirmation, field validation, uniform "check your email" outcome, verification screen with code entry, resend with 60 s cooldown, error mapping. Wallet is never mentioned or requested.
   - Deps: P15.3, P15.4. Req: R-13.1, R-9.5 AC1, R-1.5 AC4. Done when: component tests with the auth double for success, wrong, expired and reused code, rate limit, existing email, name and password validation; axe clean.
-- [ ] P15.6 Login and logout UI: email and password login with generic error, unverified path, `signOut` with explicit `local` scope, "sign out of all devices", expired-session lock screen, offline-with-session banner, "Cloud unavailable" handling that keeps the session when the Auth endpoint is unreachable or failing (a paused project is not an expiry), cross-tab session propagation (BroadcastChannel). Cache purge and sealing arrive in P17.2.
+- [x] P15.6 Login and logout UI: email and password login with generic error, unverified path, `signOut` with explicit `local` scope, "sign out of all devices", expired-session lock screen, offline-with-session banner, "Cloud unavailable" handling that keeps the session when the Auth endpoint is unreachable or failing (a paused project is not an expiry), cross-tab session propagation (BroadcastChannel). Cache purge and sealing arrive in P17.2.
   - Deps: P15.5. Req: R-13.3 (including AC9), R-13.6, R-14.8 AC4. Done when: component tests for each session state and error; a simulated unreachable or 5xx Auth refresh keeps `authenticated-offline` and a definitive refresh-token rejection gives `expired`; two-tab test shows logout reaching the second tab; test asserts the default `signOut` scope is never used.
-- [ ] P15.7 Password recovery and Account page: forgot-password request with uniform message, reset screen that acts only in `recovery` state, new password form, `signOut` of other sessions after reset, expired-link handling. Account page with name edit, change password, sign out controls, placeholder Wallet and Data and Storage panels, public privacy page skeleton.
+- [x] P15.7 Password recovery and Account page: forgot-password request with uniform message, reset screen that acts only in `recovery` state, new password form, `signOut` of other sessions after reset, expired-link handling. Account page with name edit, change password, sign out controls, placeholder Wallet and Data and Storage panels, public privacy page skeleton.
   - Deps: P15.6. Req: R-13.7, R-13.8. Done when: component tests with the auth double for every recovery outcome; reset form not shown without recovery state; Account page never renders passwords or tokens.
 - [ ] P15.8 **[USER] [AUTH]** Create the single Supabase project (D3). Configure Auth per `docs/auth-configuration.md` (email provider on, confirm email on, minimum password length of at least 8, confirmation and recovery templates with neutral content and `{{ .Token }}`, Site URL and redirect allow-list for the default Vercel domain and local development). SMTP is configured separately in P15.12. Provide the project URL and publishable key. Secrets go only in your own environment.
   - Deps: P15.1, P15.7. Req: R-13.9 AC1 and AC2, R-13.5 AC3, R-14.8 AC1.
@@ -68,24 +68,24 @@ Conventions
 
 ## P2. Core data model and sample dataset (M3)
 
-- [ ] P2.1 Core model types and JSON serialization (sorted entries, null-prototype maps).
+- [x] P2.1 Core model types and JSON serialization (sorted entries, null-prototype maps).
   - Deps: P1.3. Req: R-3.1, R-3.2, R-2.5 AC2. Done when: round-trip property test; prototype-pollution test.
-- [ ] P2.2 Graph builder and `GraphIndex` with integrity checks.
+- [x] P2.2 Graph builder and `GraphIndex` with integrity checks.
   - Deps: P2.1. Req: R-3.2. Done when: tests for duplicate keys, dangling relationships, self-loops, determinism.
-- [ ] P2.3 Author sample dataset CSVs, README stating synthetic, type-pair table.
+- [x] P2.3 Author sample dataset CSVs, README stating synthetic, type-pair table.
   - Deps: P2.1. Req: R-1.3, R-2.7. Done when: dataset tests (counts, no orphans, unique keys, allowed type pairs, brand denylist, designed conditions).
-- [ ] P2.4 **[GATE]** Review sample dataset content with you.
+- [x] P2.4 **[GATE]** Review sample dataset content with you.
   - Deps: P2.3.
 
 ## P3. CSV import, mapping, validation (M3)
 
-- [ ] P3.1 Normalization (trim, NFC, whitespace, type slugs, control/bidi stripping, deterministic relationship keys, key and attribute size safeguards).
+- [x] P3.1 Normalization (trim, NFC, whitespace, type slugs, control/bidi stripping, deterministic relationship keys, key and attribute size safeguards).
   - Deps: P2.1. Req: R-2.5. Done when: unit tests incl. NFC/NFD and bidi characters, key length and attribute size rules.
-- [ ] P3.2 Validation engine with issue model for both modes.
+- [x] P3.2 Validation engine with issue model for both modes.
   - Deps: P3.1, P2.2. Req: R-2.4. Done when: fixtures per issue code; row numbers asserted; skip-invalid counts asserted.
-- [ ] P3.3 File guards (size, row count, content-based text check, binary rejection) and Papa Parse worker adapter (BOM, delimiter, header toggle). Messages state the technical reason, never "quota".
+- [x] P3.3 File guards (size, row count, content-based text check, binary rejection) and Papa Parse worker adapter (BOM, delimiter, header toggle). Messages state the technical reason, never "quota".
   - Deps: P1.1. Req: R-2.2, R-14.5 AC3, R-19.3 AC4. Done when: tests for quoted fields, CRLF, BOM, limits, binary file with a `.csv` name; 50,000-row parse keeps the main thread responsive (recorded).
-- [ ] P3.4 `buildWorld` for Mode A and Mode B with equivalence.
+- [x] P3.4 `buildWorld` for Mode A and Mode B with equivalence.
   - Deps: P3.2, P2.2. Req: R-2.1, R-8.5 AC1. Done when: same World (and same dataset hash input) from both modes on the sample.
 - [x] P3.5 Import UI inside the protected shell: mode choice, file pickers, column mapping with suggestions, preview, issue table, confirm/cancel. Commit goes through `WorldRepository` (in-memory first, then the user's database in P17.3, then Supabase in P16.7). "Keep original CSV" option is shown (default off) and wired in P16.11.
   - Deps: P3.3, P3.4, P1.4, P15.4. Req: R-2.3, R-2.6 AC1 to AC3 and AC5. Done when: component tests for required-field blocking, duplicate mapping blocked, preview counts, cancel persists nothing; malformed file shows an error panel; not reachable without a session.
