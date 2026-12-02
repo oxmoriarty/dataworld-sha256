@@ -468,3 +468,74 @@ for (const [fixture, nodes] of [
     }
   });
 }
+
+const COLD_LOADS = 5;
+const SUBSEQUENT_PANS = 3;
+
+/**
+ * Cold first pan at 500 nodes with a scenario applied (R-4.10 AC2). Each of the five samples is a
+ * fresh browser context and page load. After the graph is styled the page is left alone (network
+ * idle, three animation frames, 1 s idle) and then the very first viewport gesture is the recorded
+ * pan: no warm-up pan, no zoom, no fit view, no wheel. The only input before it is the mouse move to
+ * the pan start point, which is the first step of the pan itself. Subsequent pans in the same page
+ * are recorded separately so cold and warm numbers are not mixed.
+ */
+test('500 nodes with a scenario applied: cold first pan in fresh page loads, then subsequent pans', async ({
+  browser,
+}) => {
+  test.setTimeout(SCENARIO_TIMEOUT_MS);
+  const cold: FrameStats[] = [];
+  const subsequent: FrameStats[][] = [];
+  const open: number[] = [];
+  let env: Awaited<ReturnType<typeof environment>> | null = null;
+  for (let load = 0; load < COLD_LOADS; load++) {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    try {
+      const page = await context.newPage();
+      const { started } = await openFixtureWithScenario(page, site.origin, 'interactive');
+      const canvas = page.getByTestId('explorer-canvas');
+      await expect(canvas).toBeVisible({ timeout: 600_000 });
+      await expect(page.getByTestId('canvas-counts')).toContainText('Showing 500');
+      await expect(
+        canvas
+          .locator(
+            '.react-flow__node.dw-disrupted, .react-flow__node.dw-affected, .react-flow__node.dw-retains',
+          )
+          .first(),
+      ).toBeVisible({ timeout: 600_000 });
+      await expect(canvas).toHaveAttribute('data-scenario-active', 'true');
+      open.push(Date.now() - started);
+      await page.waitForLoadState('networkidle');
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            let n = 0;
+            const tick = () => {
+              if (++n >= 3) resolve();
+              else requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          }),
+      );
+      await page.waitForTimeout(1_000);
+      env ??= await environment(page);
+
+      const before = await viewport(page);
+      cold.push(await pan(page));
+      expect(await viewport(page)).not.toBe(before);
+      const later: FrameStats[] = [];
+      for (let i = 0; i < SUBSEQUENT_PANS; i++) later.push(await pan(page));
+      subsequent.push(later);
+    } finally {
+      await context.close();
+    }
+  }
+  record('scenario-500-cold-pan', {
+    environment: env,
+    loads: COLD_LOADS,
+    openToFirstStyledNodeMs: open,
+    coldFirstPan: cold,
+    subsequentPans: subsequent,
+  });
+  for (const run of cold) expect(run.fps).toBeGreaterThanOrEqual(MIN_FPS_AT_500);
+});
