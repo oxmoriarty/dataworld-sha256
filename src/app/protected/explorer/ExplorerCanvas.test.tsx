@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { World } from '../../../core/model/types';
@@ -36,8 +36,8 @@ const world = {
   id: 'w',
   name: 'W',
   entities: [
-    { key: 'a', id: 'a', type: 'supplier', typeLabel: 'Supplier', name: 'Alpha' },
-    { key: 'b', id: 'b', type: 'factory', typeLabel: 'Factory', name: 'Beta' },
+    { key: 'a', id: 'a', type: 'supplier', typeLabel: 'Supplier', name: 'Alpha', attributes: {} },
+    { key: 'b', id: 'b', type: 'factory', typeLabel: 'Factory', name: 'Beta', attributes: {} },
   ],
   relationships: [
     {
@@ -74,6 +74,7 @@ function worldOf(count: number): World {
       type: 'thing',
       typeLabel: 'Thing',
       name: `Thing ${String(i)}`,
+      attributes: {},
     })),
     relationships: [],
   } as unknown as World;
@@ -93,6 +94,31 @@ describe('canvas thresholds', () => {
     expect(labelsVisibleAt(0.59)).toBe(false);
     expect(labelsVisibleAt(0.6)).toBe(true);
     expect(labelsVisibleAt(1)).toBe(true);
+  });
+});
+
+describe('inspector', () => {
+  it('opens on selection from search and follows a relationship row', async () => {
+    render(<ExplorerCanvas world={world} />);
+    expect(screen.getByTestId('inspector').textContent).toContain('Select an entity');
+    fireEvent.change(screen.getByLabelText('Search entities'), { target: { value: 'Alpha' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Alpha/ }));
+    const panel = screen.getByTestId('inspector');
+    expect(panel.getAttribute('data-entity-key')).toBe('a');
+    fireEvent.click(
+      within(screen.getByRole('list', { name: 'Outgoing relationships' })).getByRole('button'),
+    );
+    expect(screen.getByTestId('inspector').getAttribute('data-entity-key')).toBe('b');
+    expect(screen.getByTestId('explorer-canvas').getAttribute('data-selected-key')).toBe('b');
+  });
+
+  it('works above the render threshold, where nothing is drawn', async () => {
+    render(<ExplorerCanvas world={worldOf(RENDER_THRESHOLD + 1)} />);
+    expect(screen.queryByTestId('explorer-canvas')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Search entities'), { target: { value: 'Thing 7' } });
+    const [first] = await screen.findAllByRole('button', { name: /Thing 7/ });
+    fireEvent.click(first ?? document.body);
+    expect(screen.getByTestId('inspector').getAttribute('data-entity-key')).toBe('e7');
   });
 });
 
@@ -183,6 +209,7 @@ describe('selection', () => {
       type: 'thing',
       typeLabel: 'Thing',
       name: k.toUpperCase(),
+      attributes: {},
     })),
     relationships: [
       { key: 'r1', id: 'r1', source: 'a', destination: 'b', type: 'x', typeLabel: 'x' },

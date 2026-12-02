@@ -43,8 +43,8 @@ const world = {
   id: 'w',
   name: 'W',
   entities: [
-    { key: 'sup-1', type: 'supplier', typeLabel: 'Supplier', name: 'Acme Steel' },
-    { key: 'fac-1', type: 'factory', typeLabel: 'Factory', name: 'Beta Works' },
+    { key: 'sup-1', type: 'supplier', typeLabel: 'Supplier', name: 'Acme Steel', attributes: {} },
+    { key: 'fac-1', type: 'factory', typeLabel: 'Factory', name: 'Beta Works', attributes: {} },
   ],
   relationships: [],
 } as unknown as World;

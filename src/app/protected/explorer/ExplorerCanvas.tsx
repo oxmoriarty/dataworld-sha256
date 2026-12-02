@@ -36,6 +36,8 @@ import { buildGraph } from '../../../core/graph';
 import type { World } from '../../../core/model/types';
 import type { Result } from '../../../core/result';
 import type { LayoutRepository } from '../../../services/repositories';
+import { EntityInspector } from '../inspector/EntityInspector';
+import { buildInspectorModel } from '../inspector/inspectorModel';
 import { EntityNode } from './EntityNode';
 import { ExplorerFilters } from './ExplorerFilters';
 import { ExplorerHelp } from './ExplorerHelp';
@@ -237,7 +239,17 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
     });
     return built.ok ? built.value.index : null;
   }, [tooLarge, world, searchable, filters.hiddenRelationshipTypes]);
+  const visibleKeys = useMemo(() => new Set(searchable.map((e) => e.key)), [searchable]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // The inspector reads the whole world, so it works when the canvas is not drawn.
+  const fullIndex = useMemo(() => {
+    const built = buildGraph(world);
+    return built.ok ? built.value.index : null;
+  }, [world]);
+  const inspectorModel = useMemo(
+    () => (fullIndex && selectedKey !== null ? buildInspectorModel(fullIndex, selectedKey) : null),
+    [fullIndex, selectedKey],
+  );
   const highlight = useMemo(
     () => (index ? computeHighlight(index, selectedKey) : null),
     [index, selectedKey],
@@ -394,7 +406,9 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
         >
           {highlight
             ? `Selected ${nameOf(world, highlight.selectedKey)}, ${String(highlight.neighbourCount)} ${highlight.neighbourCount === 1 ? 'neighbour' : 'neighbours'} highlighted. Press Escape to clear.`
-            : 'No entity selected.'}
+            : inspectorModel
+              ? `Selected ${inspectorModel.name}. Press Escape to clear.`
+              : 'No entity selected.'}
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <button
@@ -492,6 +506,11 @@ function ExplorerCanvasInner({ world, layouts }: ExplorerCanvasProps) {
           </div>
         )}
         <Legend styles={styles} />
+        <EntityInspector
+          model={inspectorModel}
+          onSelect={onChoose}
+          isHidden={(k) => !visibleKeys.has(k)}
+        />
       </div>
     </TypeStylesContext.Provider>
   );

@@ -126,7 +126,7 @@ Conventions
 
 ## P6. Entity Inspector (M5)
 
-- [ ] P6.1 Inspector panel (identity, description, attributes, relationships, connected entities, empty states, long lists).
+- [x] P6.1 Inspector panel (identity, description, attributes, relationships, connected entities, empty states, long lists).
   - Deps: P5.3. Req: R-5.1 AC1 to AC5. Done when: counts equal degrees; XSS payload renders as text.
 - [ ] P6.2 Action hooks ("Disrupt", "Create provenance record") with enabled and disabled logic and messages; provenance section placeholder.
   - Deps: P6.1. Req: R-5.3. Done when: component tests for each condition; the create action never mentions or needs a wallet.

@@ -25,9 +25,9 @@ const world = {
   id: 'w',
   name: 'W',
   entities: [
-    { key: 'a', id: 'a', type: 'supplier', typeLabel: 'Supplier', name: 'Alpha' },
-    { key: 'b', id: 'b', type: 'factory', typeLabel: 'Factory', name: 'Beta' },
-    { key: 'c', id: 'c', type: 'factory', typeLabel: 'Factory', name: 'Gamma' },
+    { key: 'a', id: 'a', type: 'supplier', typeLabel: 'Supplier', name: 'Alpha', attributes: {} },
+    { key: 'b', id: 'b', type: 'factory', typeLabel: 'Factory', name: 'Beta', attributes: {} },
+    { key: 'c', id: 'c', type: 'factory', typeLabel: 'Factory', name: 'Gamma', attributes: {} },
   ],
   relationships: [
     { key: 'r1', id: 'r1', source: 'a', destination: 'b', type: 'supplies', typeLabel: 'supplies' },
