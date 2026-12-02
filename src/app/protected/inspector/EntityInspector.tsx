@@ -1,5 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { COLLAPSE_LIMIT, type InspectorModel } from './inspectorModel';
+import { Link } from '../../router/Link';
+import {
+  COLLAPSE_LIMIT,
+  disruptHref,
+  inspectorActions,
+  type InspectorModel,
+  type WorldStatus,
+} from './inspectorModel';
 
 interface Props {
   /** `null` when nothing is selected. */
@@ -7,6 +14,71 @@ interface Props {
   readonly onSelect: (key: string) => void;
   /** True when the entity is not shown on the canvas (its type is filtered out). */
   readonly isHidden?: (key: string) => boolean;
+  /** Defaults to 'ready'. */
+  readonly worldStatus?: WorldStatus;
+  /** Supplied by the provenance feature; when absent the create action is disabled. */
+  readonly onCreateProvenanceRecord?: (key: string) => void;
+}
+
+const ACTION_BUTTON =
+  'rounded-md border border-border px-3 py-1.5 text-sm focus-visible:outline-2 disabled:cursor-not-allowed disabled:text-fg-muted';
+
+function Actions({
+  model,
+  hidden,
+  worldStatus,
+  onCreate,
+}: {
+  readonly model: InspectorModel | null;
+  readonly hidden: boolean;
+  readonly worldStatus: WorldStatus;
+  readonly onCreate?: (key: string) => void;
+}) {
+  const uid = useId();
+  const actions = inspectorActions({
+    worldStatus,
+    selectedKey: model?.key ?? null,
+    hidden,
+    canCreateRecord: onCreate !== undefined,
+  });
+  const disruptId = `${uid}-disrupt`;
+  const createId = `${uid}-create`;
+  return (
+    <Section title="Actions">
+      <div className="flex flex-wrap gap-2">
+        {model !== null && actions.disrupt.enabled ? (
+          <Link to={disruptHref(model.key)} className={ACTION_BUTTON}>
+            Disrupt this entity
+          </Link>
+        ) : (
+          <button type="button" disabled aria-describedby={disruptId} className={ACTION_BUTTON}>
+            Disrupt this entity
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={!actions.createRecord.enabled}
+          aria-describedby={actions.createRecord.enabled ? undefined : createId}
+          onClick={() => {
+            if (model !== null) onCreate?.(model.key);
+          }}
+          className={ACTION_BUTTON}
+        >
+          Create provenance record for this entity
+        </button>
+      </div>
+      {!actions.disrupt.enabled && (
+        <p id={disruptId} className="text-xs text-fg-muted">
+          Disrupt: {actions.disrupt.message}
+        </p>
+      )}
+      {!actions.createRecord.enabled && (
+        <p id={createId} className="text-xs text-fg-muted">
+          Create record: {actions.createRecord.message}
+        </p>
+      )}
+    </Section>
+  );
 }
 
 function Section({
@@ -84,7 +156,13 @@ const ROW_BUTTON =
   'flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-[-2px]';
 
 /** Entity inspector (R-5.1). Every imported string is a React text child, never HTML. */
-export function EntityInspector({ model, onSelect, isHidden }: Props) {
+export function EntityInspector({
+  model,
+  onSelect,
+  isHidden,
+  worldStatus = 'ready',
+  onCreateProvenanceRecord,
+}: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const refocus = useRef(false);
   const modelKey = model?.key;
@@ -105,6 +183,7 @@ export function EntityInspector({ model, onSelect, isHidden }: Props) {
       <aside aria-label="Entity inspector" data-testid="inspector" className="space-y-2">
         <h3 className="text-lg font-semibold">Inspector</h3>
         <p className="text-sm text-fg-muted">Select an entity to see its details.</p>
+        <Actions model={null} hidden={false} worldStatus={worldStatus} />
       </aside>
     );
   }
@@ -128,6 +207,12 @@ export function EntityInspector({ model, onSelect, isHidden }: Props) {
         <dt className="text-fg-muted">Operational state</dt>
         <dd className="capitalize">{model.operationalState}</dd>
       </dl>
+      <Actions
+        model={model}
+        hidden={isHidden?.(model.key) === true}
+        worldStatus={worldStatus}
+        onCreate={onCreateProvenanceRecord}
+      />
       <Section title="Description">
         {model.description === null ? (
           <Empty>No description.</Empty>
@@ -219,7 +304,7 @@ export function EntityInspector({ model, onSelect, isHidden }: Props) {
         <Empty>No scenario is active, so no changes affect this entity.</Empty>
       </Section>
       <Section title="Provenance records">
-        <Empty>Provenance records for this entity are not shown yet.</Empty>
+        <Empty>Provenance records for this entity are not shown yet in this version.</Empty>
       </Section>
     </aside>
   );
