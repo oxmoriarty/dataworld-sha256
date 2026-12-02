@@ -1,10 +1,13 @@
 import { useId, useState } from 'react';
 
-/** Metric names shared by the Lab summary and the Explorer diff table. Both read ScenarioDiff. */
-export const REACHABLE_FROM_SOURCE_LABEL = 'Entities reachable from a source';
-export const CONNECTED_GROUPS_LABEL = 'Connected groups';
-export const CONNECTED_GROUPS_EXPLANATION =
-  'Connected groups are calculated using weakly connected components: relationship direction is ignored when grouping entities.';
+import {
+  CONNECTED_GROUPS_EXPLANATION,
+  CONNECTED_GROUPS_LABEL,
+  REACHABLE_FROM_SOURCE_LABEL,
+} from '../../core/report';
+
+// Metric names shared by the Lab summary and the Explorer diff table. Both read ScenarioDiff.
+export { CONNECTED_GROUPS_EXPLANATION, CONNECTED_GROUPS_LABEL, REACHABLE_FROM_SOURCE_LABEL };
 
 /** "Connected groups" with an explanation that shows on hover and keyboard focus and is announced. */
 export function ConnectedGroupsLabel() {
