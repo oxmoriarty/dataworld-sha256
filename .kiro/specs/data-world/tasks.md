@@ -111,7 +111,7 @@ Conventions
   - Deps: P5.1. Req: R-4.1, R-4.3, R-4.7. Done when: screenshots at 3 sizes; palette contrast check.
 - [x] P5.3 Selection, highlighting, dimming, Escape to clear.
   - Deps: P5.2. Req: R-4.4. Done when: highlighted set equals neighbour set.
-- [ ] P5.4 Search with results list and centre-on-select.
+- [x] P5.4 Search with results list and centre-on-select.
   - Deps: P5.2. Req: R-4.5. Done when: matching tests; 5,000-entity timing.
 - [ ] P5.5 Filters by entity and relationship type.
   - Deps: P5.2. Req: R-4.6. Done when: hidden nodes remove touching edges; reset works.

@@ -6,6 +6,7 @@
  * AC3, R-6.8). Every timed result is checked against the independent reference first.
  */
 import { describe, expect, it } from 'vitest';
+import { searchEntities } from '../../adapters/flow';
 import { buildGraph } from '../../core/graph/buildGraph';
 import type { GraphIndex } from '../../core/graph/graphIndex';
 import { bfs, disruptionReach, flowRelationships, shortestPath } from '../../core/graph/traversal';
@@ -98,6 +99,31 @@ describe('graph benchmarks (Node)', () => {
       const t = time(fn);
       report(`${label} large`, t);
       expect(t.median).toBeLessThan(NODE_LIMIT_MS);
+    }
+  });
+});
+
+/** R-4.5 AC2: search over 5,000 entities responds within 100 ms (debounce excluded). */
+export const SEARCH_LIMIT_MS = 100;
+
+describe('entity search benchmark (Node)', () => {
+  it('searches the 5,000-entity fixture within 100 ms', () => {
+    const { entities } = generateGraph(LARGE_FIXTURE);
+    expect(entities.length).toBe(5000);
+    // A broad query (substring of most keys and names), a narrow one and a miss.
+    const queries = [
+      'e',
+      entities[2500]?.name.slice(0, 4) ?? 'a',
+      entities[4999]?.key ?? 'k',
+      'zzzz',
+    ];
+    for (const q of queries) {
+      const out = searchEntities(entities, q);
+      expect(out.results.length).toBeLessThanOrEqual(out.total);
+      const t = time(() => searchEntities(entities, q));
+      report(`search large q=${JSON.stringify(q)} total=${String(out.total)}`, t);
+      expect(t.median).toBeLessThan(SEARCH_LIMIT_MS);
+      expect(t.max).toBeLessThan(SEARCH_LIMIT_MS);
     }
   });
 });

@@ -5,14 +5,23 @@ import {
   MarkerType,
   MiniMap,
   ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
   type Edge,
   type Node,
 } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { EMPTY_VIEW_STATE, computeHighlight, toFlow } from '../../../adapters/flow';
+import {
+  EMPTY_VIEW_STATE,
+  NODE_HEIGHT,
+  NODE_WIDTH,
+  computeHighlight,
+  toFlow,
+} from '../../../adapters/flow';
 import { buildGraph } from '../../../core/graph';
 import type { World } from '../../../core/model/types';
 import { EntityNode } from './EntityNode';
+import { ExplorerSearch } from './ExplorerSearch';
 import { Legend } from './Legend';
 import { buildTypeStyles } from './palette';
 import { RelationshipEdge } from './RelationshipEdge';
@@ -29,7 +38,20 @@ const FIT_VIEW_OPTIONS = { padding: 0.15 } as const;
 const nameOf = (world: World, key: string): string =>
   world.entities.find((e) => e.key === key)?.name ?? key;
 
+/** Zoom used when centring on a search result: the current zoom, but never below this. */
+export const CENTRE_MIN_ZOOM = 1;
+export const CENTRE_DURATION_MS = 300;
+
 export function ExplorerCanvas({ world }: { world: World }) {
+  return (
+    <ReactFlowProvider>
+      <ExplorerCanvasInner world={world} />
+    </ReactFlowProvider>
+  );
+}
+
+function ExplorerCanvasInner({ world }: { world: World }) {
+  const { setCenter, getZoom } = useReactFlow();
   const graph = useMemo(() => toFlow(world, null, EMPTY_VIEW_STATE, null), [world]);
   const styles = useMemo(() => {
     const types = new Map<string, string>();
@@ -90,7 +112,11 @@ export function ExplorerCanvas({ world }: { world: World }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedKey(null);
+      if (e.key !== 'Escape') return;
+      const t = e.target;
+      // Escape typed in a text field belongs to that field (for example the search box).
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return;
+      setSelectedKey(null);
     };
     document.addEventListener('keydown', onKey);
     return () => {
@@ -126,6 +152,19 @@ export function ExplorerCanvas({ world }: { world: World }) {
   const onNodeClick = useCallback((_: unknown, node: Node) => {
     setSelectedKey(node.id);
   }, []);
+  const onChoose = useCallback(
+    (key: string) => {
+      setSelectedKey(key);
+      const n = baseNodes.find((b) => b.id === key);
+      if (!n) return;
+      void setCenter(
+        n.position.x + (n.width ?? NODE_WIDTH) / 2,
+        n.position.y + (n.height ?? NODE_HEIGHT) / 2,
+        { zoom: Math.max(getZoom(), CENTRE_MIN_ZOOM), duration: CENTRE_DURATION_MS },
+      );
+    },
+    [baseNodes, setCenter, getZoom],
+  );
   const onPaneClick = useCallback(() => {
     setSelectedKey(null);
   }, []);
@@ -150,6 +189,7 @@ export function ExplorerCanvas({ world }: { world: World }) {
             ? `Selected ${nameOf(world, highlight.selectedKey)}, ${String(highlight.neighbourCount)} ${highlight.neighbourCount === 1 ? 'neighbour' : 'neighbours'} highlighted. Press Escape to clear.`
             : 'No entity selected.'}
         </p>
+        <ExplorerSearch entities={world.entities} onChoose={onChoose} />
         <div
           data-testid="explorer-canvas"
           data-selected-key={highlight?.selectedKey ?? ''}
