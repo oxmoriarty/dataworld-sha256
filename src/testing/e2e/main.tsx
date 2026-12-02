@@ -6,9 +6,11 @@
  */
 import { createAppSession } from '../../app/auth/appSession';
 import { mountApp } from '../../app/bootstrap';
+import { installE2eCsv } from './csvHook';
 import { installE2eAuth } from './e2eAuth';
 
 const { auth, hook } = installE2eAuth(window);
 const session = createAppSession(auth);
 hook.attach(session.controller, session.store, session.logout);
+installE2eCsv(window);
 mountApp(session);
