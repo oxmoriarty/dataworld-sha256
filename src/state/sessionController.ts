@@ -94,6 +94,11 @@ export interface SessionController extends ReadableStore<SessionState> {
   revalidate: () => Promise<void>;
   /** Explicit scope, no default. On failure the state is unchanged. */
   logout: (scope: LogoutScope) => Promise<AuthResult<void>>;
+  /**
+   * Another tab of this browser signed out. Moves an authenticated session to `unauthenticated`
+   * without calling the Auth service (the other tab already did) and without any broadcast.
+   */
+  signedOutElsewhere: () => void;
   /** Only valid in `recovery`. On success the state becomes `authenticated`. */
   completePasswordReset: (newPassword: string) => Promise<AuthResult<void>>;
   /** Removes every subscription and listener. Later events and reads are ignored. */
@@ -242,6 +247,13 @@ export function createSessionController(options: SessionControllerOptions): Sess
         return result;
       } finally {
         loggingOut = false;
+      }
+    },
+
+    signedOutElsewhere() {
+      const { status } = store.getState();
+      if (status === 'authenticated' || status === 'authenticated-offline') {
+        commit(sessionActions.unauthenticated());
       }
     },
 

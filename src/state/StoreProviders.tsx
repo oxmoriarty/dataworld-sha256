@@ -35,6 +35,11 @@ export function useSessionStore(): Store<SessionState> {
   return store;
 }
 
+/** Like `useSessionStore`, but returns null outside a provider. For chrome that may render without one. */
+export function useOptionalSessionStore(): Store<SessionState> | null {
+  return useContext(SessionContext);
+}
+
 export function ProtectedStoresProvider({ children }: { children: ReactNode }) {
   const session = useSessionStore();
   const [manager] = useState(() => createProtectedStoresManager(session));

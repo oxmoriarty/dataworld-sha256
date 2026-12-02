@@ -1,7 +1,9 @@
 import { ChevronDown, CloudOff, Wallet } from 'lucide-react';
 import { Link } from '../router/Link';
 import { useLocation } from '../router/history';
+import { LogoutControls } from '../auth/LogoutControls';
 import { appNav } from './nav';
+import { SessionBanner } from './SessionBanner';
 
 export type ShellVariant = 'public' | 'app';
 
@@ -64,6 +66,16 @@ export function Header({ variant }: { variant: ShellVariant }) {
           ))}
         </ul>
       </nav>
+      {variant === 'app' && (
+        <div className="mx-auto flex max-w-6xl justify-end px-4 pb-3">
+          <LogoutControls />
+        </div>
+      )}
+      {variant === 'app' && (
+        <div className="bg-surface-subtle text-fg">
+          <SessionBanner />
+        </div>
+      )}
     </header>
   );
 }

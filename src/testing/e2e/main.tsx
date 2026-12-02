@@ -10,5 +10,5 @@ import { installE2eAuth } from './e2eAuth';
 
 const { auth, hook } = installE2eAuth(window);
 const session = createAppSession(auth);
-hook.attach(session.controller, session.store);
+hook.attach(session.controller, session.store, session.logout);
 mountApp(session);

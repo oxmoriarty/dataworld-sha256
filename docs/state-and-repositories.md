@@ -202,3 +202,19 @@ and they do not touch the browser's `indexedDB` before that check. The `indexedd
 boundary rule rejects `indexedDB` and `idb` anywhere else under `src/`. Future IndexedDB
 repositories (P17) must obtain their database through this module. Sealing and purging databases
 on logout are P17.2.
+
+## Login, logout and session experiences (P15.6)
+
+- `/login` signs in with email and password through `AuthService.login()`. Every credential
+  failure shows one message. An unverified account is sent to `/verify-email`.
+  `/login?reason=expired` shows the expired-session notice above the form.
+- `LogoutControls` (`src/app/auth/LogoutControls.tsx`, reused by the Account page) offers
+  `Sign out` (explicit scope `local`) and `Sign out of all devices` (explicit `global`, after a
+  confirmation). Logout goes through `AppSession.logout`, which calls the session controller and
+  then announces the sign-out to other tabs.
+- `SessionBanner` explains `authenticated-offline`: "You are offline" or "Cloud unavailable"
+  (`cloudUnavailable`). The user stays signed in.
+- `src/app/auth/crossTab.ts` broadcasts `{ type: 'signed_out' }` on a `BroadcastChannel`
+  (`dw-auth`). It carries no user id, email, token or password. A receiving tab calls
+  `controller.signedOutElsewhere()`, which never announces again. Without `BroadcastChannel` it
+  does nothing. Clearing local data on logout is not part of P15.6.

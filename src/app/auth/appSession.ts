@@ -7,26 +7,49 @@ import {
   type SessionState,
   type Store,
 } from '../../state';
-import type { AuthService } from '../../services/auth';
+import type { AuthResult, AuthService, LogoutScope } from '../../services/auth';
 import { createAppAuth } from './createAppAuth';
+import { createCrossTabSync } from './crossTab';
 
 export interface AppSession {
   auth: AuthService;
   store: Store<SessionState>;
   controller: SessionController;
+  /** Logs out through the controller, then tells the other tabs. The scope is required. */
+  logout: (scope: LogoutScope) => Promise<AuthResult<void>>;
+  /** Stops the controller and closes the cross-tab channel. */
+  dispose: () => void;
 }
 
 /** One controller for the page. The store starts in `initializing` until the first read ends. */
 export function createAppSession(auth: AuthService = createAppAuth()): AppSession {
   const store = createSessionStore(sessionActions.initializing());
   const controller = createSessionController({ auth, network: browserNetworkSource(), store });
-  return { auth, store, controller };
+  const crossTab = createCrossTabSync({
+    onSignedOut: () => {
+      controller.signedOutElsewhere();
+    },
+  });
+  return {
+    auth,
+    store,
+    controller,
+    async logout(scope) {
+      const result = await controller.logout(scope);
+      if (result.ok) crossTab.announceSignedOut();
+      return result;
+    },
+    dispose() {
+      crossTab.dispose();
+      controller.dispose();
+    },
+  };
 }
 
 /** Starts the controller and disposes it when the page goes away for good. */
 export function startAppSession(session: AppSession): void {
   void session.controller.start();
   window.addEventListener('pagehide', (event) => {
-    if (!event.persisted) session.controller.dispose();
+    if (!event.persisted) session.dispose();
   });
 }

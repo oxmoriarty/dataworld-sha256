@@ -10,7 +10,7 @@ describe('production session wiring without Supabase configuration', () => {
     expect(session.store.getState().status).toBe('initializing');
     await session.controller.start();
     expect(session.store.getState().status).toBe('unauthenticated');
-    session.controller.dispose();
+    session.dispose();
   });
 
   it('falls back to the unavailable service when the configuration is missing', async () => {

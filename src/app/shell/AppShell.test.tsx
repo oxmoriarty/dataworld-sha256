@@ -3,6 +3,12 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  createSessionStore,
+  sessionActions,
+  SessionStoreProvider,
+  type SessionState,
+} from '../../state';
 import { AppShell } from './AppShell';
 import { appNav } from './nav';
 
@@ -72,6 +78,52 @@ describe('AppShell', () => {
   it.each(['public', 'app'] as const)('has no axe violations (%s variant)', async (variant) => {
     const { container } = renderShell(variant);
     // jsdom has no layout engine, so axe cannot compute colours. Contrast is asserted in theme.test.ts.
+    const results = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    });
+    expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+});
+
+describe('AppShell session banner and logout controls', () => {
+  function renderWith(state: SessionState) {
+    return render(
+      <SessionStoreProvider store={createSessionStore(state)}>
+        <AppShell variant="app">
+          <h1>Page title</h1>
+        </AppShell>
+      </SessionStoreProvider>,
+    );
+  }
+
+  it('shows the logout controls in the app variant only', () => {
+    renderShell('app');
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+    cleanup();
+    renderShell('public');
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  });
+
+  it('shows no banner while online and authenticated', () => {
+    renderWith(sessionActions.authenticated('u1'));
+    expect(screen.queryByText(/You are offline/)).toBeNull();
+    expect(screen.queryByText(/Cloud unavailable/)).toBeNull();
+  });
+
+  it('explains an offline session without signing out', () => {
+    renderWith(sessionActions.authenticatedOffline('u1'));
+    expect(screen.getByText(/You are offline\. You stay signed in/)).toBeTruthy();
+    expect(screen.queryByText(/Cloud unavailable/)).toBeNull();
+  });
+
+  it('says Cloud unavailable when the Auth endpoint is failing', () => {
+    renderWith(sessionActions.authenticatedOffline('u1', true));
+    expect(screen.getByText(/Cloud unavailable\. You stay signed in/)).toBeTruthy();
+    expect(screen.queryByText(/You are offline/)).toBeNull();
+  });
+
+  it('has no axe violations with the banner', async () => {
+    const { container } = renderWith(sessionActions.authenticatedOffline('u1', true));
     const results = await axe.run(container, {
       rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
     });

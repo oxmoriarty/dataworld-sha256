@@ -37,7 +37,11 @@ export interface E2eAuthHook {
   status: () => string;
   /** Tries to open a database through the guarded opener. */
   openDb: (name: string) => Promise<'opened' | 'refused'>;
-  attach: (controller: SessionController, store: Store<SessionState>) => void;
+  attach: (
+    controller: SessionController,
+    store: Store<SessionState>,
+    logout?: (scope: 'local') => Promise<unknown>,
+  ) => void;
 }
 
 type E2eWindow = Record<string, unknown>;
@@ -79,6 +83,7 @@ export function installE2eAuth(target: Window): { auth: FakeAuthService; hook: E
   let controller: SessionController | null = null;
   let store: Store<SessionState> | null = null;
   let idb: GuardedIndexedDb | null = null;
+  let logoutAction: ((scope: 'local') => Promise<unknown>) | null = null;
   const need = (): SessionController => {
     if (!controller) throw new Error('e2e hook is not attached');
     return controller;
@@ -91,7 +96,7 @@ export function installE2eAuth(target: Window): { auth: FakeAuthService; hook: E
       await auth.login();
     },
     async logout() {
-      await need().logout('local');
+      await (logoutAction ?? need().logout.bind(need()))('local');
     },
     async expire() {
       auth.setStoredSession(userId, { accessTokenExpired: true });
@@ -111,8 +116,9 @@ export function installE2eAuth(target: Window): { auth: FakeAuthService; hook: E
         return 'refused';
       }
     },
-    attach(c, s) {
+    attach(c, s, logout) {
       controller = c;
+      logoutAction = logout ?? null;
       store = s;
       idb = createGuardedIndexedDb(s);
       if (state === 'recovery') {
