@@ -5,6 +5,10 @@ CI never applies a migration, and no CI job, hook or deployment holds a credenti
 the database (database password, access token or secret key). CI runs only `npm run check:migrations`,
 which needs no database.
 
+The step-by-step owner procedure for applying 0001 to 0006 to a new project and running the
+access-control suite (P16.5) is in [docs/p16-5-runbook.md](p16-5-runbook.md). It is prepared, not
+executed.
+
 This document holds placeholders only. Never write a real project reference, project URL, key,
 token or password here. `npm run check:migrations` also scans this file for such patterns.
 
@@ -122,8 +126,11 @@ records each one. It prompts for confirmation and defaults to No. Use `--passwor
 owner's own shell, never in a file. Apply one reviewed migration at a time: when several are
 pending, `db push` applies all of them, so review and push each one before adding the next file.
 
-`db push` accepts the repo's `NNNN_name.sql` names (for example `0001_core_tables.sql`), because the
-CLI reads any leading digits before the first underscore as the version. A timestamp file created by
+Whether `db push` accepts the repo's `NNNN_name.sql` names (for example `0001_core_tables.sql`) is
+**unconfirmed** in the CLI documentation, which describes `<timestamp>_<name>.sql`. The CLI source
+suggests it reads any leading digits before the first underscore as the version. Verify with
+`supabase db push --dry-run --remote` before the first real push (see `docs/p16-5-runbook.md`, 6.2).
+A timestamp file created by
 `supabase migration new` would break the repo's `file-name` lint rule, so name new migration files
 by hand.
 
@@ -134,9 +141,9 @@ SQL editor bypass the migration history and can make a later `db push` fail with
 using the editor, record the version with `supabase migration repair <version> --status applied --remote`
 ([CLI reference](https://supabase.com/docs/reference/cli/supabase-migration-repair)). The CLI
 reference shows the version as the leading number of the file name (a timestamp such as
-`20230103054303`), so for `0004_grants_and_policies.sql` the version is `0004`. The reference only
-shows timestamp versions, but the CLI source treats any run of digits before the first underscore
-as the version, so `0004` is valid. Check with `supabase migration list --remote` after the repair. The repair updates the
+`20230103054303`), so for `0004_grants_and_policies.sql` the version would be `0004`. The reference only
+shows timestamp versions. The CLI source suggests any run of digits before the first underscore
+is accepted as the version, but this is **unconfirmed**, so check that `0004` is accepted. Check with `supabase migration list --remote` after the repair. The repair updates the
 history table only. It runs no SQL.
 
 ## Application log

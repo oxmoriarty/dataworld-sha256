@@ -120,8 +120,10 @@ order by p.proname;
 
 -- 12. Foreign keys that set world_id to null on world delete (set null on one column).
 -- Expected: provenance_events_world_owner_fkey and world_backups_world_owner_fkey, each with
--- confdeltype = 'n'. If your Postgres version rejected SET NULL (column), the fallback trigger
--- from the migration notes is in place instead and these two rows do not appear.
+-- confdeltype = 'n'. If your Postgres version rejected SET NULL (column), the fallback of
+-- docs/p16-5-runbook.md 5.1 is in place instead. Then the two *_world_owner_fkey rows do not
+-- appear, and two rows with the plain keys provenance_events_world_fkey and
+-- world_backups_world_fkey (also 'n') appear instead. Update this comment with the fallback PR.
 select conrelid::regclass as table_name, conname, confdeltype
 from pg_constraint
 where contype = 'f' and connamespace = 'public'::regnamespace and confdeltype = 'n'
