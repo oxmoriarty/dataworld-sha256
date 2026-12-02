@@ -129,7 +129,7 @@ describe('key and attribute limits', () => {
   });
 
   it('accepts an attribute map of exactly 8192 bytes and flags 8193', () => {
-    // JSON of [["k","v"]] is 11 bytes of overhead around v.
+    // Stored object form {"k":"v"} has 7 bytes of overhead around v.
     const overhead = attributesSizeBytes(createAttributes({ k: '' }));
     const exact = createAttributes({ k: 'v'.repeat(MAX_ATTRIBUTES_BYTES - overhead) });
     expect(attributesSizeBytes(exact)).toBe(MAX_ATTRIBUTES_BYTES);
@@ -137,6 +137,16 @@ describe('key and attribute limits', () => {
     const over = createAttributes({ k: 'v'.repeat(MAX_ATTRIBUTES_BYTES - overhead + 1) });
     expect(attributesSizeBytes(over)).toBe(MAX_ATTRIBUTES_BYTES + 1);
     expect(attributesTooLarge(over)).toBe(true);
+  });
+
+  it('measures the object form JSON.stringify produces for the sorted object', () => {
+    const attrs = createAttributes([
+      ['b', '\u00e9"'],
+      ['a', '2'],
+    ]);
+    expect(attributesSizeBytes(attrs)).toBe(
+      new TextEncoder().encode('{"a":"2","b":"\u00e9\\""}').length,
+    );
   });
 
   it('counts multi-byte characters in bytes', () => {
@@ -190,6 +200,23 @@ describe('buildAttributes', () => {
     expect(truncatedKeys).toEqual(['long']);
   });
 
+  it('reports keys that collide after normalization and keeps the later value', () => {
+    const { attributes, collidedKeys } = buildAttributes([
+      ['a', '1'],
+      [' a ', '2'],
+      ['a\u202E', '3'],
+      ['b', '4'],
+    ]);
+    expect(collidedKeys).toEqual(['a']);
+    expect(attributes.a).toBe('3');
+  });
+
+  it('reports keys that normalize to empty', () => {
+    expect(buildAttributes([[' \u202E\u0001 ', 'x']]).hasEmptyKey).toBe(true);
+    expect(buildAttributes([['k', 'x']]).hasEmptyKey).toBe(false);
+    expect(buildAttributes([['k', 'x']]).collidedKeys).toEqual([]);
+  });
+
   it('normalizeAttributeKey behaves like normalizeId', () => {
     expect(normalizeAttributeKey(' A\u202E  b ')).toBe('A b');
   });
@@ -222,7 +249,8 @@ describe('relationship keys', () => {
       { source: 'a|t', type: 'x', destination: 'b' },
       { source: 'a', type: 't|x', destination: 'b' },
     ]);
-    expect(keys.map((k) => k.endsWith('|1'))).toEqual([true, true]);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toEqual(['rel:a|t|x|b|1', 'rel:a|t|x|b|2']);
   });
 
   it('returns an empty list for no input', () => {

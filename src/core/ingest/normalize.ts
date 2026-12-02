@@ -92,41 +92,65 @@ export interface RelationshipTriple {
   readonly destination: string;
 }
 
-/** Assigns keys in input order. The nth repeat of a triple gets n. */
+/**
+ * Assigns keys in input order. The nth repeat of a rendered `rel:s|t|d` prefix gets n. Counting on
+ * the rendered prefix (not the structured triple) keeps keys unique even when a part contains "|".
+ * The last segment is always digits, so two different prefixes can never render the same key.
+ * Callers must still run `keyTooLong` on the assembled key.
+ */
 export function assignRelationshipKeys(triples: readonly RelationshipTriple[]): string[] {
   const seen = new Map<string, number>();
   return triples.map((t) => {
-    const base = JSON.stringify([t.source, t.type, t.destination]);
-    const n = (seen.get(base) ?? 0) + 1;
-    seen.set(base, n);
+    const prefix = relationshipKey(t.source, t.type, t.destination, 0).slice(0, -2);
+    const n = (seen.get(prefix) ?? 0) + 1;
+    seen.set(prefix, n);
     return relationshipKey(t.source, t.type, t.destination, n);
   });
 }
 
-/** UTF-8 bytes of the attribute map serialized as JSON with keys in code-unit order. */
+/**
+ * UTF-8 bytes of the stored object form: JSON.stringify of the attribute object with keys in
+ * code-unit order and no whitespace, for example {"a":"1","b":"2"}. This is the same text the
+ * model serializes and the P16 CHECK on the attributes column ("serialized size at most 8 KB",
+ * design 4.2) must measure, so the 8192 boundary here is the one in R-2.5 AC3.
+ */
 export function attributesSizeBytes(attributes: Attributes): number {
-  const entries = Object.keys(attributes)
+  const body = Object.keys(attributes)
     .sort()
-    .map((k) => [k, attributes[k]]);
-  return new TextEncoder().encode(JSON.stringify(entries)).length;
+    .map((k) => `${JSON.stringify(k)}:${JSON.stringify(attributes[k])}`)
+    .join(',');
+  return new TextEncoder().encode(`{${body}}`).length;
 }
 
 export function attributesTooLarge(attributes: Attributes): boolean {
   return attributesSizeBytes(attributes) > MAX_ATTRIBUTES_BYTES;
 }
 
-/** Builds an attribute map from raw pairs. Keys and values are normalized; the map is null-prototype. */
+/**
+ * Builds an attribute map from raw pairs. Keys and values are normalized; the map is
+ * null-prototype. Nothing is dropped silently: when two raw keys normalize to the same key the
+ * later value wins and the key is listed in `collidedKeys` (once per key); a key that normalizes
+ * to "" is kept and `hasEmptyKey` is set. P3.2 must report both as issues.
+ */
 export function buildAttributes(pairs: Iterable<readonly [string, string]>): {
   readonly attributes: Attributes;
   readonly truncatedKeys: readonly string[];
+  readonly collidedKeys: readonly string[];
+  readonly hasEmptyKey: boolean;
 } {
   const out: [string, string][] = [];
   const truncatedKeys: string[] = [];
+  const collidedKeys: string[] = [];
+  const seen = new Set<string>();
+  let hasEmptyKey = false;
   for (const [rawKey, rawValue] of pairs) {
     const key = normalizeAttributeKey(rawKey);
     const text = normalizeText(rawValue);
     if (text.truncated) truncatedKeys.push(key);
+    if (key === '') hasEmptyKey = true;
+    if (seen.has(key) && !collidedKeys.includes(key)) collidedKeys.push(key);
+    seen.add(key);
     out.push([key, text.value]);
   }
-  return { attributes: createAttributes(out), truncatedKeys };
+  return { attributes: createAttributes(out), truncatedKeys, collidedKeys, hasEmptyKey };
 }
