@@ -213,6 +213,37 @@ const CREATE_TRIGGER = new RegExp(
 );
 /** Trigger helper functions shipped by Postgres extensions that never count rows. */
 const QUOTA_WORDS = /quota|per_user_limit|max_\w+_per_user/;
+/**
+ * Any function call that counts or collects rows. `count` is the obvious one. `sum(1)`,
+ * `cardinality(array_agg(...))`, `array_length(array_agg(...))`, `row_number()` and the JSON
+ * aggregates count the same rows, so they are rejected the same way. Text match, no parser.
+ */
+const COUNTING_CALL =
+  /\b(?:count|sum|array_agg|json_agg|jsonb_agg|string_agg|cardinality|array_length|array_upper|array_lower|jsonb_array_length|json_array_length|row_number|rank|dense_rank)\s*\(|\bget\s+(?:current\s+)?diagnostics\b|\brow_count\b/;
+
+/**
+ * The only function allowed to count rows: the import completeness check (R-14.4 AC2). It compares
+ * the stored rows of ONE world with the counts the client declared. Allowed only while every
+ * counting statement is `count(*)` filtered on world_id, and the function never mentions user_id
+ * or auth.uid(). Anything else, and any other function, is a quota candidate and fails.
+ */
+const WORLD_SCOPED_COUNTERS = new Set(['public.world_import_guard']);
+
+function countingProblem(fnName: string, body: string): boolean {
+  if (!COUNTING_CALL.test(body)) return false;
+  if (!WORLD_SCOPED_COUNTERS.has(fnName)) return true;
+  if (/\buser_id\b|\bauth\s*\.\s*uid\b/.test(body)) return true;
+  // Every plpgsql statement that counts must use count(*) only and filter on world_id.
+  return body.split(';').some((stmt) => {
+    if (!COUNTING_CALL.test(stmt)) return false;
+    const onlyCountStar =
+      !/\b(?:sum|array_agg|json_agg|jsonb_agg|string_agg|cardinality|array_length|array_upper|array_lower|jsonb_array_length|json_array_length|row_number|rank|dense_rank)\s*\(|\bget\s+(?:current\s+)?diagnostics\b|\brow_count\b|\bcount\s*\(\s*(?!\*\s*\))/.test(
+        stmt,
+      );
+    return !(onlyCountStar && /\bworld_id\s*=/.test(stmt));
+  });
+}
+
 const BENIGN_TRIGGER_FUNCTIONS = new Set([
   'moddatetime',
   'extensions.moddatetime',
@@ -398,7 +429,7 @@ export function lintMigrationFiles(files: MigrationFile[]): MigrationIssue[] {
             'Policy targets anon or PUBLIC. Policies apply to the authenticated role only (R-14.2 AC2).',
           );
         }
-        if (/\bcount\s*\(/.test(t)) {
+        if (COUNTING_CALL.test(t)) {
           add(
             p.name,
             s.line,
@@ -411,7 +442,7 @@ export function lintMigrationFiles(files: MigrationFile[]): MigrationIssue[] {
       // Counting triggers.
       const trg = CREATE_TRIGGER.exec(t);
       if (trg?.[2]) {
-        if (/\bcount\s*\(/.test(t)) {
+        if (COUNTING_CALL.test(t)) {
           add(
             p.name,
             s.line,
@@ -429,12 +460,12 @@ export function lintMigrationFiles(files: MigrationFile[]): MigrationIssue[] {
             'cannot-verify',
             `Trigger ${trg[1] ?? ''} calls ${bare}, whose body is not in the migrations. It cannot be checked for quota counting.`,
           );
-        } else if (body !== undefined && /\bcount\s*\(/.test(body)) {
+        } else if (body !== undefined && countingProblem(fnName, body)) {
           add(
             p.name,
             s.line,
             'quota-trigger',
-            `Trigger function ${bare} counts rows. Per-user counting triggers are not allowed (R-14.5 AC1).`,
+            `Trigger function ${bare} counts rows (count, sum, array_agg, cardinality, array_length and similar). Per-user counting triggers are not allowed (R-14.5 AC1).`,
           );
         }
       }

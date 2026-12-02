@@ -225,6 +225,155 @@ describe('per-user counting triggers', () => {
   });
 });
 
+describe('planted per-user limits (R-14.5 AC1)', () => {
+  const table =
+    'create table public.worlds (id int, user_id uuid); alter table public.worlds enable row level security;';
+
+  it('rejects a planted counting trigger and passes the same migration without it', () => {
+    const fn = (body: string): string => `
+      create function public.cap_worlds() returns trigger language plpgsql security invoker
+      set search_path = '' as $$
+      begin ${body} return new; end $$;
+      create trigger worlds_cap before insert on public.worlds
+        for each row execute function public.cap_worlds();`;
+    const planted = `${table}\n${fn('if (select count(*) from public.worlds w where w.user_id = new.user_id) >= 5 then raise exception $e$full$e$; end if;')}`;
+    const clean = `${table}\n${fn('new.id := new.id;')}`;
+    expect(lint(planted)).toContain('quota-trigger');
+    expect(lint(clean)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'sum(1)',
+      'if (select coalesce(sum(1), 0) from public.worlds w where w.user_id = new.user_id) >= 5 then raise exception $e$full$e$; end if;',
+    ],
+    [
+      'cardinality(array_agg())',
+      'if (select cardinality(array_agg(w.id)) from public.worlds w where w.user_id = new.user_id) >= 5 then raise exception $e$full$e$; end if;',
+    ],
+    [
+      'array_length(array_agg())',
+      'if (select array_length(array_agg(w.id), 1) from public.worlds w where w.user_id = new.user_id) >= 5 then raise exception $e$full$e$; end if;',
+    ],
+    [
+      'row_number()',
+      'if (select max(n) from (select row_number() over () as n from public.worlds w where w.user_id = new.user_id) q) >= 5 then raise exception $e$full$e$; end if;',
+    ],
+    [
+      'quoted and spaced count',
+      'if (select "COUNT" (*) from public.worlds w where w.user_id = new.user_id) >= 5 then raise exception $e$full$e$; end if;',
+    ],
+  ])('rejects a planted per-user trigger that counts with %s', (_name, body) => {
+    const sql = `${table}
+      create function public.cap_worlds() returns trigger language plpgsql security invoker
+      set search_path = '' as $$ begin ${body} return new; end $$;
+      create trigger worlds_cap before insert on public.worlds
+        for each row execute function public.cap_worlds();`;
+    expect(lint(sql)).toContain('quota-trigger');
+  });
+
+  it('rejects a policy that counts with sum(1) or cardinality(array_agg())', () => {
+    for (const expr of ['coalesce(sum(1), 0)', 'cardinality(array_agg(w.id))']) {
+      const sql = `${table}
+        create policy p on public.worlds for insert to authenticated
+        with check ((select ${expr} from public.worlds w where w.user_id = (select auth.uid())) < 3);`;
+      expect(lint(sql)).toContain('quota-trigger');
+    }
+  });
+
+  describe('world_import_guard exception', () => {
+    const guard = (body: string, name = 'world_import_guard'): string => `${table}
+      create function public.${name}() returns trigger language plpgsql security invoker
+      set search_path = '' as $$ begin ${body} return new; end $$;
+      create trigger worlds_guard before update on public.worlds
+        for each row execute function public.${name}();`;
+    const ok = 'select count(*) into n from public.entities e where e.world_id = old.id;';
+
+    it('allows count(*) filtered on world_id in that function only', () => {
+      expect(lint(guard(ok))).toEqual([]);
+      expect(lint(guard(ok, 'other_guard'))).toContain('quota-trigger');
+    });
+
+    it.each([
+      [
+        'user_id filter',
+        'select count(*) into n from public.worlds w where w.world_id = old.id and w.user_id = new.user_id;',
+      ],
+      [
+        'auth.uid()',
+        'select count(*) into n from public.worlds w where w.world_id = old.id and auth.uid() is not null;',
+      ],
+      ['no world_id filter', 'select count(*) into n from public.entities e;'],
+      ['sum(1)', 'select sum(1) into n from public.entities e where e.world_id = old.id;'],
+      [
+        'cardinality(array_agg())',
+        'select cardinality(array_agg(e.id)) into n from public.entities e where e.world_id = old.id;',
+      ],
+      [
+        'count(column)',
+        'select count(e.id) into n from public.entities e where e.world_id = old.id;',
+      ],
+    ])('rejects %s inside the exception', (_n, body) => {
+      expect(lint(guard(`${ok} ${body}`))).toContain('quota-trigger');
+    });
+  });
+
+  it.each([
+    [
+      'a limit constant',
+      'create function public.max_worlds_per_user() returns int language sql as $$ select 10 $$;',
+    ],
+    ['a per_user_limit column', 'alter table public.worlds add column per_user_limit int;'],
+    ['a quota table', 'create table public.user_quota (user_id uuid, n int);'],
+  ])('rejects %s', (_n, stmt) => {
+    expect(lint(`${table}\n${stmt}`)).toContain('quota-trigger');
+  });
+
+  it('rejects a planted counting policy', () => {
+    const sql = `${table}
+      create policy worlds_cap on public.worlds for insert to authenticated
+        with check ((select count(*) from public.worlds w where w.user_id = (select auth.uid())) < 3);`;
+    expect(lint(sql)).toContain('quota-trigger');
+  });
+
+  it('rejects a counting function planted in a later migration file', () => {
+    const issues = lintMigrationFiles([
+      { name: '0001_a.sql', sql: table },
+      {
+        name: '0002_b.sql',
+        sql: `create function public.cap() returns trigger language plpgsql as $$ begin if (select count(*) from public.worlds) > 1 then raise exception 'x'; end if; return new; end $$;
+              create trigger t before insert on public.worlds for each row execute function public.cap();`,
+      },
+    ]);
+    expect(issues.map((i) => i.rule)).toContain('quota-trigger');
+  });
+});
+
+describe('revoke versus grant for anon', () => {
+  it('passes revoke from anon, from public and from authenticated', () => {
+    const sql = `${GOOD}
+      revoke all on public.worlds from anon;
+      revoke all on public.worlds from authenticated;
+      revoke all on function public.f() from public, anon, authenticated;`;
+    expect(lint(sql)).toEqual([]);
+  });
+
+  it('fails a grant to anon in the same migration', () => {
+    expect(
+      lint(
+        `${GOOD}\nrevoke all on public.worlds from anon;\ngrant select on public.worlds to anon;`,
+      ),
+    ).toEqual(['anon-grant']);
+  });
+
+  it('accepts a column-level UPDATE grant to authenticated and rejects it for anon', () => {
+    expect(lint(`${GOOD}\ngrant update (user_id) on public.worlds to authenticated;`)).toEqual([]);
+    expect(lint(`${GOOD}\ngrant update (user_id) on public.worlds to anon;`)).toEqual([
+      'anon-grant',
+    ]);
+  });
+});
+
 describe('cannot-verify diagnostics', () => {
   it.each([
     ['DO block', "do $$ begin execute 'create table x (id int)'; end $$;"],
