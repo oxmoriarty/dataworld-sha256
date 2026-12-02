@@ -8,6 +8,7 @@ import type { FileParseResult } from '../../../adapters/csv/parseInWorker';
 import { sniffText } from '../../../adapters/csv/guards';
 import { createInMemoryRepositories } from '../../../adapters/memory/memoryRepositories';
 import { err, unavailable } from '../../../core/result';
+import type { World } from '../../../core/model/types';
 import type { WorldRepository } from '../../../services/repositories';
 import { ImportFlow, type ParseFile } from './ImportFlow';
 
@@ -83,8 +84,26 @@ const count = (label: string) =>
 const confirmButton = () =>
   screen.getByRole<HTMLButtonElement>('button', { name: /Confirm import|Creating world/ });
 
+const flowBox = (type: string) =>
+  within(screen.getByRole('group', { name: 'Flow types' })).getByRole<HTMLInputElement>(
+    'checkbox',
+    {
+      name: type,
+    },
+  );
+const flowBoxes = () =>
+  within(screen.getByRole('group', { name: 'Flow types' }))
+    .queryAllByRole('checkbox')
+    .map((b) => b.getAttribute('aria-label') ?? b.parentElement?.textContent ?? '');
+
 async function nameWorld(user: User, name = 'Test world') {
   await user.type(screen.getByLabelText('World name'), name);
+}
+
+async function ready(user: User) {
+  await chooseA(user);
+  await suggestAll(user);
+  await nameWorld(user);
 }
 
 describe('mode selection', () => {
@@ -350,12 +369,6 @@ describe('malformed files', () => {
 });
 
 describe('confirm and cancel', () => {
-  async function ready(user: User) {
-    await chooseA(user);
-    await suggestAll(user);
-    await nameWorld(user);
-  }
-
   it('cancel discards the import and never touches the repository', async () => {
     const { user, repositories } = setup();
     const create = vi.spyOn(repositories.worlds, 'createWorld');
@@ -472,14 +485,107 @@ describe('confirm and cancel', () => {
     expect(create).toHaveBeenCalledOnce();
   });
 
-  it('reports a build failure without calling the repository', async () => {
+  it('does not create a world while every flow type is cleared', async () => {
     const { user, repositories } = setup();
     const create = vi.spyOn(repositories.worlds, 'createWorld');
     await ready(user);
-    await user.clear(screen.getByLabelText('Flow types'));
+    await user.click(flowBox('supplies'));
+    await user.click(flowBox('delivers'));
     expect(confirmButton().disabled).toBe(true);
-    expect(screen.getByText('Enter at least one flow type.')).toBeTruthy();
+    expect(screen.getAllByText('Select at least one flow type.').length).toBeGreaterThan(0);
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('flow types', () => {
+  const REL_TYPES =
+    'source id,destination id,relationship type\na,b,Supplies\nb,c,supplies \na,c,Delivers\nc,a,Info Share\n';
+
+  it('selects every relationship type in the file by default, with normalized duplicates merged', async () => {
+    const { user, onCommitted } = setup();
+    await chooseA(user, ENTITIES, REL_TYPES);
+    await suggestAll(user);
+    expect(flowBoxes()).toEqual(['supplies', 'delivers', 'info_share']);
+    for (const t of ['supplies', 'delivers', 'info_share']) expect(flowBox(t).checked).toBe(true);
+    await nameWorld(user);
+    await user.click(confirmButton());
+    await screen.findByRole('heading', { name: 'World created' });
+    const world = onCommitted.mock.calls[0]?.[0] as World;
+    expect([...world.flowTypes].sort()).toEqual(['delivers', 'info_share', 'supplies']);
+  });
+
+  it('does not offer goods unless the file has it', async () => {
+    const { user, onCommitted } = setup();
+    await ready(user);
+    expect(flowBoxes()).toEqual(['supplies', 'delivers']);
+    await user.click(confirmButton());
+    await screen.findByRole('heading', { name: 'World created' });
+    expect((onCommitted.mock.calls[0]?.[0] as World).flowTypes).toEqual(['supplies', 'delivers']);
+  });
+
+  it('persists a deselection, and reselecting restores the type', async () => {
+    const { user, repositories, onCommitted } = setup();
+    await ready(user);
+    await user.click(flowBox('delivers'));
+    expect(flowBox('delivers').checked).toBe(false);
+    await user.click(flowBox('delivers'));
+    await user.click(flowBox('supplies'));
+    await user.click(flowBox('supplies'));
+    await user.click(flowBox('delivers'));
+    await user.click(confirmButton());
+    await screen.findByRole('heading', { name: 'World created' });
+    const world = onCommitted.mock.calls[0]?.[0] as World;
+    expect(world.flowTypes).toEqual(['supplies']);
+    const stored = await repositories.worlds.getWorld(world.id);
+    expect(stored.ok && stored.value.flowTypes).toEqual(['supplies']);
+  });
+
+  it('keeps a deselection when the mapping changes and the type is still present', async () => {
+    const { user } = setup();
+    await ready(user);
+    await user.click(flowBox('delivers'));
+    const select = group('Map relationships file columns').getByLabelText<HTMLSelectElement>(
+      'relationship type (optional)',
+    );
+    await user.selectOptions(select, '');
+    expect(flowBoxes()).toEqual(['unknown']);
+    expect(flowBox('unknown').checked).toBe(true);
+    await user.selectOptions(select, '2');
+    expect(flowBoxes()).toEqual(['supplies', 'delivers']);
+    expect(flowBox('delivers').checked).toBe(false);
+    expect(flowBox('supplies').checked).toBe(true);
+  });
+
+  it('resets choices when a different relationships file is chosen', async () => {
+    const { user } = setup();
+    await ready(user);
+    await user.click(flowBox('delivers'));
+    await user.upload(
+      screen.getByLabelText('Relationships file (CSV)'),
+      csv(RELATIONSHIPS, 'again.csv'),
+    );
+    await suggestAll(user);
+    expect(flowBox('delivers').checked).toBe(true);
+  });
+
+  it('uses the edge file types in Mode B', async () => {
+    const { user, onCommitted } = setup();
+    await user.click(screen.getByRole('radio', { name: /Mode B/ }));
+    await user.upload(screen.getByLabelText('Edges file (CSV)'), csv(EDGES, 'edges.csv'));
+    const edges = await screen.findByRole('group', { name: 'Map edges file columns' });
+    await user.click(within(edges).getByRole('button', { name: 'Use suggested mapping' }));
+    expect(flowBoxes()).toEqual(['supplies', 'delivers']);
+    await user.click(flowBox('supplies'));
+    await nameWorld(user);
+    await user.click(confirmButton());
+    await screen.findByRole('heading', { name: 'World created' });
+    expect((onCommitted.mock.calls[0]?.[0] as World).flowTypes).toEqual(['delivers']);
+  });
+
+  it('lists no types and blocks nothing extra before the preview is valid', () => {
+    setup();
+    expect(flowBoxes()).toEqual([]);
+    expect(screen.queryByText('Select at least one flow type.')).toBeNull();
   });
 });
 

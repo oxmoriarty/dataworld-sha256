@@ -32,6 +32,7 @@ import { Link } from '../../router/Link';
 import { buttonClass, FormField, secondaryButtonClass } from '../../public/FormField';
 import { fieldsFor, SLOT_TITLES, withField, type AnyMapping, type SlotId } from './fields';
 import { ExportCsvButton } from './ExportCsvButton';
+import { relationshipTypesOf, selectedFlowTypes, toggleDeselected } from './flowTypeSelection';
 import { IssueTable } from './IssueTable';
 import { MappingEditor } from './MappingEditor';
 import { PreviewPanel } from './PreviewPanel';
@@ -139,7 +140,7 @@ export function ImportFlow({
   const [skipInvalid, setSkipInvalid] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [flowTypes, setFlowTypes] = useState('goods');
+  const [deselectedTypes, setDeselectedTypes] = useState<ReadonlySet<string>>(new Set());
   const [committing, setCommitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [created, setCreated] = useState<World | null>(null);
@@ -184,6 +185,8 @@ export function ImportFlow({
       }));
       // Mappings refer to column positions, so a new table starts unmapped.
       setMappings((m) => ({ ...m, [slot]: EMPTY_MAPPINGS[slot] }));
+      // A different file has different types, so earlier flow type choices no longer apply.
+      if (slot !== 'entities') setDeselectedTypes(new Set());
     })();
   };
 
@@ -235,12 +238,15 @@ export function ImportFlow({
     return edgeTable ? validateModeB({ table: edgeTable, mapping: mappings.edges }, options) : null;
   }, [mode, entityTable, relationshipTable, edgeTable, mappings, skipInvalid, mappingBlocked]);
 
-  const parsedFlowTypes = flowTypes
-    .split(',')
-    .map((t) => t.trim())
-    .filter((t) => t !== '');
+  const availableTypes = useMemo(() => relationshipTypesOf(output), [output]);
+  const parsedFlowTypes = selectedFlowTypes(availableTypes, deselectedTypes);
   const nameProblem = name.trim() === '' ? 'Enter a name for the world.' : null;
-  const flowProblem = parsedFlowTypes.length === 0 ? 'Enter at least one flow type.' : null;
+  const flowProblem =
+    output !== null && !output.blocking && parsedFlowTypes.length === 0
+      ? availableTypes.length === 0
+        ? 'The relationships contain no types to use as flow types.'
+        : 'Select at least one flow type.'
+      : null;
   const canConfirm =
     output !== null &&
     !output.blocking &&
@@ -309,7 +315,7 @@ export function ImportFlow({
     setSkipInvalid(false);
     setName('');
     setDescription('');
-    setFlowTypes('goods');
+    setDeselectedTypes(new Set());
     setFailure(null);
     setCreated(null);
     setResetKey((k) => k + 1);
@@ -538,17 +544,40 @@ export function ImportFlow({
           }}
           disabled={committing}
         />
-        <FormField
-          label="Flow types"
-          name="flowTypes"
-          hint="Comma-separated, for example goods, information."
-          value={flowTypes}
-          onChange={(event) => {
-            setFlowTypes(event.target.value);
-          }}
-          required
-          disabled={committing}
-        />
+        <fieldset className="space-y-1" disabled={committing}>
+          <legend className="font-medium">Flow types</legend>
+          <p className="text-sm text-fg-muted">
+            Every relationship type in the file is selected. Clear any type that should not carry
+            flow.
+          </p>
+          {availableTypes.length === 0 ? (
+            <p className="text-sm text-fg-muted">
+              Flow types appear here once the files are mapped and valid.
+            </p>
+          ) : (
+            <ul className="flex flex-wrap gap-x-4 gap-y-1">
+              {availableTypes.map((type) => (
+                <li key={type}>
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={!deselectedTypes.has(type)}
+                      onChange={() => {
+                        setDeselectedTypes((d) => toggleDeselected(d, type));
+                      }}
+                    />
+                    <span>{type}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+          {flowProblem ? (
+            <p role="alert" className="text-sm font-medium">
+              {flowProblem}
+            </p>
+          ) : null}
+        </fieldset>
         <div className="space-y-1">
           <label className="inline-flex items-center gap-2">
             <input type="checkbox" checked={false} disabled readOnly />
