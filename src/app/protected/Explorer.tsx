@@ -6,7 +6,7 @@ import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { LimitationsBlock, excludedTypeLabels } from '../worlds/LimitationsBlock';
 import { ScenarioDiffTable } from '../worlds/ScenarioDiffTable';
 import { ExplorerCanvas } from './explorer/ExplorerCanvas';
-import { useScenarioResetShortcut } from './useScenarioResetShortcut';
+import { useScenarioResetShortcut } from '../worlds/useScenarioResetShortcut';
 
 export default function ExplorerView() {
   const selected = useSelectedWorld();

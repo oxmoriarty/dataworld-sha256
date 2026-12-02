@@ -14,7 +14,7 @@ import { Link } from '../router/Link';
 import { LimitationsBlock } from '../worlds/LimitationsBlock';
 import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
 import { useSelectedWorld } from '../worlds/useSelectedWorld';
-import { useScenarioResetShortcut } from './useScenarioResetShortcut';
+import { useScenarioResetShortcut } from '../worlds/useScenarioResetShortcut';
 
 /** Rows shown in a result list before the rest is summarised as a count. */
 const LIST_LIMIT = 100;
