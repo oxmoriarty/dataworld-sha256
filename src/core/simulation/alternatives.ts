@@ -3,8 +3,9 @@
  * lead time, qualification or interchangeability. Pure and deterministic.
  */
 import { compareKeys, type GraphIndex } from '../graph/graphIndex';
-import { bfs, flowRelationships } from '../graph/traversal';
+import { flowRelationships } from '../graph/traversal';
 import type { PropagationResult } from './propagate';
+import { reachFromSources } from './sourceReach';
 
 /** R-6.4 AC3. P7.4 consolidates the limitation statements. */
 export const ALTERNATIVES_STRUCTURAL_STATEMENT =
@@ -47,12 +48,7 @@ export function findAlternatives(
   const isFlow = flowRelationships(propagation.flowTypes);
   const disrupted = new Set(propagation.disrupted);
 
-  const sources = index.entityKeys.filter(
-    (k) => !disrupted.has(k) && !(index.in.get(k) ?? []).some(isFlow),
-  );
-  const reach = bfs(index, sources, {
-    filter: (r) => isFlow(r) && !disrupted.has(r.source) && !disrupted.has(r.destination),
-  });
+  const reach = reachFromSources(index, isFlow, disrupted);
   const retainsUpstreamPath = new Map<string, boolean>();
   for (const key of propagation.affected) retainsUpstreamPath.set(key, reach.depth.has(key));
 

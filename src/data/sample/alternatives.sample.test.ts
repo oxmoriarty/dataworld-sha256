@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildGraph } from '../../core/graph';
 import { createAttributes } from '../../core/model';
-import { findAlternatives, propagate } from '../../core/simulation';
+import { compareScenario, findAlternatives, propagate } from '../../core/simulation';
 import { DISRUPTIONS } from './disruptions';
 import type { Entity, Relationship } from '../../core/model';
 
@@ -90,5 +90,24 @@ describe('alternatives on the sample dataset', () => {
 
   it('ps-03 is the only processor supplier of af-02', () => {
     expect(candidates('ps-03', 'af-02')).toEqual([]);
+  });
+});
+
+describe('compare on the sample dataset', () => {
+  it('disabling rm-06 matches the hand-computed diff', () => {
+    const d = compareScenario(index, run(['rm-06']).p);
+    // Hand-verified: rm-06 offline plus 25 affected (cm-06, cs-01..03, af-01..03, pr-01..03,
+    // wh-01..03, dc-01..04, rd-01..08).
+    expect(d.entitiesChangedState).toHaveLength(26);
+    expect(d.entitiesChangedState.filter((c) => c.to === 'offline').map((c) => c.key)).toEqual([
+      'rm-06',
+    ]);
+    // Outgoing relationships of those 26 entities: rm-06 4, cm-06 2, cs 4, af 9, wh 9, dc 8.
+    expect(d.affectedRelationshipCount).toBe(36);
+    // 45 entities all reachable from the six raw material suppliers. After: minus rm-06 and the
+    // four entities fed only through it (cm-06, cs-01..03) = 40.
+    expect(d.sourceReachable).toEqual({ before: 45, after: 40 });
+    // The graph is one weak component and stays one without rm-06.
+    expect(d.weakComponents).toEqual({ before: 1, after: 1 });
   });
 });

@@ -137,7 +137,7 @@ Conventions
   - Deps: P4.1. Req: R-6.2, R-6.3. Done when: fixture expectations; baseline equality after reset; sink test.
 - [x] P7.2 Alternatives: remaining upstream path and substitute candidates.
   - Deps: P7.1. Req: R-6.4. Done when: diamond and chain fixtures; sample dataset expectations; forbidden-wording test.
-- [ ] P7.3 Compare data model.
+- [x] P7.3 Compare data model.
   - Deps: P7.1. Req: R-6.5 AC2. Done when: hand-computed values.
 - [ ] P7.4 Assumptions/limitations constants and forbidden-term scan.
   - Deps: P1.3. Req: R-1.4, R-6.7. Done when: scan test; six statements asserted.
