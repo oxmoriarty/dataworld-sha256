@@ -34,7 +34,7 @@ Products are leaves of the flow. They have incoming `manufactures`, `assembles` 
 
 ## Designed conditions
 
-- Two alternative suppliers: component manufacturer `cm-02` is supplied by `rm-03` and `rm-04`.
+- Two alternative suppliers: component manufacturer `cm-02` is supplied by `rm-01` (ore) and `rm-04` (metals), two alternative sources of the raw material for hinge parts. `rm-03` (lithium) supplies only battery suppliers.
 - Single source: `ps-03` is the only processor supplier of assembly facility `af-02`.
 - Multiple suppliers of one type: `af-01` is fed by battery suppliers `bs-01` and `bs-02`.
 - Multi-hop path of 5 edges: `rm-01`, `ds-01`, `af-01`, `wh-01`, `dc-01`, `rd-01`.
@@ -43,14 +43,18 @@ Products are leaves of the flow. They have incoming `manufactures`, `assembles` 
 
 ## Hand-computed disruption outcomes
 
-Downstream means every entity reachable by following edges forward. A facility is starved when the disabled entity was its only supplier of that type. The test asserts these rows.
+Downstream means every entity reachable by following edges forward. A facility is starved when the disabled entity was its only supplier of that type. The rows come from `disruptions.ts`, and `sample.test.ts` checks both the graph results and this table against it. Edit the fixture first, then update the table between the markers to match.
 
-| Disabled | Starved facilities | Downstream entities                                                                                        |
-| -------- | ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `bs-02`  | `af-02`            | `af-01`, `af-02`, `pr-01`, `pr-02`, `wh-01`, `wh-02`, `dc-01` to `dc-03`, `rd-01` to `rd-06`               |
-| `bs-01`  | none               | not applicable, `af-01` keeps `bs-02`                                                                      |
-| `ps-03`  | `af-02`            | `af-02`, `pr-01`, `pr-02`, `wh-02`, `dc-02`, `dc-03`, `rd-03` to `rd-06`                                   |
-| `cs-01`  | `af-01`, `af-02`   | same set as `bs-02`                                                                                        |
-| `rm-06`  | none               | `cm-06`, `cs-01` to `cs-03`, all facilities, warehouses, distribution centres, products and retail outlets |
+<!-- disruption-table:start -->
 
-`rm-06` leaves no starved facility directly because it is not a part supplier. Its effect is on the part suppliers it feeds.
+| Disabled | Starved facilities | Downstream entities                                                                                                             |
+| -------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `bs-02`  | `af-02`            | `af-01`, `af-02`, `dc-01` to `dc-03`, `pr-01`, `pr-02`, `rd-01` to `rd-06`, `wh-01`, `wh-02`                                    |
+| `bs-01`  | none               | `af-01`, `dc-01` to `dc-03`, `pr-01`, `pr-02`, `rd-01` to `rd-06`, `wh-01`, `wh-02`                                             |
+| `ps-03`  | `af-02`            | `af-02`, `dc-02`, `dc-03`, `pr-01`, `pr-02`, `rd-03` to `rd-06`, `wh-02`                                                        |
+| `cs-01`  | `af-01`, `af-02`   | `af-01`, `af-02`, `dc-01` to `dc-03`, `pr-01`, `pr-02`, `rd-01` to `rd-06`, `wh-01`, `wh-02`                                    |
+| `rm-06`  | none               | `af-01` to `af-03`, `cm-06`, `cs-01` to `cs-03`, `dc-01` to `dc-04`, `pr-01` to `pr-03`, `rd-01` to `rd-08`, `wh-01` to `wh-03` |
+
+<!-- disruption-table:end -->
+
+`rm-06` leaves no starved facility directly because it is not a part supplier. Its effect is on the part suppliers it feeds. `bs-01` starves nothing because `af-01` keeps `bs-02`.

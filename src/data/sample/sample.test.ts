@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildGraph } from '../../core/graph';
 import { createAttributes, parseWorld, serializeWorld } from '../../core/model';
+import { DISRUPTIONS, renderDisruptionRows } from './disruptions';
 import type { Entity, Relationship, World } from '../../core/model';
 
 /** Test-only CSV reader. The sample files contain no quotes or embedded commas. */
@@ -287,12 +288,12 @@ describe('sample dataset (R-1.3, R-2.7)', () => {
   });
 
   it('contains the designed conditions with hand-computed paths', () => {
-    // Two alternative suppliers of one component maker.
+    // Two alternative suppliers of one component maker: ore and metals for hinge parts.
     expect(
       inEdges('cm-02')
         .map((r) => r.source)
         .sort(),
-    ).toEqual(['rm-03', 'rm-04']);
+    ).toEqual(['rm-01', 'rm-04']);
     // Single source: ps-03 is the only processor supplier into af-02.
     expect(
       inEdges('af-02')
@@ -373,67 +374,39 @@ describe('sample dataset (R-1.3, R-2.7)', () => {
         .map((e) => e.key)
         .sort();
     };
-    const retail = (...n: number[]) => n.map((i) => `rd-0${String(i)}`);
-
-    // bs-02 feeds af-01 and af-02. af-01 keeps bs-01, af-02 has no other battery supplier.
-    // af-01 reaches pr-01, pr-02, wh-01, wh-02; wh-01 reaches dc-01, dc-02; wh-02 reaches dc-02, dc-03.
-    // dc-01..03 reach rd-01..06. af-03 and its chain are untouched.
-    const viaAf1AndAf2 = [
-      'af-01',
-      'af-02',
-      'dc-01',
-      'dc-02',
-      'dc-03',
-      'pr-01',
-      'pr-02',
-      'wh-01',
-      'wh-02',
-      ...retail(1, 2, 3, 4, 5, 6),
-    ].sort();
-    expect(downstream('bs-02')).toEqual(viaAf1AndAf2);
-    expect(starved('bs-02')).toEqual(['af-02']);
-    // bs-01 feeds only af-01, which keeps bs-02, so nothing is starved.
-    expect(starved('bs-01')).toEqual([]);
-
-    // ps-03 feeds only af-02. af-02 reaches pr-01, pr-02, wh-02; wh-02 reaches dc-02, dc-03;
-    // those reach rd-03..06.
-    expect(downstream('ps-03')).toEqual(
-      ['af-02', 'dc-02', 'dc-03', 'pr-01', 'pr-02', 'wh-02', ...retail(3, 4, 5, 6)].sort(),
-    );
-    expect(starved('ps-03')).toEqual(['af-02']);
-
-    // cs-01 is the only camera supplier of af-01 and af-02, so both are starved and the
-    // affected set equals the union of both facilities' downstream sets.
-    expect(downstream('cs-01')).toEqual(viaAf1AndAf2);
-    expect(starved('cs-01')).toEqual(['af-01', 'af-02']);
-
-    // rm-06 feeds cm-06 (af-01, af-03) and all three camera suppliers (af-01, af-02, af-03),
-    // so every facility, warehouse, distribution centre, product and retail outlet is affected.
-    expect(downstream('rm-06')).toEqual(
-      [
-        'af-01',
-        'af-02',
-        'af-03',
-        'cm-06',
-        'cs-01',
-        'cs-02',
-        'cs-03',
-        'dc-01',
-        'dc-02',
-        'dc-03',
-        'dc-04',
-        'pr-01',
-        'pr-02',
-        'pr-03',
-        'wh-01',
-        'wh-02',
-        'wh-03',
-        ...retail(1, 2, 3, 4, 5, 6, 7, 8),
-      ].sort(),
-    );
+    for (const scenario of DISRUPTIONS) {
+      expect(downstream(scenario.disabled), `downstream of ${scenario.disabled}`).toEqual(
+        [...scenario.downstream].sort(),
+      );
+      expect(starved(scenario.disabled), `starved by ${scenario.disabled}`).toEqual(
+        [...scenario.starved].sort(),
+      );
+    }
 
     // Products are leaves: disabling one affects nothing downstream.
     expect(downstream('pr-01')).toEqual([]);
+  });
+
+  it('keeps the README disruption table equal to the fixture', () => {
+    const readme = readFileSync(new URL('README.md', import.meta.url), 'utf8');
+    const start = '<!-- disruption-table:start -->';
+    const end = '<!-- disruption-table:end -->';
+    expect(readme.split(start)).toHaveLength(2);
+    expect(readme.split(end)).toHaveLength(2);
+    const region = readme.slice(readme.indexOf(start) + start.length, readme.indexOf(end));
+    const cells = (line: string): string[] =>
+      line
+        .trim()
+        .replace(/^\||\|$/g, '')
+        .split('|')
+        .map((c) => c.trim());
+    const lines = region.split('\n').filter((l) => l.trim().startsWith('|'));
+    expect(cells(lines[0] ?? '')).toEqual([
+      'Disabled',
+      'Starved facilities',
+      'Downstream entities',
+    ]);
+    expect(lines.slice(2).map(cells)).toEqual(renderDisruptionRows());
   });
 
   it('builds and round-trips through the core model without warnings', () => {

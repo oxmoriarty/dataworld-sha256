@@ -2,7 +2,7 @@ source id,destination id,relationship type,relationship id,data_label
 rm-01,cm-01,supplies,rel-001,Synthetic demo data
 rm-01,cm-03,supplies,rel-002,Synthetic demo data
 rm-02,cm-05,supplies,rel-003,Synthetic demo data
-rm-03,cm-02,supplies,rel-004,Synthetic demo data
+rm-01,cm-02,supplies,rel-004,Synthetic demo data
 rm-04,cm-02,supplies,rel-005,Synthetic demo data
 rm-04,cm-04,supplies,rel-006,Synthetic demo data
 rm-06,cm-06,supplies,rel-007,Synthetic demo data
