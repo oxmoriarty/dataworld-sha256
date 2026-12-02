@@ -6,6 +6,7 @@ import {
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
+  useNodesInitialized,
   useReactFlow,
   type Edge,
   type Node,
@@ -39,9 +40,11 @@ import type { World } from '../../../core/model/types';
 import type { Result } from '../../../core/result';
 import type { ScenarioResult } from '../../../core/simulation';
 import type { LayoutRepository } from '../../../services/repositories';
+import { useLocation } from '../../router/history';
 import { EntityInspector } from '../inspector/EntityInspector';
 import { buildInspectorModel } from '../inspector/inspectorModel';
 import { EntityNode } from './EntityNode';
+import { entityKeyFromSearch } from '../../worlds/entityParam';
 import { ExplorerFilters } from './ExplorerFilters';
 import { ExplorerHelp } from './ExplorerHelp';
 import { ExplorerSearch } from './ExplorerSearch';
@@ -295,7 +298,27 @@ function ExplorerCanvasInner({
     return built.ok ? built.value.index : null;
   }, [tooLarge, world, searchable, filters.hiddenRelationshipTypes]);
   const visibleKeys = useMemo(() => new Set(searchable.map((e) => e.key)), [searchable]);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // An `entity` query parameter (from a report link) selects that entity on open, and again when
+  // the query changes while open. Unknown keys are ignored. Selection and the inspector use the
+  // whole world, so this also works when the canvas is not drawn.
+  const { search } = useLocation();
+  const worldKeys = useMemo(() => new Set(world.entities.map((e) => e.key)), [world]);
+  const [selectedKey, setSelectedKey] = useState<string | null>(() =>
+    entityKeyFromSearch(search, worldKeys),
+  );
+  const [seenSearch, setSeenSearch] = useState(search);
+  const [centreRequest, setCentreRequest] = useState(() => {
+    const key = entityKeyFromSearch(search, worldKeys);
+    return { id: key === null ? 0 : 1, key };
+  });
+  if (seenSearch !== search) {
+    setSeenSearch(search);
+    const key = entityKeyFromSearch(search, worldKeys);
+    if (key !== null) {
+      setSelectedKey(key);
+      setCentreRequest((r) => ({ id: r.id + 1, key }));
+    }
+  }
   // The inspector reads the whole world, so it works when the canvas is not drawn.
   const fullIndex = useMemo(() => {
     const built = buildGraph(world);
@@ -394,6 +417,25 @@ function ExplorerCanvasInner({
     },
     [baseNodes, setCenter, getZoom],
   );
+  // Centre once the nodes are measured, so the initial fit does not move the view away again.
+  const nodesInitialized = useNodesInitialized();
+  const centred = useRef(0);
+  useEffect(() => {
+    const { id, key } = centreRequest;
+    if (key === null || centred.current === id) return;
+    const n = baseNodes.find((b) => b.id === key);
+    if (!n) {
+      if (tooLarge) centred.current = id;
+      return;
+    }
+    if (!nodesInitialized) return;
+    centred.current = id;
+    void setCenter(
+      n.position.x + (n.width ?? NODE_WIDTH) / 2,
+      n.position.y + (n.height ?? NODE_HEIGHT) / 2,
+      { zoom: Math.max(getZoom(), CENTRE_MIN_ZOOM), duration: CENTRE_DURATION_MS },
+    );
+  }, [centreRequest, baseNodes, nodesInitialized, tooLarge, setCenter, getZoom]);
   const onNodesChange = useCallback<OnNodesChange>((changes) => {
     for (const c of changes) {
       if (c.type === 'position' && c.dragging === true && c.position) {

@@ -154,7 +154,7 @@ Conventions
 
 - [x] P8.1 `buildReport` and plain-language summary templates.
   - Deps: P7.2, P7.4. Req: R-7.1. Done when: counts equal list lengths; zero-affected report; wording scan.
-- [ ] P8.2 Report view with glossary tooltips, links back to Explorer, print styles.
+- [x] P8.2 Report view with glossary tooltips, links back to Explorer, print styles.
   - Deps: P8.1, P6.1. Req: R-7.1 AC2, R-7.2. Done when: click-through selects the entity.
 - [ ] P8.3 Deterministic JSON and Markdown export.
   - Deps: P8.1. Req: R-7.3. Done when: snapshot and byte-identical repeat export.

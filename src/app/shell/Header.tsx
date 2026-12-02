@@ -23,7 +23,7 @@ export function Header({ variant }: { variant: ShellVariant }) {
   const { pathname } = useLocation();
   const items = variant === 'app' ? appNav : publicNav;
   return (
-    <header className="on-dark bg-canvas-900 text-fg-inverse">
+    <header className="on-dark bg-canvas-900 text-fg-inverse print:hidden">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
         <Link
           to={variant === 'app' ? '/app' : '/'}

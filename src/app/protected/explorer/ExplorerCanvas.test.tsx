@@ -180,6 +180,17 @@ describe('inspector', () => {
     fireEvent.click(first ?? document.body);
     expect(screen.getByTestId('inspector').getAttribute('data-entity-key')).toBe('e7');
   });
+
+  it('selects the entity named by the query above the render threshold', () => {
+    window.history.replaceState(null, '', '/app/explorer?entity=e42');
+    try {
+      render(<ExplorerCanvas world={worldOf(RENDER_THRESHOLD + 1)} />);
+      expect(screen.queryByTestId('explorer-canvas')).toBeNull();
+      expect(screen.getByTestId('inspector').getAttribute('data-entity-key')).toBe('e42');
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
 });
 
 describe('render threshold', () => {

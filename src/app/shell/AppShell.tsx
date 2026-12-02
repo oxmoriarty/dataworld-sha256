@@ -24,7 +24,7 @@ export function AppShell({ variant, routeKey, children }: AppShellProps) {
     <div className="flex min-h-screen flex-col bg-surface text-fg">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-10 focus:rounded-md focus:bg-accent focus:px-4 focus:py-2 focus:text-fg-inverse"
+        className="sr-only print:hidden focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-10 focus:rounded-md focus:bg-accent focus:px-4 focus:py-2 focus:text-fg-inverse"
         onClick={(event) => {
           event.preventDefault();
           main.current?.focus();

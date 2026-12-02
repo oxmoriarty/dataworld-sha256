@@ -179,6 +179,42 @@ describe('Explorer scenario display', () => {
   });
 });
 
+describe('Explorer entity query parameter', () => {
+  const status = () => screen.getByTestId('selection-status').textContent;
+
+  it('selects a valid entity on open and shows it in the inspector', async () => {
+    window.history.replaceState(null, '', '/app/explorer?entity=f');
+    setup();
+    await screen.findByTestId('no-world');
+    await add(small);
+    await screen.findByTestId('explorer-canvas');
+    expect(status()).toContain('Selected Fab');
+    expect(screen.getByTestId('inspector').textContent).toContain('Fab');
+  });
+
+  it('ignores an unknown key', async () => {
+    window.history.replaceState(null, '', '/app/explorer?entity=nope');
+    setup();
+    await screen.findByTestId('no-world');
+    await add(small);
+    await screen.findByTestId('explorer-canvas');
+    expect(status()).toBe('No entity selected.');
+  });
+
+  it('applies a changed query while open', async () => {
+    setup();
+    await screen.findByTestId('no-world');
+    await add(small);
+    await screen.findByTestId('explorer-canvas');
+    expect(status()).toBe('No entity selected.');
+    act(() => {
+      window.history.pushState(null, '', '/app/explorer?entity=a');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(status()).toContain('Selected Alpha');
+  });
+});
+
 describe('Explorer compare view', () => {
   async function shown() {
     setup();
