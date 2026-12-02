@@ -79,3 +79,8 @@ export function useProtectedStores(): ProtectedStores {
   if (!bundle) throw new Error('useProtectedStores must be used inside ProtectedStoresGate');
   return bundle;
 }
+
+/** Like `useProtectedStores`, but returns null without a bundle. For chrome that may render without one. */
+export function useOptionalProtectedStores(): ProtectedStores | null {
+  return useContext(BundleContext);
+}

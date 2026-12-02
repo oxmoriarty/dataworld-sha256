@@ -91,7 +91,7 @@ Conventions
   - Deps: P3.3, P3.4, P1.4, P15.4. Req: R-2.3, R-2.6 AC1 to AC3 and AC5. Done when: component tests for required-field blocking, duplicate mapping blocked, preview counts, cancel persists nothing; malformed file shows an error panel; not reachable without a session.
 - [x] P3.6 "Load sample" through the real importer path (protected, after login); CSV export with formula-injection guard.
   - Deps: P3.5, P2.3. Req: R-2.7 AC6 and AC7, R-2.8. Done when: one-click sample load after login; sample files are not in the public entry chunks; export then re-import equals original; `=`, `+`, `-`, `@` test.
-- [ ] P3.7 World switcher shell: sample plus in-session worlds (cloud and local draft sources plug in later); location badge.
+- [x] P3.7 World switcher shell: sample plus in-session worlds (cloud and local draft sources plug in later); location badge.
   - Deps: P3.5. Req: R-1.2 AC5. Done when: switching worlds updates Explorer and Dashboard.
 
 ## P4. Graph processing and algorithms (M4)

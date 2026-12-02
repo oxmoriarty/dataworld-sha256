@@ -1,5 +1,10 @@
-import { ViewStub } from '../shell/ViewStub';
+import { SelectedWorldView } from '../worlds/SelectedWorldView';
 
 export default function ExplorerView() {
-  return <ViewStub title="Explorer" description="Graph canvas, search, filters and inspector." />;
+  return (
+    <SelectedWorldView
+      title="Explorer"
+      description="Graph canvas, search, filters and inspector."
+    />
+  );
 }

@@ -1,5 +1,7 @@
-import { ViewStub } from '../shell/ViewStub';
+import { SelectedWorldView } from '../worlds/SelectedWorldView';
 
 export default function DashboardView() {
-  return <ViewStub title="Dashboard" description="Overview of worlds and recent activity." />;
+  return (
+    <SelectedWorldView title="Dashboard" description="Overview of worlds and recent activity." />
+  );
 }

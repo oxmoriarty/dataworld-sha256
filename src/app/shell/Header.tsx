@@ -1,4 +1,5 @@
-import { ChevronDown, CloudOff, Wallet } from 'lucide-react';
+import { CloudOff, Wallet } from 'lucide-react';
+import { WorldSwitcher } from '../worlds/WorldSwitcher';
 import { Link } from '../router/Link';
 import { useLocation } from '../router/history';
 import { LogoutControls } from '../auth/LogoutControls';
@@ -32,11 +33,7 @@ export function Header({ variant }: { variant: ShellVariant }) {
         </Link>
         {variant === 'app' && (
           <div className="flex flex-wrap items-center gap-2">
-            {/* Structural placeholders only: no world switching, sync or wallet logic yet. */}
-            <button type="button" aria-disabled="true" className={chipClass}>
-              <span>World: none selected</span>
-              <ChevronDown aria-hidden="true" size={16} />
-            </button>
+            <WorldSwitcher chipClass={chipClass} />
             <p role="status" className={chipClass}>
               <CloudOff aria-hidden="true" size={16} />
               Sync: not connected

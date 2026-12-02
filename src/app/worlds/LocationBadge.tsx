@@ -1,0 +1,32 @@
+import type { WorldLocation } from '../../state';
+
+/**
+ * Wording for where a world lives (R-1.2 AC5). `session` worlds exist only in memory: the text
+ * must never suggest they are saved to the cloud or on this device.
+ */
+export const LOCATION_LABEL: Record<WorldLocation, string> = {
+  'cloud-synced': 'Cloud: synced',
+  'cloud-pending': 'Cloud: changes pending',
+  'local-draft': 'Local draft: not yet synced',
+  sample: 'Bundled sample: this session only',
+  session: 'This session only: not saved',
+};
+
+export function LocationBadge({ location }: { location: WorldLocation }) {
+  return (
+    <span
+      data-location={location}
+      className="inline-block rounded-md border border-border bg-surface-subtle px-2 py-0.5 text-xs text-fg-muted"
+    >
+      {LOCATION_LABEL[location]}
+    </span>
+  );
+}
+
+export function SyntheticLabel() {
+  return (
+    <span className="inline-block rounded-md border border-border px-2 py-0.5 text-xs text-fg-muted">
+      Synthetic data
+    </span>
+  );
+}
