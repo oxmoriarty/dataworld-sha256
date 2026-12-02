@@ -14,6 +14,8 @@ export interface ChunkInfo {
   facadeModuleId: string | null;
   moduleIds: readonly string[];
   imports: readonly string[];
+  /** Chunks loaded with `import()`. Optional because only the chunk check needs it. */
+  dynamicImports?: readonly string[];
   /** CSS files that belong to this chunk. */
   css: readonly string[];
 }

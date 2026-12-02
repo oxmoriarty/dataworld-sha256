@@ -76,6 +76,8 @@ describe('each prohibited category is detected on its own', () => {
       { 'assets/a.js': 'import "/src/testing/helper.ts";' },
       'testing-code',
     ],
+    ['e2e hook name', { 'assets/a.js': 'window.__DW_E2E_AUTH__=1;' }, 'e2e-hook'],
+    ['auth test double', { 'assets/a.js': 'class FakeAuthService{}' }, 'e2e-hook'],
     ['supabase directory', { 'supabase/config.toml': 'x' }, 'prohibited-path'],
     ['supabase named file', { 'supabase-schema.txt': 'x' }, 'prohibited-path'],
     ['sql file', { 'assets/0001_init.sql': 'x' }, 'prohibited-path'],

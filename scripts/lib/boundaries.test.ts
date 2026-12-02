@@ -341,3 +341,26 @@ describe('src/testing must not be reachable from the production entry', () => {
     expect(rules(checkBoundaries(root))).toEqual(['testing-reachable-from-entry']);
   });
 });
+
+describe('IndexedDB is reachable only through the guarded opener', () => {
+  const guarded = 'src/adapters/storage/guardedIndexedDb.ts';
+
+  it('allows indexedDB inside the guarded module', () => {
+    const root = makeFixture(
+      baseline({ [guarded]: 'export const open = () => indexedDB.open("x");\n' }),
+    );
+    expect(checkBoundaries(root)).toEqual([]);
+  });
+
+  it.each([
+    ['a bare global', 'export const o = () => indexedDB.open("x");\n'],
+    ['window.indexedDB', 'export const o = () => window.indexedDB.open("x");\n'],
+    ['globalThis.indexedDB', 'export const o = () => globalThis.indexedDB;\n'],
+    ['the idb package', "import { openDB } from 'idb';\nexport const o = openDB;\n"],
+  ])('rejects %s outside the guarded module', (_name, source) => {
+    const root = makeFixture(baseline({ 'src/state/repo.ts': source }));
+    const v = checkBoundaries(root);
+    expect(rules(v)).toEqual(['indexeddb-direct-use']);
+    expect(v[0]?.file).toBe('src/state/repo.ts');
+  });
+});

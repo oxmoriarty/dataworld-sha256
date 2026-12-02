@@ -102,3 +102,15 @@ describe('resolveRoute', () => {
     });
   });
 });
+
+describe('resolveRoute with a pending guard', () => {
+  it('returns pending for protected and public paths alike, never a view', () => {
+    const pending: RouteGuard = () => ({ allow: false, pending: true });
+    expect(resolveRoute(routes, { pathname: '/app', search: '' }, pending)).toEqual({
+      kind: 'pending',
+    });
+    expect(resolveRoute(routes, { pathname: '/reset-password', search: '' }, pending)).toEqual({
+      kind: 'pending',
+    });
+  });
+});

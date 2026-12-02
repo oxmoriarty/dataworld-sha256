@@ -5,6 +5,8 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 
 const DIST = path.resolve(import.meta.dirname, '../../dist');
+/** Build variant with the auth double and the session hook. Used by the route guard specs only. */
+export const E2E_DIST = path.resolve(import.meta.dirname, '../../dist-e2e');
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -36,10 +38,10 @@ export interface TestSite {
   close: () => Promise<void>;
 }
 
-/** Copies the production build to a temp directory and adds one synthetic sample CSV. */
-export function copyBuild(): string {
+/** Copies a build (production by default) to a temp directory and adds one synthetic sample CSV. */
+export function copyBuild(from: string = DIST): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-e2e-'));
-  fs.cpSync(DIST, root, { recursive: true });
+  fs.cpSync(from, root, { recursive: true });
   fs.mkdirSync(path.join(root, 'samples'));
   fs.writeFileSync(path.join(root, 'samples', 'world-entities.csv'), 'id,name\n1,Synthetic\n');
   fs.writeFileSync(path.join(root, 'samples', 'world-other.csv'), 'id,name\n2,Synthetic\n');

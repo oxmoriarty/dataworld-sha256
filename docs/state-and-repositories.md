@@ -192,3 +192,13 @@ The adapter passes when every contract test passes without edits to the suite. B
 only one adapter has (clock injection, freezing) goes in adapter-specific tests, as in
 `memoryRepositories.contract.test.ts`. Code under `src/testing/` must never be reachable from
 the production entry point (checked by `npm run check:boundaries`).
+
+## IndexedDB access (P15.4)
+
+No repository uses IndexedDB yet. The only allowed entry point is
+`src/adapters/storage/guardedIndexedDb.ts`. Its `open` and `databases` reject with
+`IndexedDbAccessError` unless the session store is `authenticated` or `authenticated-offline`,
+and they do not touch the browser's `indexedDB` before that check. The `indexeddb-direct-use`
+boundary rule rejects `indexedDB` and `idb` anywhere else under `src/`. Future IndexedDB
+repositories (P17) must obtain their database through this module. Sealing and purging databases
+on logout are P17.2.

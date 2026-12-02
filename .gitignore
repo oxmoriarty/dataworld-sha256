@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-e2e
 
 # Environment files may hold secrets and are never committed (R-13.5).
 # Only a placeholder-only template may be tracked.

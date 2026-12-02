@@ -137,8 +137,8 @@ Mutation checks: making every window count as authenticated fails tests 3 and 4;
 
 ## Known limitations and deferred work
 
-- No authentication exists yet, so tests stand in for a signed-in window by sending the same
-  message the app sends. P15.3 and P15.4 connect it to the real session.
+- The offline and runtime-cache specs stand in for a signed-in window by sending the same
+  message the app sends. In the app, `ServiceWorkerUi` derives that flag from the session store.
 - The runtime-cache gate is in worker memory and a window announces itself; a restarted worker
   does not cache until the window announces again.
 - No IndexedDB cache, outbox, sync, session persistence or logout cache purge (P17.2).
@@ -150,3 +150,36 @@ Mutation checks: making every window count as authenticated fails tests 3 and 4;
   `npx playwright install chromium`, then `npm run test:e2e`.
 - The `inlineDynamicImports` deprecation warning from the plugin (see above).
 - P1.7 (public asset scan) is separate and will also check `dist/sw.js`.
+
+## Route gate and e2e build (P15.4)
+
+`AuthGate` (`src/app/AuthGate.tsx`) turns the session store into a route guard
+(`src/app/router/authGuard.ts`). Protected views are created, and their lazy `load()` called,
+only after the guard allows the path.
+
+| Session state                | `/app` and `/app/*`                         | `/login`, `/register`, `/verify-email`, `/forgot-password` | `/reset-password`  |
+| ---------------------------- | ------------------------------------------- | ---------------------------------------------------------- | ------------------ |
+| `initializing`               | Neutral "Checking your session", no import  | Shown                                                      | Neutral status     |
+| `unauthenticated`            | Redirect to `/login?next=<path>`            | Shown                                                      | Redirect to login  |
+| `authenticated` / `-offline` | Allowed, inside `ProtectedStoresGate`       | Redirect to the sanitised `next`, else `/app`              | Redirect to `/app` |
+| `expired`                    | Redirect to `/login?reason=expired&next=..` | Shown                                                      | Redirect to login  |
+| `recovery`                   | Redirect to `/reset-password`               | Shown                                                      | Shown              |
+
+`next` is accepted only as a same-origin path equal to `/app` or under `/app/`
+(`src/app/router/safeNext.ts`). Absolute and protocol-relative URLs, backslashes, control
+characters, dot segments and encoded or double-encoded variants are rejected.
+
+The production session is created in `src/app/auth/appSession.ts`. Without a valid
+`VITE_SUPABASE_*` configuration it uses an auth service that reads as signed out, so the build and
+the app work with no backend.
+
+Playwright needs to put the app into each session state. `npm run build:e2e` builds a second
+variant into `dist-e2e/` (`vite build --mode e2e`) whose entry is `src/testing/e2e/main.tsx`. It
+installs a `FakeAuthService` and `window.__DW_E2E_AUTH__`. Tests set `window.__DW_E2E_INIT__`
+with `addInitScript` to choose the start state. `dist/` never contains either, and
+`src/testing` stays unreachable from `index.html`. The e2e global setup builds both variants and
+runs `npm run check:chunks`. `e2e/route-guard.spec.ts` uses `dist-e2e/`, the other specs use `dist/`.
+
+The entry chunk now includes the Supabase SDK, so the precached shell is larger than before
+(about 474 KiB instead of 247 KiB). It must be precached, because the session read runs before
+any page can be shown and must work offline.

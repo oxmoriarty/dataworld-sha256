@@ -23,6 +23,7 @@ export type RuleId =
   | 'public-imports-protected'
   | 'verifier-imports-cloud'
   | 'testing-reachable-from-entry'
+  | 'indexeddb-direct-use'
   | 'unresolved-import';
 
 export interface BoundaryViolation {
@@ -48,6 +49,9 @@ export interface BoundaryConfig {
   cloudDir: string;
   forbiddenVerifierPackagePrefixes: string[];
   testingDir: string;
+  /** The single module allowed to use IndexedDB or the `idb` package (P15.4). */
+  indexedDbModule: string;
+  srcDir: string;
   /** HTML entry file; its module scripts are the production entry points. */
   htmlEntry: string;
   /** Extra entry files in addition to the HTML scripts. */
@@ -69,6 +73,8 @@ export const DEFAULT_CONFIG: BoundaryConfig = {
   cloudDir: 'src/adapters/cloud',
   forbiddenVerifierPackagePrefixes: ['@supabase/'],
   testingDir: 'src/testing',
+  indexedDbModule: 'src/adapters/storage/guardedIndexedDb.ts',
+  srcDir: 'src',
   htmlEntry: 'index.html',
   extraEntries: [],
 };
@@ -308,6 +314,39 @@ export function checkBoundaries(
       });
     }
     for (const ref of graph.info(file).refs) if (ref.unresolved) reportUnresolved(file, chain, ref);
+  }
+
+  // 6. IndexedDB is reachable only through the guarded opener, which refuses without a session.
+  for (const file of graph.filesUnder(cfg.srcDir)) {
+    // Files that core reaches are already covered by the purity rules above.
+    if (rel(file) === cfg.indexedDbModule || coreReach.has(file)) continue;
+    const info = graph.info(file);
+    for (const g of info.globals) {
+      if (g.name !== 'indexedDB' && !g.name.endsWith('.indexedDB')) continue;
+      add({
+        rule: 'indexeddb-direct-use',
+        file: rel(file),
+        line: g.line,
+        dependency: g.name,
+        chain: [rel(file)],
+        message:
+          `${rel(file)}:${String(g.line)} uses "${g.name}". ` +
+          `Boundary violated: IndexedDB is only available through ${cfg.indexedDbModule}.`,
+      });
+    }
+    for (const ref of info.refs) {
+      if (ref.external !== 'idb') continue;
+      add({
+        rule: 'indexeddb-direct-use',
+        file: rel(file),
+        line: ref.line,
+        dependency: 'idb',
+        chain: [rel(file)],
+        message:
+          `${rel(file)}:${String(ref.line)} imports "${ref.specifier}". ` +
+          `Boundary violated: IndexedDB is only available through ${cfg.indexedDbModule}.`,
+      });
+    }
   }
 
   return out.sort(

@@ -11,6 +11,7 @@ These checks need no network, no database and no credentials. All of them run in
 | `npm run check:secrets`      | Secret scan of tracked and not-ignored files.                                                       |
 | `npm run check:supabase-env` | Build guard: rejects secrets in `VITE_` variables and `.env*` files. Runs first in `npm run build`. |
 | `npm run check:migrations`   | SQL migration lint for `supabase/migrations/`.                                                      |
+| `npm run check:chunks`       | After `npm run build`: the public entry closure imports no protected chunk (see below).             |
 | `npm run check:security`     | The three `check:*` commands above in sequence.                                                     |
 
 Each `check:*` command exits with status 1 on a violation and prints `file:line [rule] message`.
@@ -44,6 +45,7 @@ follows relative imports, `paths` aliases, `import type`, `export ... from`, `ex
 | `public-imports-protected`     | `src/app/public/**` must not import `src/app/protected/**`, directly (any import kind) or through static imports of shared modules. A shared module that only lazy-loads protected views (the route table) is allowed.   |
 | `verifier-imports-cloud`       | The standalone verifier (`src/app/protected/Verify.tsx`, `src/app/protected/verify/`, `src/services/verifier/`, `src/core/verifier/`) must not reach `src/adapters/cloud/**` or `@supabase/*`, directly or transitively. |
 | `testing-reachable-from-entry` | Nothing in `src/testing/**`, and no `*.test.*` or `*.spec.*` file, may be reachable from the production entry points (the `<script src>` modules in `index.html`), through static or dynamic imports.                    |
+| `indexeddb-direct-use`         | `indexedDB` (also `window.`/`globalThis.`) and the `idb` package may appear only in `src/adapters/storage/guardedIndexedDb.ts`, which refuses to open or list databases without a session (P15.4).                       |
 | `unresolved-import`            | An import that cannot be resolved, or a computed `import(x)`, fails the check instead of being skipped.                                                                                                                  |
 
 Global-use detection uses the type checker: only identifiers that resolve to the TypeScript
@@ -147,3 +149,19 @@ only for localhost in development, no credentials, path or query) and
 `VITE_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_` or an anon JWT). Errors are `validation`
 errors with fixed field and issue codes. `supabaseClient.ts` is the only SDK import and builds
 the client lazily, so the build and offline shell need no configuration.
+
+## Route gate checks (P15.4)
+
+- **Chunk separation** (`npm run check:chunks`, `scripts/lib/chunk-check.ts`). The production
+  build records its chunk graph in `node_modules/.cache/dataworld/chunk-graph.json`. The check
+  fails if the static import closure of an entry chunk holds a module from `src/app/protected/`
+  or `src/testing/`, if any non-protected chunk imports a protected chunk statically, if
+  `src/app/AuthGate.tsx` is not in the entry closure, or if a protected chunk is not reached by
+  a dynamic `import()`. An empty graph also fails. It needs a fresh `npm run build`, so it is not
+  part of `check:security`. The e2e global setup runs it after the production build, which puts
+  it in CI through the Playwright step.
+- **No e2e hook in production.** `scan:dist` rejects `__DW_E2E_` and `FakeAuthService` in `dist/`
+  (rule `e2e-hook`). The route guard Playwright spec also checks that the production page has no
+  `window.__DW_E2E_AUTH__`.
+- **IndexedDB** is covered by the `indexeddb-direct-use` boundary rule above and by the guarded
+  opener tests.
