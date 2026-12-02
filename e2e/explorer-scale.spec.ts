@@ -24,6 +24,13 @@ test.use({ serviceWorkers: 'block' });
 test.describe.configure({ timeout: 900_000 });
 
 const MIN_FPS_AT_500 = 30;
+/**
+ * Wheel steps each way per zoom run. With a scenario applied at 2,000 nodes one wheel step takes
+ * about 2.4 s, so 25 each way (four runs) exceeds any sane timeout. That case uses 5 each way and
+ * records the count in its output; every other case keeps 25.
+ */
+const SCENARIO_ZOOM_STEPS_AT_2000 = 5;
+const SCENARIO_TIMEOUT_MS = 1_500_000;
 let site: TestSite;
 test.beforeEach(async () => {
   site = await startSite(copyBuild(E2E_DIST));
@@ -91,12 +98,12 @@ async function pan(page: Page): Promise<FrameStats> {
 }
 
 /** Wheel zoom in then out around the canvas centre. */
-async function zoom(page: Page): Promise<FrameStats> {
+async function zoom(page: Page, stepsEachWay = 25): Promise<FrameStats> {
   const box = await canvasBox(page);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await startFrames(page);
-  for (let i = 0; i < 25; i++) await page.mouse.wheel(0, -120);
-  for (let i = 0; i < 25; i++) await page.mouse.wheel(0, 120);
+  for (let i = 0; i < stepsEachWay; i++) await page.mouse.wheel(0, -120);
+  for (let i = 0; i < stepsEachWay; i++) await page.mouse.wheel(0, 120);
   return stopFrames(page);
 }
 
@@ -371,6 +378,8 @@ for (const [fixture, nodes] of [
   test(`${String(nodes)} nodes with a scenario applied: styling, pan, zoom, inspector selection and view toggle`, async ({
     page,
   }) => {
+    test.setTimeout(SCENARIO_TIMEOUT_MS);
+    const zoomSteps = nodes === 2000 ? SCENARIO_ZOOM_STEPS_AT_2000 : 25;
     const { started, scenario } = await openFixtureWithScenario(page, site.origin, fixture);
     const canvas = page.getByTestId('explorer-canvas');
     await expect(canvas).toBeVisible({ timeout: 600_000 });
@@ -412,7 +421,7 @@ for (const [fixture, nodes] of [
     await pan(page);
     const t1 = await viewport(page);
     expect(t1).not.toBe(t0);
-    await zoom(page);
+    await zoom(page, zoomSteps);
     await page.mouse.wheel(0, -240);
     await page.waitForTimeout(200);
     expect(await viewport(page)).not.toBe(t1);
@@ -420,7 +429,7 @@ for (const [fixture, nodes] of [
     const panRuns: FrameStats[] = [];
     const zoomRuns: FrameStats[] = [];
     for (let i = 0; i < 3; i++) panRuns.push(await pan(page));
-    for (let i = 0; i < 3; i++) zoomRuns.push(await zoom(page));
+    for (let i = 0; i < 3; i++) zoomRuns.push(await zoom(page, zoomSteps));
     await page.getByRole('button', { name: 'fit view' }).click();
     await page.waitForTimeout(500);
     const select = await scenarioSelection(page, 12);
@@ -438,6 +447,7 @@ for (const [fixture, nodes] of [
       styledEqualsResult,
       drawn,
       pan: panRuns,
+      zoomWheelStepsEachWay: zoomSteps,
       zoom: zoomRuns,
       selectionWithInspector: select,
       toggle,

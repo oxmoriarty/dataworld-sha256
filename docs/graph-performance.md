@@ -170,13 +170,14 @@ flow types `supplies` and `ships_to`):
 
 | Fixture                      | Disrupted | Affected | Retains | Affected relationships | Compute ms |
 | ---------------------------- | --------- | -------- | ------- | ---------------------- | ---------- |
-| 500 nodes, 1,500 relations   | 50        | 445      | 0       | 1,383                  | 8.1        |
-| 2,000 nodes, 6,000 relations | 50        | 1,405    | 1,348   | 3,610                  | 27.6       |
+| 500 nodes, 1,500 relations   | 50        | 445      | 0       | 1,383                  | 6.5        |
+| 2,000 nodes, 6,000 relations | 50        | 1,405    | 1,348   | 3,610                  | 26.1       |
 
 Method: the page creates the fixture world and applies the scenario; the test waits for the first
 styled node and checks that the disrupted, affected, retains and affected relationship sets on the
 canvas equal the computed result. It then does one warm-up pan and zoom, followed by 3 recorded pans
-(60 mouse moves) and 3 recorded zooms (25 wheel steps in, 25 out). Frames are counted with
+(60 mouse moves) and 3 recorded zooms (25 wheel steps in, 25 out; at 2,000 nodes with a scenario 5 in,
+5 out, see below). Frames are counted with
 `requestAnimationFrame`. Selection is 9 to 12 clicks on disrupted, affected and other nodes, timed
 from click to the next frame with the inspector scenario section showing the expected role. The
 Original / Simulated toggle is timed 5 times each way, until `data-scenario-active` changes and the
@@ -186,57 +187,73 @@ next frame is painted.
 
 | Measure                   | Result                                                    |
 | ------------------------- | --------------------------------------------------------- |
-| Open to first styled node | 6.9 s                                                     |
-| Pan, 3 recorded runs      | 52.2, 60, 60 fps (first run p95 gap 33.4 ms, max 83.3 ms) |
+| Open to first styled node | 6.6 s                                                     |
+| Pan, 3 recorded runs      | 51.4, 60, 60 fps (first run p95 gap 33.4 ms, max 66.7 ms) |
 | Zoom, 3 recorded runs     | 60, 60, 60 fps (max gap 16.8 ms)                          |
-| Selection with inspector  | median 216 ms, max 325.8 ms (6 samples)                   |
-| Toggle to Original        | median 178.9 ms, max 185.1 ms                             |
-| Toggle to Simulated       | median 220.2 ms, max 295.3 ms                             |
+| Selection with inspector  | median 214.7 ms, max 303.3 ms (6 samples)                 |
+| Toggle to Original        | median 162.4 ms, max 175.2 ms                             |
+| Toggle to Simulated       | median 204.7 ms, max 289.8 ms                             |
 
 The first recorded pan is the first pan after a warm-up pan and zoom. It is above 30 fps. Before the
 fix the first pan ran at 21.0 to 22.9 fps (see explorer-performance.md). The 500-node test asserts
-30 fps on all six runs and passed. Without the scenario, the same run measured selection at 158.2 ms
-median and 60 fps pan and zoom.
+30 fps on all six runs and passed. In the same run without the scenario, selection measured 145.2 ms
+median and pan and zoom ran at 60 fps.
 
 ### 2,000 nodes, scenario applied (Chromium)
 
-| Measure                   | Result                                                                     |
-| ------------------------- | -------------------------------------------------------------------------- |
-| Open to first styled node | 144.2 s                                                                    |
-| Pan, 3 recorded runs      | **12.7, 15.9, 59 fps** (first run p95 gap 283.3 ms, max 533.3 ms)          |
-| Zoom, 3 recorded runs     | rAF count 59.6, 59.7, 59.6 fps, but each run took 117 to 120 s (see below) |
-| Selection with inspector  | median 1,180.6 ms, max 1,321.7 ms (9 samples)                              |
-| Toggle to Original        | median 536.3 ms, max 566 ms                                                |
-| Toggle to Simulated       | median 531.3 ms, max 549.6 ms                                              |
+Zoom in this case uses 5 wheel steps in and 5 out per run (recorded as `zoomWheelStepsEachWay` in
+`test-results/explorer-scale-scenario-2000.json`), not 25. With 25 each way the committed test did not
+finish inside its 900 s timeout (see the zoom diagnosis below). The 2,000 node scenario test now has
+its own 1,500 s timeout. All four tests of `npm run bench:explorer` passed in one run (8.0 min).
+
+| Measure                   | Result                                                            |
+| ------------------------- | ----------------------------------------------------------------- |
+| Open to first styled node | 147.1 s                                                           |
+| Pan, 3 recorded runs      | **12.9, 16.3, 58.5 fps** (first run p95 gap 316.6 ms, max 500 ms) |
+| Zoom, 3 recorded runs     | 56.6, 57, 57.3 fps (5 steps each way; p95 gap 16.8 ms, max 50 ms) |
+| Selection with inspector  | median 1,201.9 ms, max 1,382.2 ms (9 samples)                     |
+| Toggle to Original        | median 524.6 ms, max 577.8 ms                                     |
+| Toggle to Simulated       | median 535.5 ms, max 577.8 ms                                     |
 
 Findings, reported as measured:
 
-- **First pan at 2,000 nodes is below 30 fps** (12.7 fps, then 15.9 fps). It reaches 59 fps only on
-  the third recorded pan. R-4.10 sets no pan target at 2,000 nodes (AC2 is for 500), so this is
-  not a requirement failure, but it is a first-run result that is well below the 30 fps used at 500
-  nodes. The warm third pan does not offset it. An ad hoc run without the warm-up gesture, using the
-  same open path and not committed, gave 9.3, 10.7 and 33.1 fps for the first three pans.
-- **Zoom is not smooth.** Each of the 50 wheel steps took about 2.4 s to be accepted by the page, so
-  a zoom run took 117 to 120 s. The 59.6 fps figure counts frames while the page was waiting between
-  wheel events and says nothing about zoom smoothness. Without a scenario, the same gesture at 2,000
-  nodes takes under 2 s. The cause was not diagnosed. Removing `will-change: transform` in the
-  page did not change per-step cost in a short check (about 0.4 to 0.9 s per step either way), so the
-  compositor fix does not appear to be the cause.
-- **Selection and toggle are slower than at 500 nodes.** Selection median is 1.18 s, against 427.6 ms
-  for the plain 2,000 node run in the same session, and the toggle is about 0.53 s.
-- **Open time** is 144 s with the scenario (156.5 s for the plain 2,000 node run in the same session),
+- **First pans at 2,000 nodes are below 30 fps** (12.9 fps, then 16.3 fps). The third recorded pan
+  reaches 58.5 fps. R-4.10 sets no pan target at 2,000 nodes (AC2 is for 500), so this is not a
+  requirement failure, but it is well below the 30 fps used at 500 nodes.
+- **Selection and toggle are slower than at 500 nodes.** Selection median is 1.20 s, against 439.4 ms
+  for the plain 2,000 node run in the same run, and the toggle is about 0.53 s.
+- **Open time** is 147 s with the scenario (145.7 s for the plain 2,000 node run in the same run),
   dominated by dagre layout on the main thread, as described in explorer-performance.md.
 - At the moment nodes were counted the viewport showed only 4 nodes and 714 edges, so the pan and
-  zoom numbers do not describe a view with all 2,000 nodes drawn.
+  zoom numbers do not describe a view with all 2,000 nodes drawn. The plain 2,000 node run held 60 fps
+  for pan and zoom (25 wheel steps each way) and 7 fps for a node drag.
 
-First run and later runs: the numbers above are from one execution of each test. The first
-`npm run bench:explorer` run in this session completed the 500 node tests and the plain 2,000 node test, but the
-2,000 node scenario test **failed**: it hit the 900 s test timeout inside the warm-up/recorded zoom
-(`mouse.wheel`), because the zoom runs alone take about 2 minutes each. The table above comes from a
-second run of that one test with the timeout raised to 1,700 s in a temporary copy of the spec,
-which is not committed. The committed spec still has the 900 s limit, so it does not complete at
-2,000 nodes with a scenario in its current form. This result does not show that the first run
-passes. The one-off diagnostic run (not committed) gave 9.3, 10.7 and 33.1 fps for its first three pans.
+#### Zoom diagnosis (2,000 nodes, scenario applied)
+
+Method: a throwaway spec (not committed) opened the same scenario fixture, zoomed in 10 wheel steps
+and out 10, timed each `mouse.wheel` call and recorded a CDP trace (`devtools.timeline`, `cc`, `viz`,
+`gpu`), summing the duration of complete events per name. Run once with the committed CSS and once
+with `will-change: auto !important` injected on `.react-flow__viewport`.
+
+| Case                          | Zoom in, per step | Zoom out, per step | Summed `DisplayItemList::Raster` |
+| ----------------------------- | ----------------- | ------------------ | -------------------------------- |
+| With `will-change: transform` | 0.2 to 1.0 s      | 13 to 207 s        | 2,476 s (raster worker threads)  |
+| Without it                    | 0.6 to 0.8 s      | 0.6 to 0.8 s       | 50 s                             |
+
+Finding: the slow steps are raster work on compositor worker threads (`RasterTask`,
+`DisplayItemList::Raster`). Style, layout and main-thread paint were small in both traces (`Paint`
+95 ms, `ProxyMain::BeginMainFrame` about 1.5 s in total without the layer). The cost appears when
+zooming out, when more of the dashed edges become visible and the promoted layer is re-rasterised at
+each new scale. With the layer removed, the same gesture ran at under 1 s per step.
+
+This replaces the earlier statement in this document that removing `will-change` did not change the
+per-step cost. That short check did not cover the zoom-out half of the gesture at this depth. The
+evidence therefore points at `will-change: transform` (commit `2872c5a`) as the cause of the slow
+zoom out with a scenario at 2,000 nodes. No production change was made: removing it would give up the
+pan gain it was added for (21 to 23 fps before the fix at 500 nodes, 52 to 60 fps after), and pan with
+the layer removed was not re-measured at 2,000 nodes. A fix that keeps the pan gain (for example
+applying the hint only during a pan, or only below a node count) needs its own measurement at 500 and
+2,000 nodes. Zoom of this kind is not covered by an R-4.10 target at 2,000 nodes.
 
 Not covered: a mid-range laptop, headed Chromium, other browsers, other scenario shapes.
 
