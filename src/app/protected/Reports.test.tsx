@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { useEffect } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildGraph } from '../../core/graph';
 import type { NewWorld, World } from '../../core/model/types';
 import { GLOSSARY } from '../../core/report';
@@ -22,6 +22,11 @@ import {
 } from '../../state';
 import { locationOfNewWorld } from '../worlds/worldLocation';
 import ReportsView from './Reports';
+import { downloadTextFile } from '../worlds/downloadFile';
+
+// Only the browser download is replaced, so the test can read what would be saved.
+vi.mock('../worlds/downloadFile', () => ({ downloadTextFile: vi.fn() }));
+const download = vi.mocked(downloadTextFile);
 
 const held: { bundle: ProtectedStores | null } = { bundle: null };
 function Probe() {
@@ -112,7 +117,10 @@ function run(world: World, disrupted: string[]) {
 beforeEach(() => {
   window.history.replaceState(null, '', '/app/reports');
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  download.mockClear();
+});
 
 describe('Reports view', () => {
   it('asks for a world when none is selected', async () => {
@@ -208,6 +216,33 @@ describe('Reports view', () => {
     const fab = within(report).getAllByRole('link', { name: 'Fab (f/1)' });
     expect(fab.length).toBeGreaterThan(0);
     for (const l of fab) expect(l.getAttribute('href')).toBe('/app/explorer?entity=f%2F1');
+  });
+
+  it('downloads the JSON and Markdown report with stable text and file names', async () => {
+    const user = userEvent.setup();
+    const report = await shown();
+    const json = screen.getByRole('button', { name: 'Download JSON' });
+    const markdown = screen.getByRole('button', { name: 'Download Markdown' });
+    expect(json.closest('[data-testid="report-downloads"]')?.className).toContain('print:hidden');
+    expect(report.contains(json)).toBe(false);
+
+    await user.click(json);
+    await user.click(json);
+    await user.click(markdown);
+    await user.click(markdown);
+    expect(download).toHaveBeenCalledTimes(4);
+    const [j1, j2, m1, m2] = download.mock.calls;
+    expect(j1?.[0]).toBe('impact-report-Small-unsaved.json');
+    expect(j1?.[2]).toBe('application/json');
+    expect(m1?.[0]).toBe('impact-report-Small-unsaved.md');
+    expect(m1?.[2]).toBe('text/markdown');
+    expect(j2?.[1]).toBe(j1?.[1]);
+    expect(m2?.[1]).toBe(m1?.[1]);
+    const parsed = JSON.parse(j1?.[1] ?? '') as { affectedByType: { entities: unknown[] }[] };
+    expect(parsed.affectedByType[0]?.entities).toHaveLength(1);
+    expect(m1?.[1]).toContain('## Limitations');
+    const generated = within(report).getByTestId('report-generated').textContent;
+    expect(m1?.[1]).toContain(`Generated: ${generated}`);
   });
 
   it('says so when nothing is affected', async () => {

@@ -1,0 +1,696 @@
+{
+  "affectedByType": [
+    {
+      "entities": [
+        {
+          "hops": 1,
+          "key": "af-01",
+          "name": "Thistledown Assembly Hall",
+          "type": "assembly_facility",
+          "typeLabel": "Assembly facility"
+        },
+        {
+          "hops": 1,
+          "key": "af-02",
+          "name": "Underhill Assembly Hall",
+          "type": "assembly_facility",
+          "typeLabel": "Assembly facility"
+        }
+      ],
+      "type": "assembly_facility",
+      "typeLabel": "Assembly facility"
+    },
+    {
+      "entities": [
+        {
+          "hops": 3,
+          "key": "dc-01",
+          "name": "Aldwick Hub",
+          "type": "distribution_centre",
+          "typeLabel": "Distribution centre"
+        },
+        {
+          "hops": 3,
+          "key": "dc-02",
+          "name": "Brackley Hub",
+          "type": "distribution_centre",
+          "typeLabel": "Distribution centre"
+        },
+        {
+          "hops": 3,
+          "key": "dc-03",
+          "name": "Corbridge Hub",
+          "type": "distribution_centre",
+          "typeLabel": "Distribution centre"
+        }
+      ],
+      "type": "distribution_centre",
+      "typeLabel": "Distribution centre"
+    },
+    {
+      "entities": [
+        {
+          "hops": 2,
+          "key": "pr-01",
+          "name": "Demo Phone Alpha",
+          "type": "product",
+          "typeLabel": "Product"
+        },
+        {
+          "hops": 2,
+          "key": "pr-02",
+          "name": "Demo Phone Beta",
+          "type": "product",
+          "typeLabel": "Product"
+        }
+      ],
+      "type": "product",
+      "typeLabel": "Product"
+    },
+    {
+      "entities": [
+        {
+          "hops": 4,
+          "key": "rd-01",
+          "name": "Eastvale Outlet",
+          "type": "retail_destination",
+          "typeLabel": "Retail destination"
+        },
+        {
+          "hops": 4,
+          "key": "rd-02",
+          "name": "Fallowmere Outlet",
+          "type": "retail_destination",
+          "typeLabel": "Retail destination"
+        },
+        {
+          "hops": 4,
+          "key": "rd-03",
+          "name": "Glenhurst Outlet",
+          "type": "retail_destination",
+          "typeLabel": "Retail destination"
+        },
+        {
+          "hops": 4,
+          "key": "rd-04",
+          "name": "Hollinbrook Outlet",
+          "type": "retail_destination",
+          "typeLabel": "Retail destination"
+        },
+        {
+          "hops": 4,
+          "key": "rd-05",
+          "name": "Inglewood Outlet",
+          "type": "retail_destination",
+          "typeLabel": "Retail destination"
+        },
+        {
+          "hops": 4,
+          "key": "rd-06",
+          "name": "Jessamy Outlet",
+          "type": "retail_destination",
+          "typeLabel": "Retail destination"
+        }
+      ],
+      "type": "retail_destination",
+      "typeLabel": "Retail destination"
+    },
+    {
+      "entities": [
+        {
+          "hops": 2,
+          "key": "wh-01",
+          "name": "Westfold Store House",
+          "type": "warehouse",
+          "typeLabel": "Warehouse"
+        },
+        {
+          "hops": 2,
+          "key": "wh-02",
+          "name": "Yarrow Store House",
+          "type": "warehouse",
+          "typeLabel": "Warehouse"
+        }
+      ],
+      "type": "warehouse",
+      "typeLabel": "Warehouse"
+    }
+  ],
+  "affectedRelationships": [
+    {
+      "destination": "af-01",
+      "key": "rel-026",
+      "source": "bs-02",
+      "type": "supplies",
+      "typeLabel": "supplies"
+    },
+    {
+      "destination": "af-02",
+      "key": "rel-027",
+      "source": "bs-02",
+      "type": "supplies",
+      "typeLabel": "supplies"
+    },
+    {
+      "destination": "pr-01",
+      "key": "rel-050",
+      "source": "af-01",
+      "type": "assembles",
+      "typeLabel": "assembles"
+    },
+    {
+      "destination": "pr-02",
+      "key": "rel-051",
+      "source": "af-01",
+      "type": "assembles",
+      "typeLabel": "assembles"
+    },
+    {
+      "destination": "pr-01",
+      "key": "rel-052",
+      "source": "af-02",
+      "type": "assembles",
+      "typeLabel": "assembles"
+    },
+    {
+      "destination": "pr-02",
+      "key": "rel-053",
+      "source": "af-02",
+      "type": "assembles",
+      "typeLabel": "assembles"
+    },
+    {
+      "destination": "pr-01",
+      "key": "rel-055",
+      "source": "wh-01",
+      "type": "stores",
+      "typeLabel": "stores"
+    },
+    {
+      "destination": "pr-01",
+      "key": "rel-056",
+      "source": "wh-02",
+      "type": "stores",
+      "typeLabel": "stores"
+    },
+    {
+      "destination": "pr-02",
+      "key": "rel-057",
+      "source": "wh-02",
+      "type": "stores",
+      "typeLabel": "stores"
+    },
+    {
+      "destination": "dc-01",
+      "key": "rel-059",
+      "source": "wh-01",
+      "type": "distributes",
+      "typeLabel": "distributes"
+    },
+    {
+      "destination": "dc-02",
+      "key": "rel-060",
+      "source": "wh-01",
+      "type": "distributes",
+      "typeLabel": "distributes"
+    },
+    {
+      "destination": "dc-02",
+      "key": "rel-061",
+      "source": "wh-02",
+      "type": "distributes",
+      "typeLabel": "distributes"
+    },
+    {
+      "destination": "dc-03",
+      "key": "rel-062",
+      "source": "wh-02",
+      "type": "distributes",
+      "typeLabel": "distributes"
+    },
+    {
+      "destination": "wh-01",
+      "key": "rel-064",
+      "source": "af-01",
+      "type": "delivers",
+      "typeLabel": "delivers"
+    },
+    {
+      "destination": "wh-02",
+      "key": "rel-065",
+      "source": "af-01",
+      "type": "delivers",
+      "typeLabel": "delivers"
+    },
+    {
+      "destination": "wh-02",
+      "key": "rel-066",
+      "source": "af-02",
+      "type": "delivers",
+      "typeLabel": "delivers"
+    },
+    {
+      "destination": "rd-01",
+      "key": "rel-068",
+      "source": "dc-01",
+      "type": "delivers",
+      "typeLabel": "delivers"
+    },
+    {
+      "destination": "rd-02",
+      "key": "rel-069",
+      "source": "dc-01",
+      "type": "delivers",
+      "typeLabel": "delivers"
+    },
+    {
+      "destination": "rd-03",
+      "key": "rel-070",
+      "source": "dc-02",
+      "type": "delivers",
+      "typeLabel": "delivers"
+    },
+    {
+      "destination": "rd-04",
+      "key": "rel-071",
+      "source": "dc-02",
+      "type": "delivers",
+      "typeLabel": "delivers"
+    },
+    {
+      "destination": "rd-05",
+      "key": "rel-072",
+      "source": "dc-03",
+      "type": "delivers",
+      "typeLabel": "delivers"
+    },
+    {
+      "destination": "rd-06",
+      "key": "rel-073",
+      "source": "dc-03",
+      "type": "delivers",
+      "typeLabel": "delivers"
+    }
+  ],
+  "alternatives": {
+    "retainsUpstreamPath": [
+      {
+        "key": "af-01",
+        "retains": true
+      },
+      {
+        "key": "af-02",
+        "retains": true
+      },
+      {
+        "key": "dc-01",
+        "retains": true
+      },
+      {
+        "key": "dc-02",
+        "retains": true
+      },
+      {
+        "key": "dc-03",
+        "retains": true
+      },
+      {
+        "key": "pr-01",
+        "retains": true
+      },
+      {
+        "key": "pr-02",
+        "retains": true
+      },
+      {
+        "key": "rd-01",
+        "retains": true
+      },
+      {
+        "key": "rd-02",
+        "retains": true
+      },
+      {
+        "key": "rd-03",
+        "retains": true
+      },
+      {
+        "key": "rd-04",
+        "retains": true
+      },
+      {
+        "key": "rd-05",
+        "retains": true
+      },
+      {
+        "key": "rd-06",
+        "retains": true
+      },
+      {
+        "key": "wh-01",
+        "retains": true
+      },
+      {
+        "key": "wh-02",
+        "retains": true
+      }
+    ],
+    "statement": "These are structural findings from the graph. The graph does not encode capacity, lead time, qualification, or interchangeability.",
+    "substitutes": [
+      {
+        "candidates": [
+          "bs-01"
+        ],
+        "disrupted": "bs-02",
+        "downstream": "af-01"
+      },
+      {
+        "candidates": [],
+        "disrupted": "bs-02",
+        "downstream": "af-02"
+      }
+    ]
+  },
+  "assumptions": [
+    "Each disrupted entity is set to offline. No other change is made.",
+    "Propagation follows only relationships whose type is a selected flow type, from source to destination.",
+    "Each affected entity is shown with its shortest path from the nearest disrupted entity."
+  ],
+  "dataset": {
+    "datasetHash": null,
+    "isSynthetic": true,
+    "name": "Sample"
+  },
+  "dependencyPaths": [
+    {
+      "entities": [
+        "bs-02",
+        "af-01"
+      ],
+      "relationships": [
+        "rel-026"
+      ],
+      "target": "af-01"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-02"
+      ],
+      "relationships": [
+        "rel-027"
+      ],
+      "target": "af-02"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "wh-01",
+        "dc-01"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-064",
+        "rel-059"
+      ],
+      "target": "dc-01"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "wh-01",
+        "dc-02"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-064",
+        "rel-060"
+      ],
+      "target": "dc-02"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "wh-02",
+        "dc-03"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-065",
+        "rel-062"
+      ],
+      "target": "dc-03"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "pr-01"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-050"
+      ],
+      "target": "pr-01"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "pr-02"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-051"
+      ],
+      "target": "pr-02"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "wh-01",
+        "dc-01",
+        "rd-01"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-064",
+        "rel-059",
+        "rel-068"
+      ],
+      "target": "rd-01"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "wh-01",
+        "dc-01",
+        "rd-02"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-064",
+        "rel-059",
+        "rel-069"
+      ],
+      "target": "rd-02"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "wh-01",
+        "dc-02",
+        "rd-03"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-064",
+        "rel-060",
+        "rel-070"
+      ],
+      "target": "rd-03"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "wh-01",
+        "dc-02",
+        "rd-04"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-064",
+        "rel-060",
+        "rel-071"
+      ],
+      "target": "rd-04"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "wh-02",
+        "dc-03",
+        "rd-05"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-065",
+        "rel-062",
+        "rel-072"
+      ],
+      "target": "rd-05"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "wh-02",
+        "dc-03",
+        "rd-06"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-065",
+        "rel-062",
+        "rel-073"
+      ],
+      "target": "rd-06"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "wh-01"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-064"
+      ],
+      "target": "wh-01"
+    },
+    {
+      "entities": [
+        "bs-02",
+        "af-01",
+        "wh-02"
+      ],
+      "relationships": [
+        "rel-026",
+        "rel-065"
+      ],
+      "target": "wh-02"
+    }
+  ],
+  "disrupted": [
+    {
+      "key": "bs-02",
+      "name": "Lowden Cell Works",
+      "type": "battery_supplier",
+      "typeLabel": "Battery supplier"
+    }
+  ],
+  "disruptionType": "set_state offline",
+  "flowTypes": [
+    "assembles",
+    "delivers",
+    "distributes",
+    "manufactures",
+    "stores",
+    "supplies"
+  ],
+  "format": "dataworld.impact-report",
+  "formatVersion": 1,
+  "generatedAt": 1767323045678,
+  "glossary": [
+    {
+      "explanation": "A named item in the dataset, such as a site or a part.",
+      "term": "Entity"
+    },
+    {
+      "explanation": "A directed link from one entity to another, with a type.",
+      "term": "Relationship"
+    },
+    {
+      "explanation": "A relationship type that the scenario follows downstream from a disrupted entity.",
+      "term": "Flow type"
+    },
+    {
+      "explanation": "An entity that the scenario sets to offline.",
+      "term": "Disrupted entity"
+    },
+    {
+      "explanation": "An entity that can be reached downstream from a disrupted entity.",
+      "term": "Affected entity"
+    },
+    {
+      "explanation": "One relationship followed from one entity to the next.",
+      "term": "Hop"
+    },
+    {
+      "explanation": "The shortest chain of relationships from a disrupted entity to an affected entity.",
+      "term": "Dependency path"
+    },
+    {
+      "explanation": "An affected entity that can still be reached from a source entity without passing through a disrupted entity.",
+      "term": "Retains upstream path"
+    },
+    {
+      "explanation": "Another entity of the same type as a disrupted entity that also has a relationship into the same downstream entity.",
+      "term": "Substitute"
+    },
+    {
+      "explanation": "The number of entities that can be reached by following relationships downstream from an entity that has no incoming relationship.",
+      "term": "Entities reachable from a source"
+    },
+    {
+      "explanation": "Connected groups are calculated using weakly connected components: relationship direction is ignored when grouping entities.",
+      "term": "Connected groups"
+    }
+  ],
+  "limitations": [
+    "Results reflect network connectivity only.",
+    "No inventory, capacity, lead time, demand, or financial data is modelled.",
+    "All outgoing relationships of an offline entity are treated as unavailable.",
+    "Affected means reachable downstream; it does not mean production or deliveries will stop.",
+    "This dataset is synthetic."
+  ],
+  "networkChanges": [
+    {
+      "after": 44,
+      "before": 45,
+      "explanation": "The number of entities that can be reached by following relationships downstream from an entity that has no incoming relationship.",
+      "label": "Entities reachable from a source"
+    },
+    {
+      "after": 1,
+      "before": 1,
+      "explanation": "Connected groups are calculated using weakly connected components: relationship direction is ignored when grouping entities.",
+      "label": "Connected groups"
+    }
+  ],
+  "scenarioId": "scn-1",
+  "summary": {
+    "counts": {
+      "affectedEntities": 15,
+      "affectedRelationships": 22,
+      "dependencyPaths": 15,
+      "disrupted": 1,
+      "unknownDisrupted": 0
+    },
+    "sentences": [
+      "This scenario sets 1 entity to offline.",
+      "15 entities are affected, meaning reachable downstream through 22 relationships that start at a disrupted or affected entity.",
+      "The report lists 15 dependency paths, one for each affected entity.",
+      "The results describe network connectivity only."
+    ]
+  },
+  "unknownDisrupted": []
+}

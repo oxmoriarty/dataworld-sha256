@@ -6,3 +6,4 @@ package-lock.json
 .agents
 test-results
 playwright-report
+src/core/report/__snapshots__

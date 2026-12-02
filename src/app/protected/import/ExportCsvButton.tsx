@@ -1,7 +1,7 @@
 import { exportWorldCsv } from '../../../core/export';
 import type { World } from '../../../core/model/types';
 import { secondaryButtonClass } from '../../public/FormField';
-import { downloadTextFile } from './downloadFile';
+import { downloadTextFile } from '../../worlds/downloadFile';
 
 /** File-name stem: ASCII letters and digits, other runs become one hyphen. */
 function stem(name: string): string {

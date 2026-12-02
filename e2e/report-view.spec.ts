@@ -102,3 +102,32 @@ test('printing hides the app chrome and keeps the report and limitations', async
   await expect(page.getByTestId('limitations')).toBeVisible();
   await expect(page.getByTestId('report-glossary')).toBeVisible();
 });
+
+test('downloads the JSON and Markdown report, and a second download is byte-identical', async ({
+  page,
+}) => {
+  await openReport(page);
+  const save = async (name: string): Promise<{ file: string; text: string }> => {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name }).click(),
+    ]);
+    const path = await download.path();
+    return { file: download.suggestedFilename(), text: readFileSync(path, 'utf8') };
+  };
+
+  const json = await save('Download JSON');
+  expect(json.file).toMatch(/^impact-report-.+-unsaved\.json$/);
+  const parsed = JSON.parse(json.text) as {
+    summary: { counts: { affectedEntities: number } };
+    affectedByType: { entities: unknown[] }[];
+  };
+  expect(parsed.summary.counts.affectedEntities).toBe(15);
+  expect(parsed.affectedByType.reduce((n, g) => n + g.entities.length, 0)).toBe(15);
+  expect((await save('Download JSON')).text).toBe(json.text);
+
+  const markdown = await save('Download Markdown');
+  expect(markdown.file).toMatch(/^impact-report-.+-unsaved\.md$/);
+  expect(markdown.text).toMatch(/^## Limitations$/m);
+  expect((await save('Download Markdown')).text).toBe(markdown.text);
+});

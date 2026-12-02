@@ -1,12 +1,22 @@
 import { useMemo } from 'react';
-import { GLOSSARY, buildReport, type GlossaryEntry, type ImpactReport } from '../../core/report';
+import {
+  GLOSSARY,
+  buildReport,
+  reportFilename,
+  reportToJson,
+  reportToMarkdown,
+  type GlossaryEntry,
+  type ImpactReport,
+} from '../../core/report';
 import type { World } from '../../core/model/types';
 import { useProtectedStores, useStoreSelector, type ActiveScenarioRun } from '../../state';
+import { secondaryButtonClass } from '../public/FormField';
 import { Link } from '../router/Link';
 import { GlossaryTerm } from '../worlds/GlossaryTerm';
 import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
 import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { explorerEntityHref } from '../worlds/entityParam';
+import { downloadTextFile } from '../worlds/downloadFile';
 
 /** Rows shown in a report list before the rest is summarised as a count. */
 const LIST_LIMIT = 100;
@@ -322,7 +332,39 @@ function ReportPanel({ world, run }: { world: World; run: ActiveScenarioRun }) {
     [world, scenarioId, generatedAt, run],
   );
   const names = useMemo(() => new Map(world.entities.map((e) => [e.key, e.name])), [world]);
-  return <ReportBody report={report} names={names} />;
+  return (
+    <>
+      <div className="flex flex-wrap gap-2 print:hidden" data-testid="report-downloads">
+        <button
+          type="button"
+          className={secondaryButtonClass}
+          onClick={() => {
+            downloadTextFile(
+              reportFilename(report, 'json'),
+              reportToJson(report),
+              'application/json',
+            );
+          }}
+        >
+          Download JSON
+        </button>
+        <button
+          type="button"
+          className={secondaryButtonClass}
+          onClick={() => {
+            downloadTextFile(
+              reportFilename(report, 'md'),
+              reportToMarkdown(report),
+              'text/markdown',
+            );
+          }}
+        >
+          Download Markdown
+        </button>
+      </div>
+      <ReportBody report={report} names={names} />
+    </>
+  );
 }
 
 export default function ReportsView() {
