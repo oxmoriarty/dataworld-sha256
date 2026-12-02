@@ -34,6 +34,10 @@ export const ISSUE_DEFINITIONS = {
     'error',
     `The value is longer than ${String(MAX_KEY_CHARS)} characters, a technical safeguard for key and index size.`,
   ],
+  name_too_long: [
+    'error',
+    `The name is longer than ${String(MAX_KEY_CHARS)} characters, a technical safeguard for the world model.`,
+  ],
   attributes_too_large: [
     'error',
     `The attributes are larger than ${String(MAX_ATTRIBUTES_BYTES)} bytes when serialized, a technical safeguard for row size.`,

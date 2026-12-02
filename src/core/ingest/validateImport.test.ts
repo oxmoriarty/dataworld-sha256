@@ -298,6 +298,64 @@ describe('Mode A errors', () => {
     });
   });
 
+  it('accepts a 200 character name and reports name_too_long for 201 in Mode A', () => {
+    const ok = A(ent(['e1', 'T', 'n'.repeat(MAX_KEY_CHARS), '', '']), rel(), BLOCK);
+    expect(find(ok, 'name_too_long')).toEqual([]);
+    expect(ok.blocking).toBe(false);
+
+    const rows = [E1, ['e3', 'T', 'n'.repeat(MAX_KEY_CHARS + 1), '', ''], E2];
+    const blocked = A(ent(...rows), rel(), BLOCK);
+    expectIssue(blocked, 'name_too_long', {
+      row: 3,
+      column: 'name',
+      severity: 'error',
+      table: 'entities',
+    });
+    expect(blocked.blocking).toBe(true);
+    const message = find(blocked, 'name_too_long')[0]?.message ?? '';
+    expect(message).toContain(String(MAX_KEY_CHARS));
+    expect(message).not.toContain('nnnn');
+
+    const skipped = A(ent(...rows), rel());
+    expect(skipped.blocking).toBe(false);
+    expect(skipped.entities.map((e) => e.key)).toEqual(['e1', 'e2']);
+    expect(skipped.counts).toMatchObject({
+      entities: 2,
+      errors: 1,
+      skippedEntityRows: 1,
+      skippedRelationshipRows: 0,
+      skippedRows: 1,
+    });
+  });
+
+  it('reports name_too_long for source and destination names in Mode B', () => {
+    const edges = [
+      ['a', 'b', 'T', 'T', 'n'.repeat(MAX_KEY_CHARS), 'm'.repeat(MAX_KEY_CHARS), 'k', 'r1', ''],
+      ['c', 'd', 'T', 'T', 'n'.repeat(MAX_KEY_CHARS + 1), 'ok', 'k', 'r2', ''],
+      ['e', 'f', 'T', 'T', 'ok', 'm'.repeat(MAX_KEY_CHARS + 1), 'k', 'r3', ''],
+    ];
+    const blocked = B(edge(...edges), BLOCK);
+    expect(blocked.blocking).toBe(true);
+    expect(
+      find(blocked, 'name_too_long').map((i) => [i.table, i.row, i.column, i.severity]),
+    ).toEqual([
+      ['edges', 3, 'from name', 'error'],
+      ['edges', 4, 'to name', 'error'],
+    ]);
+
+    const skipped = B(edge(...edges));
+    expect(skipped.blocking).toBe(false);
+    expect(skipped.relationships.map((r) => r.key)).toEqual(['r1']);
+    expect(skipped.entities.map((e) => e.key)).toEqual(['a', 'b']);
+    expect(skipped.counts).toMatchObject({
+      entities: 2,
+      relationships: 1,
+      errors: 2,
+      skippedRelationshipRows: 2,
+      skippedRows: 2,
+    });
+  });
+
   it('attributes_too_large at the 8192 byte boundary', () => {
     // Values are cut at 1000 characters, so spread the size over many columns.
     const cols = Array.from({ length: 10 }, (_, i) => `c${String(i)}`);
@@ -412,8 +470,12 @@ describe('Mode A warnings', () => {
       ['entities', 2, 'region'],
       ['relationships', 2, 'note'],
     ]);
-    expect(out.entities[0]?.name).toHaveLength(MAX_CELL_CHARS);
-    expect(out.counts.skippedRows).toBe(0);
+    // A truncated name is still over the model's name limit, so the entity row is skipped.
+    expect(find(out, 'name_too_long').map((i) => [i.table, i.row, i.column])).toEqual([
+      ['entities', 2, 'name'],
+    ]);
+    expect(out.entities).toEqual([]);
+    expect(out.counts.skippedEntityRows).toBe(1);
   });
 
   it('id_case_or_whitespace_variant', () => {
@@ -839,7 +901,9 @@ describe('Mode B', () => {
     const over = 'n'.repeat(MAX_CELL_CHARS + 1);
     const out = B(edge(row('a', 'b', { fn: over, note: over })));
     expect(find(out, 'value_truncated').map((i) => i.column)).toEqual(['from name', 'note']);
-    expect(out.entities[0]?.name).toHaveLength(MAX_CELL_CHARS);
+    // A truncated name is still over the model's name limit, so the edge row is skipped.
+    expect(find(out, 'name_too_long').map((i) => i.column)).toEqual(['from name']);
+    expect(out.counts.skippedRelationshipRows).toBe(1);
   });
 
   it('key_too_long for ids and supplied relationship id', () => {

@@ -110,6 +110,18 @@ function readText(
   return t.value;
 }
 
+/** Entity name: like readText, and reports a name over the model's name limit. */
+function readName(
+  row: ImportRow,
+  index: ColumnIndex,
+  headers: readonly string[],
+  out: RowIssues,
+): string {
+  const name = readText(row, index, headers, out);
+  if (index !== null && keyTooLong(name)) out.add('name_too_long', columnName(headers, index));
+  return name;
+}
+
 /** Type field; reports key length of both slug and label. Returns null for a blank cell. */
 function readType(
   row: ImportRow,
@@ -353,7 +365,7 @@ export function validateModeA(
         out.add('blank_type_defaulted', columnName(et.headers, em.type));
       }
       const type = readTypeResult ?? normalizeType('');
-      const name = readText(row, em.name, et.headers, out);
+      const name = readName(row, em.name, et.headers, out);
       const description = readText(row, em.description, et.headers, out);
       const attributes = readAttributes(row, em.attributes, et.headers, out);
       if (idOk && !out.hasError) {
@@ -517,7 +529,7 @@ export function validateModeB(
       const pending = new Map<string, Derived>();
       for (const side of sides) {
         const type = readType(row, side.typeIndex, h, out);
-        const name = readText(row, side.nameIndex, h, out);
+        const name = readName(row, side.nameIndex, h, out);
         if (!side.ok) continue;
         const known = pending.get(side.id) ?? registry.get(side.id);
         const warnColumn =
