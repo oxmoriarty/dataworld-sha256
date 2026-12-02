@@ -250,10 +250,15 @@ async function workflow(page: Page) {
   expect(await keys(canvas, 'data-disrupted-keys')).toEqual(['bs-02']);
   expect((await keys(canvas, 'data-affected-keys')).sort()).toEqual(expectedAffected);
 
-  // Records current behaviour, not a requirement claim: Alt+Shift+R is registered by the Scenario
-  // Lab only, so it does nothing in the Explorer. Whether R-6.6 AC2 also wants it here is an open
-  // question; if that is decided, this assertion changes with it.
+  // Alt+Shift+R resets from the Explorer too (R-6.6 AC2): the graph is back to baseline and the
+  // Original/Simulated toggle goes with the scenario. The Explorer reset specs cover the button.
   await page.keyboard.press('Alt+Shift+R');
+  await expectBaseline(page);
+  await expect(page.getByTestId('compare-toggle')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Scenario Lab', exact: true }).click();
+  await expect(page.getByTestId('no-scenario')).toBeVisible();
+  await runBs02(page);
+  await page.getByRole('link', { name: 'Explorer', exact: true }).click();
   await expect(canvas).toHaveAttribute('data-scenario-active', 'true');
   expect(await keys(canvas, 'data-disrupted-keys')).toEqual(['bs-02']);
 
