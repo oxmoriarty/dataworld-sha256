@@ -135,7 +135,7 @@ Conventions
 
 - [x] P7.1 `propagate`: affected entities, hops, paths, affected relationships.
   - Deps: P4.1. Req: R-6.2, R-6.3. Done when: fixture expectations; baseline equality after reset; sink test.
-- [ ] P7.2 Alternatives: remaining upstream path and substitute candidates.
+- [x] P7.2 Alternatives: remaining upstream path and substitute candidates.
   - Deps: P7.1. Req: R-6.4. Done when: diamond and chain fixtures; sample dataset expectations; forbidden-wording test.
 - [ ] P7.3 Compare data model.
   - Deps: P7.1. Req: R-6.5 AC2. Done when: hand-computed values.
