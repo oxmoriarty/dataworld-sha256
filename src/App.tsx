@@ -7,6 +7,7 @@ import {
 import { LocalDataProvider } from './app/auth/LocalDataContext';
 import { AuthServiceProvider } from './app/auth/AuthServiceContext';
 import { AuthGate } from './app/AuthGate';
+import { ErrorBoundary } from './app/ErrorBoundary';
 import { routes } from './app/routes';
 import { ServiceWorkerUi } from './app/pwa/ServiceWorkerUi';
 import type { AuthService } from './services/auth';
@@ -41,19 +42,24 @@ export function App({
   cloud?: CloudBackend;
 }) {
   return (
-    <SessionStoreProvider store={session}>
-      <ProtectedStoresProvider {...(localData ? { localData } : {})} {...(cloud ? { cloud } : {})}>
-        <ServiceWorkerUi />
-        <AuthServiceProvider auth={auth}>
-          <LogoutProvider logout={logout}>
-            <CompleteResetProvider completeReset={completeReset}>
-              <LocalDataProvider localData={localData}>
-                <AuthGate routes={routes} />
-              </LocalDataProvider>
-            </CompleteResetProvider>
-          </LogoutProvider>
-        </AuthServiceProvider>
-      </ProtectedStoresProvider>
-    </SessionStoreProvider>
+    <ErrorBoundary level="app">
+      <SessionStoreProvider store={session}>
+        <ProtectedStoresProvider
+          {...(localData ? { localData } : {})}
+          {...(cloud ? { cloud } : {})}
+        >
+          <ServiceWorkerUi />
+          <AuthServiceProvider auth={auth}>
+            <LogoutProvider logout={logout}>
+              <CompleteResetProvider completeReset={completeReset}>
+                <LocalDataProvider localData={localData}>
+                  <AuthGate routes={routes} />
+                </LocalDataProvider>
+              </CompleteResetProvider>
+            </LogoutProvider>
+          </AuthServiceProvider>
+        </ProtectedStoresProvider>
+      </SessionStoreProvider>
+    </ErrorBoundary>
   );
 }

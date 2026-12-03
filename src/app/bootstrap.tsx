@@ -2,6 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '../App';
 import type { CloudBackend } from '../services/cloud/CloudBackend';
+import { logError } from '../adapters/log/logger';
+import { installGlobalErrorLogging } from './globalErrorLogging';
 import { registerServiceWorker } from './pwa';
 import { startAppSession, type AppSession } from './auth/appSession';
 import '../index.css';
@@ -12,7 +14,18 @@ export function mountApp(session: AppSession, cloud: CloudBackend | null = null)
   if (!root) {
     throw new Error('Root element not found');
   }
-  createRoot(root).render(
+  installGlobalErrorLogging();
+  // React's defaults print the raw error and component stack. These route them through the
+  // redacting logger. `ErrorBoundary` logs the errors it catches, so the caught hook is silent.
+  createRoot(root, {
+    onUncaughtError: (error) => {
+      logError('react', 'uncaught_error', error);
+    },
+    onCaughtError: () => undefined,
+    onRecoverableError: (error) => {
+      logError('react', 'recoverable_error', error);
+    },
+  }).render(
     <StrictMode>
       <App
         session={session.store}
