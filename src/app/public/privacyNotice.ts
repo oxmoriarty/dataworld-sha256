@@ -252,7 +252,7 @@ export const NOTICE_SECTIONS: readonly NoticeSection[] = [
       },
       {
         id: 'removal-process',
-        text: 'After you have run Delete all my data, the administrator removes your account in Supabase Authentication. That also removes any rows that still belong to you. The administrator then checks storage for leftover files, removes them, and confirms to you that it is done.',
+        text: 'After you have run Delete all my data, the administrator takes your account out of Supabase Authentication in the Supabase dashboard or with the admin tools. That also removes any rows that still belong to you. The administrator then checks storage for leftover files, removes them, and confirms to you that it is done.',
         source: '12.9, R-19.8 AC5',
       },
       {
