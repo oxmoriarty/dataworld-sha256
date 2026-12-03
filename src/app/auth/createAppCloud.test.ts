@@ -18,6 +18,7 @@ describe('loadAppCloud', () => {
     expect(Object.keys(session.services).sort()).toEqual([
       'listAllWorldIds',
       'notices',
+      'provenance',
       'sourceFiles',
       'storedFiles',
       'userFiles',

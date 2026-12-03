@@ -33,6 +33,8 @@ export function pendingSummary(count: number): string {
 export const PENDING_WORLD_TEXT: Readonly<Partial<Record<string, string>>> = {
   'cloud-pending':
     'This world has changes that are not saved to your account yet. They are in the backup.',
+  'device-queued':
+    'This world is saved on this device and has not reached your account yet. It is in the backup.',
   'local-draft': 'This world is a local draft. It is in the backup but not in your account.',
 };
 

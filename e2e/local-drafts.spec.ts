@@ -3,10 +3,11 @@ import { E2E_DIST, copyBuild, startSite, type TestSite } from './support/server'
 
 /**
  * The import in progress (P17.3) and where worlds are saved. Cloud mode is always on (design 16,
- * item 1), so a world created in the UI is saved to the cloud and not on this device; only the
- * import in progress (and its restore after a reload) uses the per-user IndexedDB database. The e2e
- * build keeps the same user id ("e2e-user") across reloads, so the same database opens again, and
- * its fake cloud project is kept for the tab across a reload. The spec keeps its P17.3 name.
+ * item 1) and, with sync stage 3, every world is kept on this device and synced to the cloud: a
+ * world created in the UI is saved in the user's IndexedDB database, queued, and pushed when the
+ * browser is online. The e2e build keeps the same user id ("e2e-user") across reloads, so the same
+ * database opens again, and its fake cloud project is kept for the tab across a reload. The spec
+ * keeps its P17.3 name.
  */
 test.use({ serviceWorkers: 'block' });
 
@@ -149,7 +150,7 @@ test('reload during mapping restores the parsed file, the mapping and the name',
 
   await confirm.click();
   await expect(page.getByRole('heading', { name: 'World created' })).toBeVisible();
-  await expect(page.getByText(/saved to your account in the cloud/)).toBeVisible();
+  await expect(page.getByText(/saved on this device and will sync to your account/)).toBeVisible();
   await expect(page.getByText(/saved on this device as a local draft/)).toHaveCount(0);
   await expect.poll(() => importDraft(page)).toBeNull();
 });
@@ -179,12 +180,14 @@ test('the default sign-out purge removes the import in progress made in the UI',
   expect(await importDraft(page)).toBeNull();
 });
 
-test('a created world is saved to the cloud, not the device, and is listed again after a reload', async ({
+test('a created world is saved on the device first, reaches the cloud, and is listed again after a reload', async ({
   page,
 }) => {
   await importWorld(page, 'Cloud world');
-  // Nothing about the world is on this device: no database exists for the user.
-  expect(await databases(page)).toEqual([]);
+  // Saved on this device at once: the user's database holds the world and its rows.
+  await expect.poll(() => localWorlds(page)).toBe(1);
+  expect(await databases(page)).toEqual([DB]);
+  // The push follows. "Cloud: synced" is shown only once the cloud holds the complete world.
   await expect
     .poll(() =>
       page.evaluate(
@@ -222,11 +225,11 @@ const cloudRows = (page: Page, table: string) =>
   );
 
 /**
- * Stage 2 write-through (design 5.12, 16 item 1). Before sync exists there is no local-draft
- * fallback for a save that cannot reach the cloud: it is refused or reported, nothing is queued and
- * nothing is kept on this device, and the import stays on screen so the user can try again.
+ * Stage 3 (design 5.12, 16 item 1). A save that cannot reach the cloud is accepted: the world is
+ * written to this device and its operations wait in the outbox. The page says where it is saved
+ * ("Saved on this device, will sync") and never that the account has it before the push succeeded.
  */
-test('saving a world offline is refused with a reason, nothing is kept or queued, and it saves once back online', async ({
+test('saving a world offline keeps it on the device and queued, and it reaches the cloud once back online', async ({
   page,
   context,
 }) => {
@@ -237,25 +240,33 @@ test('saving a world offline is refused with a reason, nothing is kept or queued
 
   await context.setOffline(true);
   await page.getByRole('button', { name: 'Confirm import' }).click();
-  const alert = page.getByRole('alert').filter({ hasText: 'The world was not created' });
-  await expect(alert).toBeVisible();
-  // The reason the repository gives. The page also says the browser is offline.
-  await expect(alert).toContainText('The service is currently unavailable.');
-  await expect(alert).toContainText('Nothing was saved');
-  await expect(page.getByText(/You are offline/).first()).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'World created' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'World created' })).toBeVisible();
+  await expect(page.getByText(/saved on this device and will sync to your account/)).toBeVisible();
+  await expect(page.getByText(/saved to your account in the cloud/)).toHaveCount(0);
+  // Nothing reached the cloud. The device holds the world and says what is waiting.
   expect(await cloudRows(page, 'worlds')).toBe(0);
-  // Not saved as a local draft either: the database holds the import in progress and no world.
-  await expect(page.getByLabel('World name')).toHaveValue('Offline world');
-  expect(await localWorlds(page)).toBe(0);
+  expect(await localWorlds(page)).toBe(1);
+  await expect(page.getByText(/Sync: offline, \d+ changes? saved on this device/)).toBeVisible();
+  await page.getByRole('button', { name: /^World:/ }).click();
+  const list = page.getByRole('list', { name: 'Worlds' });
+  await expect(list).toContainText('Offline world');
+  await expect(list).toContainText('Saved on this device, will sync');
+  await expect(list).not.toContainText(CLOUD_BADGE);
+  await page.keyboard.press('Escape');
+  // "Sync now" says why it cannot run.
+  await expect(page.getByRole('button', { name: 'Sync now' })).toBeDisabled();
 
   await context.setOffline(false);
-  await page.getByRole('button', { name: 'Confirm import' }).click();
-  await expect(page.getByRole('heading', { name: 'World created' })).toBeVisible();
-  expect(await cloudRows(page, 'worlds')).toBe(1);
+  await expect.poll(() => cloudRows(page, 'worlds')).toBe(1);
+  await expect(page.getByText(/Sync: synced/)).toBeVisible();
+  await page.getByRole('button', { name: /^World:/ }).click();
+  await expect(page.getByRole('list', { name: 'Worlds' })).toContainText(CLOUD_BADGE);
+  await expect(page.getByRole('list', { name: 'Worlds' })).not.toContainText(
+    'Saved on this device, will sync',
+  );
 });
 
-test('a save the cloud rejects is reported, not queued, and works when repeated', async ({
+test('a push the cloud rejects stays queued with the world on the device, and "Sync now" completes it', async ({
   page,
 }) => {
   await signedIn(page, '/app/import');
@@ -272,19 +283,26 @@ test('a save the cloud rejects is reported, not queued, and works when repeated'
     });
   });
   await page.getByRole('button', { name: 'Confirm import' }).click();
-  const alert = page.getByRole('alert').filter({ hasText: 'The world was not created' });
-  await expect(alert).toBeVisible();
-  await expect(alert).toContainText('Nothing was saved');
-  await expect(page.getByRole('heading', { name: 'World created' })).toHaveCount(0);
-  expect(await cloudRows(page, 'worlds')).toBe(0);
-  expect(await localWorlds(page)).toBe(0);
-
-  await page.getByRole('button', { name: 'Confirm import' }).click();
+  // The save succeeded on the device. The cloud refused the first push, so the world waits.
   await expect(page.getByRole('heading', { name: 'World created' })).toBeVisible();
-  expect(await cloudRows(page, 'worlds')).toBe(1);
-  // Exactly one world: the failed attempt left nothing behind and nothing was queued to repeat.
+  await expect(
+    page.getByText(/Sync: cloud unavailable, \d+ changes? saved on this device/),
+  ).toBeVisible();
+  expect(await cloudRows(page, 'worlds')).toBe(0);
+  expect(await localWorlds(page)).toBe(1);
+  await page.getByRole('button', { name: /^World:/ }).click();
+  await expect(page.getByRole('list', { name: 'Worlds' })).toContainText(
+    'Saved on this device, will sync',
+  );
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await expect.poll(() => cloudRows(page, 'worlds')).toBe(1);
+  await expect(page.getByText(/Sync: synced/)).toBeVisible();
+  // Exactly one world: the retry did not repeat what had been stored.
   await page.waitForTimeout(300);
   expect(await cloudRows(page, 'worlds')).toBe(1);
+  expect(await localWorlds(page)).toBe(1);
 });
 
 test('the bundled sample is session only: it is gone after a reload and nothing is saved', async ({
@@ -343,9 +361,9 @@ test('a moved node stays moved after a reload, and Reset layout is saved too', a
   await page.mouse.move(x + 90, y + 60, { steps: 4 });
   await page.mouse.up();
   await expect(canvas).toHaveAttribute('data-moved-nodes', '1');
+  // The layout is saved on this device and pushed to the cloud.
   await expect.poll(() => storedMoves(page)).toBe(1);
-  // The layout is in the cloud only: no database exists on this device.
-  expect(await databases(page)).toEqual([]);
+  expect(await databases(page)).toEqual([DB]);
 
   const openExplorer = async () => {
     await page.reload();
@@ -371,34 +389,32 @@ test('a moved node stays moved after a reload, and Reset layout is saved too', a
 });
 
 /**
- * A cloud world offline (a copy of the sample saved to the account). Before sync (stage 2) there is
- * no device copy, so what is already on screen keeps working but a view that has to read the world
- * again says so (P17.3 computed on a local draft in any view). The assertions, exactly:
- * 1. After the reload, no request is made to the sample CSV, so the world came from the cloud
- *    project (the fake one of the e2e build) and not from the sample files.
+ * A world kept on the device, offline (a copy of the sample saved to the account). With sync
+ * stage 3 the device holds the whole world, so every view works offline. The assertions, exactly:
+ * 1. After the reload, no request is made to the sample CSV, so the world came from this device
+ *    and the cloud project (the fake one of the e2e build) and not from the sample files.
  * 2. Every request of the page after the reload goes to the local test site (no other origin).
- * 3. After `setOffline(true)`, the Explorer that is already open (render, select, inspect) works,
- *    and the page makes no request at all (a request listener on the page sees none, and the test
- *    server received none).
- * 4. Opening the Scenario Lab offline needs the world from the cloud: it says the world could not
- *    be loaded, still with no request. Back online, selecting the same world again retries the
- *    read and loads it, and the Scenario Lab and the Report view work.
+ * 3. After `setOffline(true)`, the Explorer, the Scenario Lab (run a scenario) and the Report view
+ *    work from the copy on the device, and the page makes no request at all (a request listener on
+ *    the page sees none, and the test server received none).
  * The route chunks are loaded before going offline, because the test has no service worker, so a
  * chunk first requested offline would fail. That is a limit of the test, not of the app.
  */
-test('a saved cloud world: the open Explorer works offline with no requests, other views need the cloud', async ({
+test('a saved world is kept on the device: Explorer, Scenario Lab and Reports work offline with no requests', async ({
   page,
   context,
 }) => {
   await signedIn(page, '/app/import');
   await page.getByRole('button', { name: /Load sample/ }).click();
   await expect(page.getByRole('button', { name: /World: .*Synthetic data/ })).toBeVisible();
-  // The sample is session only. A copy saved to the account is a cloud world that survives a reload.
+  // The sample is session only. A copy saved to the account is kept on the device and synced.
   await page.getByRole('button', { name: /^World:/ }).click();
   await page.getByRole('button', { name: 'Manage worlds' }).click();
   await page.getByRole('button', { name: 'Save a copy to my account' }).click();
-  await expect(page.getByText(/A copy of the sample was saved to your account/)).toBeVisible();
-  expect(await databases(page)).toEqual([]);
+  await expect(page.getByText(/A copy of the sample was saved on this device/)).toBeVisible();
+  await expect.poll(() => localWorlds(page)).toBe(1);
+  await expect.poll(() => cloudRows(page, 'worlds')).toBe(1);
+  await expect(page.getByText(/Sync: synced/)).toBeVisible();
 
   await page.reload();
   const requests: string[] = [];
@@ -435,24 +451,9 @@ test('a saved cloud world: the open Explorer works offline with no requests, oth
   await expect(canvas).toHaveAttribute('data-selected-key', 'bs-02');
   await expect(page.getByTestId('inspector-id')).toHaveText('bs-02');
 
-  // The Scenario Lab has to read the world again. Offline that fails, and says so.
+  // The Scenario Lab reads the world again. It is on the device, so it opens offline.
   await page.getByRole('link', { name: 'Scenario Lab', exact: true }).click();
-  await expect(
-    page.getByRole('alert').filter({ hasText: 'Could not load this world' }),
-  ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Run scenario' })).toHaveCount(0);
-
-  expect(requests.slice(offlineFrom)).toEqual([]);
-  expect(site.requests.length).toBe(served);
-
-  // Back online, selecting the same world again retries the failed read (design 16.13).
-  await context.setOffline(false);
-  await page.getByRole('button', { name: /^World:/ }).click();
-  await page
-    .getByRole('list', { name: 'Worlds' })
-    .getByRole('button', { name: /./ })
-    .first()
-    .click();
+  await expect(page.getByRole('button', { name: 'Run scenario' })).toBeVisible();
   await page.getByLabel('Find entity').fill('bs-02');
   await page.getByRole('checkbox', { name: /bs-02/ }).check();
   await page.getByRole('button', { name: 'Run scenario' }).click();
@@ -463,4 +464,65 @@ test('a saved cloud world: the open Explorer works offline with no requests, oth
   // Report.
   await page.getByRole('link', { name: 'Reports', exact: true }).click();
   await expect(page.getByTestId('report')).toBeVisible();
+
+  expect(requests.slice(offlineFrom)).toEqual([]);
+  expect(site.requests.length).toBe(served);
+  await context.setOffline(false);
+});
+
+/**
+ * R-16.3 AC3: a world that is not on this device cannot be opened offline, and the page says so.
+ * The device is emptied with "Clear local data" (nothing is downloaded again at once). The next
+ * sync stores the world's summary but its content download is refused, so the world is listed
+ * without its entities. Offline, opening it says it is not on this device. Back online, "Sync
+ * now" downloads it and it opens.
+ */
+test('a world that is not on this device cannot be opened offline, and says so', async ({
+  page,
+  context,
+}) => {
+  await importWorld(page, 'Far world');
+  await expect.poll(() => cloudRows(page, 'worlds')).toBe(1);
+  await expect(page.getByText(/Sync: synced/)).toBeVisible();
+  // Load the Dashboard code while online (the test has no service worker).
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Account', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Clear local data' }).click();
+  await page.getByRole('button', { name: /Confirm clear local data|Clear anyway/ }).click();
+  await expect(page.getByText(/Local data on this device was cleared/)).toBeVisible();
+  expect(await localWorlds(page)).toBe(0);
+
+  // The content download fails once, after the summary was stored.
+  await page.evaluate(() => {
+    (
+      window as never as Record<string, { failNext: (spec: unknown) => void }>
+    ).__DW_E2E_CLOUD__?.failNext({
+      table: 'entities',
+      operation: 'select',
+      status: 503,
+      error: { code: '', message: 'down', details: '', hint: '' },
+    });
+  });
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await expect.poll(() => localWorlds(page)).toBe(1);
+
+  await context.setOffline(true);
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await page.getByRole('button', { name: /^World:/ }).click();
+  await page
+    .getByRole('list', { name: 'Worlds' })
+    .getByRole('button', { name: /Far world/ })
+    .click();
+  await expect(page.getByRole('alert').filter({ hasText: 'not on this device yet' })).toBeVisible();
+
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await page.getByRole('button', { name: /^World:/ }).click();
+  await page
+    .getByRole('list', { name: 'Worlds' })
+    .getByRole('button', { name: /Far world/ })
+    .click();
+  await expect(page.getByTestId('selected-world')).toContainText('2 entities, 1 relationships');
 });

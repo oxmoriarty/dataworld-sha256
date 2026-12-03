@@ -25,8 +25,11 @@ export interface CacheThroughOptions {
   /** The device repositories (local-first: writes also queue operations). */
   readonly local: RepositorySet;
   readonly cloud: RepositorySet;
-  /** The device's sync store, or null when nothing can be stored here (memory only). */
-  readonly sync: () => Promise<LocalSyncStore | null>;
+  /**
+   * The device's sync store, or null. With `create` false it is null while the database does not
+   * exist; with `create` true the database is created. Null also when nothing can be stored here.
+   */
+  readonly sync: (create: boolean) => Promise<LocalSyncStore | null>;
   readonly isOnline: () => boolean;
 }
 
@@ -39,17 +42,20 @@ export function createCacheThroughRepositories(options: CacheThroughOptions): Re
   const { local, cloud, isOnline } = options;
 
   async function getWorld(id: string): Promise<Result<World>> {
-    const sync = await options.sync();
-    const state = (await sync?.cache.worldStates())?.find((s) => s.id === id);
-    if (state?.contentComplete === true || state?.location === 'draft')
+    const peek = await options.sync(false);
+    const state = (await peek?.cache.worldStates())?.find((s) => s.id === id);
+    if (state?.contentComplete === true || state?.location === 'draft') {
       return local.worlds.getWorld(id);
-    if (!sync) return local.worlds.getWorld(id);
+    }
     // Known but not downloaded yet, or not known at all: ask the cloud, if there is one to ask.
     if (!isOnline()) return state ? err(unavailable()) : local.worlds.getWorld(id);
     const fetched = await cloud.worlds.getWorld(id);
     if (!fetched.ok) {
       return fetched.error.kind === 'not_found' && state ? err(unavailable()) : fetched;
     }
+    const sync = peek ?? (await options.sync(true));
+    // Nothing can be stored on this device: the cloud copy is served as it is.
+    if (!sync) return fetched;
     await sync.cache.upsertWorldSummary(summarize(fetched.value));
     await sync.cache.putWorldContent(fetched.value);
     return local.worlds.getWorld(id);
@@ -63,7 +69,7 @@ export function createCacheThroughRepositories(options: CacheThroughOptions): Re
       ...local.results,
       async listResults(scenarioId) {
         if (isOnline()) {
-          const sync = await options.sync();
+          const sync = await options.sync(false);
           const fetched = await cloud.results.listResults(scenarioId);
           if (sync && fetched.ok) await sync.cache.putResults(fetched.value.results);
         }
@@ -74,7 +80,7 @@ export function createCacheThroughRepositories(options: CacheThroughOptions): Re
         if (found.ok || !isOnline()) return found;
         const fetched = await cloud.results.getResult(id);
         if (!fetched.ok) return found;
-        await (await options.sync())?.cache.putResults([fetched.value]);
+        await (await options.sync(false))?.cache.putResults([fetched.value]);
         return local.results.getResult(id);
       },
     },
@@ -83,7 +89,7 @@ export function createCacheThroughRepositories(options: CacheThroughOptions): Re
       ...local.reports,
       async listReports(worldId) {
         if (isOnline()) {
-          const sync = await options.sync();
+          const sync = await options.sync(false);
           const fetched = await cloud.reports.listReports(worldId);
           if (sync && fetched.ok) await sync.cache.putReports(fetched.value.reports);
         }
@@ -94,11 +100,11 @@ export function createCacheThroughRepositories(options: CacheThroughOptions): Re
         if (found.ok || !isOnline()) return found;
         const fetched = await cloud.reports.getReport(id);
         if (!fetched.ok) return found;
-        await (await options.sync())?.cache.putReports([fetched.value]);
+        await (await options.sync(false))?.cache.putReports([fetched.value]);
         return local.reports.getReport(id);
       },
       async deleteReport(id) {
-        const sync = await options.sync();
+        const sync = await options.sync(false);
         const queued = (await sync?.outbox.list())?.some(
           (op) =>
             op.kind === 'report.insert' &&

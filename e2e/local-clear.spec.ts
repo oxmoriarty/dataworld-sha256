@@ -210,19 +210,21 @@ test('Clear local data removes the import in progress, keeps the cloud world and
   const bBefore = await storeCounts(page, dbName('user-b'));
   expect(bBefore?.importDraft).toBe(1);
 
-  // User A imports a world through the real UI (saved to the cloud) and moves a node.
+  // User A imports a world through the real UI (saved on this device, then synced to the cloud)
+  // and moves a node. Wait until the queue has been pushed, so the cloud holds both.
   await importWorld(page, 'user-a', 'A world');
   await moveANode(page);
+  await expect(page.getByText(/Sync: synced/)).toBeVisible();
   // An import in progress is left behind: pick files again and do not confirm.
   await page.getByRole('link', { name: 'Import', exact: true }).click();
   await chooseFiles(page);
   await expect.poll(async () => (await storeCounts(page, dbName('user-a')))?.importDraft).toBe(1);
   const before = await storeCounts(page, dbName('user-a'));
-  // The world, its entities and its layout are in the cloud, not in the database of this device.
-  expect(before?.worlds).toBe(0);
-  expect(before?.entities).toBe(0);
-  expect(before?.relationships).toBe(0);
-  expect(before?.layouts).toBe(0);
+  // The world, its entities and its layout are kept on this device as well as in the cloud.
+  expect(before?.worlds).toBe(1);
+  expect(before?.entities).toBeGreaterThan(0);
+  expect(before?.relationships).toBeGreaterThan(0);
+  expect(before?.layouts).toBe(1);
   expect(before?.scenarios).toBe(0);
   expect(await databases(page)).toEqual([dbName('user-a'), dbName('user-b')]);
   await page.getByRole('button', { name: /^World:/ }).click();
@@ -241,11 +243,13 @@ test('Clear local data removes the import in progress, keeps the cloud world and
   expect(await storeCounts(page, dbName('user-a'))).toBeNull();
   expect(await storeCounts(page, dbName('user-b'))).toEqual(bBefore);
 
-  // After a reload no import in progress comes back for A, but the cloud world is still listed,
-  // with its saved layout: Clear local data says the cloud was not changed.
+  // Nothing is downloaded again at once: the device was emptied on purpose. After a reload the
+  // sync brings the cloud world back with its saved layout (Clear local data did not change the
+  // cloud), and no import in progress comes back for A.
   await page.reload();
   await expect(page.getByRole('button', { name: 'Clear local data' })).toBeVisible();
-  expect(await databases(page)).toEqual([dbName('user-b')]);
+  await expect.poll(() => databases(page)).toEqual([dbName('user-a'), dbName('user-b')]);
+  expect((await storeCounts(page, dbName('user-a')))?.importDraft).toBe(0);
   await page.getByRole('link', { name: 'Import', exact: true }).click();
   await expect(page.getByText(RESTORED)).toHaveCount(0);
   await page.getByRole('button', { name: /^World:/ }).click();
@@ -256,14 +260,15 @@ test('Clear local data removes the import in progress, keeps the cloud world and
     .click();
   await page.getByRole('link', { name: 'Explorer', exact: true }).click();
   await expect(page.getByTestId('explorer-canvas')).toHaveAttribute('data-moved-nodes', '1');
-  expect(await databases(page)).toEqual([dbName('user-b')]);
 
   // User B signs in again in a new page and still has the import in progress.
   const pageB = await context.newPage();
   await signedIn(pageB, 'user-b', '/app/import');
   await expect(pageB.getByText(RESTORED)).toBeVisible();
   await expect(pageB.getByLabel('World name')).toHaveValue('B draft');
-  expect(await storeCounts(pageB, dbName('user-b'))).toEqual(bBefore);
+  // B's own sync stores a "last synced" time in B's meta store. Nothing else changed.
+  const bAfter = await storeCounts(pageB, dbName('user-b'));
+  expect({ ...bAfter, meta: 0 }).toEqual({ ...bBefore, meta: 0 });
 });
 
 test('a second app tab never blocks Clear local data: it closes its connection when asked', async ({

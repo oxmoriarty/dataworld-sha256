@@ -50,7 +50,7 @@ test('creates records with no wallet provider and keeps them after a reload, and
   await page.getByRole('button', { name: /^World:/ }).click();
   await page.getByRole('button', { name: 'Manage worlds' }).click();
   await page.getByRole('button', { name: 'Save a copy to my account' }).click();
-  await expect(page.getByText(/A copy of the sample was saved to your account/)).toBeVisible();
+  await expect(page.getByText(/A copy of the sample was saved on this device/)).toBeVisible();
   await page
     .getByRole('list', { name: 'Worlds' })
     .getByRole('button', { name: /Cloud: synced/ })
@@ -59,8 +59,11 @@ test('creates records with no wallet provider and keeps them after a reload, and
 
   // Dataset snapshot from the Provenance page.
   await page.getByRole('button', { name: 'Create record' }).click();
-  await expect(page.getByTestId('create-outcome')).toContainText('Saved to your account');
-  await expect(page.getByTestId('create-outcome')).not.toContainText('on this device');
+  // Saved on this device and queued. The page never claims the account has it before the push.
+  await expect(page.getByTestId('create-outcome')).toContainText(
+    'Saved on this device, will sync to your account',
+  );
+  await expect(page.getByTestId('create-outcome')).not.toContainText(/^Saved to your account/);
   await expect(page.getByTestId('create-salt-warning')).toContainText('Keep the salt private');
   const cards = page.getByTestId('event-card');
   await expect(cards).toHaveCount(1);
@@ -83,10 +86,13 @@ test('creates records with no wallet provider and keeps them after a reload, and
   await expect(page.getByLabel('Entity key')).toHaveValue(key);
   await page.getByLabel(/Note/).fill('planned outage');
   await page.getByRole('button', { name: 'Create record' }).click();
-  await expect(page.getByTestId('create-outcome')).toContainText('Saved to your account');
+  await expect(page.getByTestId('create-outcome')).toContainText(
+    'Saved on this device, will sync to your account',
+  );
   await expect(page.getByTestId('event-card')).toHaveCount(2);
 
-  // The records are in the account: they survive a reload.
+  // Once the queue has been pushed the account has the records, and they survive a reload.
+  await expect(page.getByText(/Sync: synced/)).toBeVisible();
   await page.reload();
   await expect(page.getByTestId('event-card')).toHaveCount(2);
   await expect(page.getByTestId('status-chip')).toHaveText(['Local only', 'Local only']);

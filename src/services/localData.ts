@@ -6,6 +6,7 @@
  */
 
 import type { RepositorySet } from './repositories';
+import type { LocalSyncStore } from './sync/ports';
 
 /** Why a purge was not carried out. `failed` leaves the data in place or partly removed. */
 export type PurgeRefusal = 'no_session' | 'cloud_unreachable_unconfirmed' | 'blocked' | 'failed';
@@ -102,6 +103,14 @@ export interface LocalDataService {
    */
   repositoriesFor: (userId: string) => RepositorySet | null;
   /**
+   * The outbox and the cache of this user's database, for the sync runner and the pull. With
+   * `create` false (the default) it answers null while the database does not exist and creates
+   * nothing, because a session alone creates no database. With `create` true it opens the database
+   * and creates it on first use. Null also where nothing is stored (memory-only fallback, or the
+   * session no longer belongs to this user). Never throws.
+   */
+  syncFor: (userId: string, create?: boolean) => Promise<LocalSyncStore | null>;
+  /**
    * Called when the bundle holding these repositories is destroyed. From then on they refuse
    * writes and answer reads empty, without opening or creating any database.
    */
@@ -129,6 +138,7 @@ export const inertLocalData: LocalDataService = {
   storageInfo: () => Promise.resolve({ usage: null, quota: null, persisted: null }),
   requestPersistence: () => Promise.resolve('unsupported'),
   repositoriesFor: () => null,
+  syncFor: () => Promise.resolve(null),
   releaseRepositories: () => undefined,
   isPersistent: () => Promise.resolve(false),
   loadImportDraft: () => Promise.resolve(null),

@@ -18,14 +18,19 @@ function CapacityNotice({ stores }: { stores: ProtectedStores }) {
   const blocked = useStoreSelector(stores.capacity, (s) => s.blocked);
   const [retrying, setRetrying] = useState(false);
   if (!blocked) return null;
-  const message = capacityMessage({ kind: blocked.kind, deletionRefused: blocked.deletionRefused });
+  // With device sync a refused write is still saved on this device and queued. A refused deletion
+  // is an online action that was not done.
+  const message = capacityMessage({
+    kind: blocked.kind,
+    deletionRefused: blocked.deletionRefused,
+    workKeptOnDevice: stores.deviceSync && !blocked.deletionRefused,
+  });
 
   const retry = async () => {
     setRetrying(true);
     try {
-      // Nothing is queued in this stage, so Retry clears the notice and checks the cloud again.
-      // The action that failed is repeated by the user; if the platform is still full the next
-      // refusal brings the notice back.
+      // Retry clears the notice and syncs again (device sync), or checks the cloud (otherwise).
+      // If the platform is still full the next refusal brings the notice back.
       capacityActions.clear(stores.capacity);
       await stores.reloadCloudWorlds?.();
     } finally {

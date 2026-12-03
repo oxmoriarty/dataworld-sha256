@@ -133,6 +133,7 @@ function ClearLocalData({ userId }: { userId: string }) {
   const localData = useLocalData();
   const resetStores = useResetProtectedStores();
   const session = useOptionalSessionStore();
+  const deviceSync = useOptionalProtectedStores()?.deviceSync === true;
   const titleId = useId();
   const [status, setStatus] = useState<LocalDataStatus | null>(null);
   const [understood, setUnderstood] = useState(false);
@@ -213,6 +214,9 @@ function ClearLocalData({ userId }: { userId: string }) {
           <p>
             This removes the data cached on this device for your account. It does not change your
             cloud data. {ACCOUNT_UNAFFECTED}
+            {deviceSync
+              ? ' Worlds in your account come back the next time you sync. Changes that have not synced yet are removed from this device.'
+              : ''}
           </p>
           <LocalDataWarnings status={status} />
           {unreachable ? (

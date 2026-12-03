@@ -13,9 +13,13 @@ export const SALT_WARNING =
 export const BUNDLE_WARNING =
   'The bundle contains the private salt and the full payload of this record, including the entity keys and counts in it. Anyone who has the file can read them and check the record. Share it deliberately. It contains no account details, world id or names.';
 
-/** Where a record was saved. "Saved to your account" is used only when the cloud confirmed it. */
+/**
+ * Where a record was saved. "Saved to your account" is used only when the cloud confirmed it:
+ * a record saved on this device and queued says so until the queue has been sent.
+ */
 export const SAVED_TEXT: Readonly<Record<ProvenanceStorage, string>> = {
   cloud: 'Saved to your account.',
+  'device-sync': 'Saved on this device, will sync to your account.',
   device: 'Saved on this device. It is not in your account or the cloud.',
   session:
     'Kept for this session only. It is not saved anywhere and disappears when you sign out or reload.',
@@ -23,6 +27,8 @@ export const SAVED_TEXT: Readonly<Record<ProvenanceStorage, string>> = {
 
 export const STORAGE_NOTE: Readonly<Record<ProvenanceStorage, string>> = {
   cloud: 'Records are saved to your account.',
+  'device-sync':
+    'Records are saved on this device first and sent to your account when you are online.',
   device: 'Records are saved on this device only, not in your account or the cloud.',
   session: 'Records are kept for this session only and disappear when you sign out or reload.',
 };

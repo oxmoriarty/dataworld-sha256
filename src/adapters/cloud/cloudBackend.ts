@@ -58,6 +58,7 @@ export function createCloudBackend(options: CloudBackendOptions): CloudBackend {
         push: { repositories, uploads, files: createFileOps(fileOptions) },
         services: {
           worlds: repositories.worlds,
+          provenance: repositories.provenance,
           sourceFiles: files.sourceFiles,
           storedFiles: files.storedFiles,
           userFiles: files.userFiles,

@@ -4,12 +4,14 @@ import {
   ACCOUNT_UNAFFECTED,
   DELETE_ALL_ACCOUNT_NOTE,
   DELETE_ALL_INTRO,
+  DELETE_ALL_DEVICE_NOTE,
   DELETE_ALL_LOCAL_NOTE,
   DELETE_ALL_PHRASE,
   ON_CHAIN_NOTICE,
   deleteAllSummary,
 } from '../../services/storage/deletionWording';
 import { capacityActions, type ProtectedStores } from '../../state';
+import { useLocalData } from '../auth/LocalDataContext';
 import { secondaryButtonClass } from '../public/FormField';
 
 /**
@@ -26,6 +28,7 @@ export function DeleteAllMyData({
   onDeleted: () => void;
 }) {
   const cloud = stores.cloud;
+  const localData = useLocalData();
   const titleId = useId();
   const inputId = useId();
   const [asking, setAsking] = useState(false);
@@ -53,17 +56,33 @@ export function DeleteAllMyData({
     running.current = true;
     setBusy(true);
     try {
+      // Finish any push that is under way first, so nothing is sent again after the deletion.
+      await stores.syncNow?.();
       const report = await deleteAllMyData({
         files: cloud.userFiles,
         listWorldIds: cloud.listAllWorldIds,
         worlds: cloud.worlds,
-        provenance: stores.repositories.provenance,
+        provenance: cloud.provenance,
       });
       const capacityKind = report.capacityKind ?? 'service';
       if (report.capacity) {
         capacityActions.report(stores.capacity, capacityKind, { deletion: true });
       }
-      setLines(deleteAllSummary(report));
+      const summaryLines = [...deleteAllSummary(report)];
+      const changedNow =
+        report.worlds.deleted + report.events.deleted + report.backups.deleted > 0 ||
+        report.objectsRemoved > 0;
+      if (changedNow && stores.deviceSync) {
+        // The device holds copies and queued changes of the data that was just deleted. Left
+        // alone, the next sync would send them again.
+        const cleared = await localData.purge(stores.userId);
+        summaryLines.push(
+          cleared.ok
+            ? 'The copies saved on this device were removed too.'
+            : 'The copies saved on this device were not removed. Use Clear local data in Account, or the next sync would send them again.',
+        );
+      }
+      setLines(summaryLines);
       setAsking(false);
       setTyped('');
       const changed =
@@ -115,7 +134,7 @@ export function DeleteAllMyData({
         >
           <p>{DELETE_ALL_INTRO}</p>
           <p>{ON_CHAIN_NOTICE}</p>
-          <p>{DELETE_ALL_LOCAL_NOTE}</p>
+          <p>{stores.deviceSync ? DELETE_ALL_DEVICE_NOTE : DELETE_ALL_LOCAL_NOTE}</p>
           <p className="font-medium">{DELETE_ALL_ACCOUNT_NOTE}</p>
           <div className="space-y-1">
             <label htmlFor={inputId} className="block text-sm font-medium">

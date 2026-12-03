@@ -1,4 +1,4 @@
-import { CloudOff, Wallet } from 'lucide-react';
+import { Wallet } from 'lucide-react';
 import { WorldSwitcher } from '../worlds/WorldSwitcher';
 import { Link } from '../router/Link';
 import { useLocation } from '../router/history';
@@ -6,6 +6,7 @@ import { LogoutControls } from '../auth/LogoutControls';
 import { appNav } from './nav';
 import { CloudNotices } from './CloudNotices';
 import { SessionBanner } from './SessionBanner';
+import { DeletedInCloudNotice, SyncStatus } from './SyncStatus';
 
 export type ShellVariant = 'public' | 'app';
 
@@ -35,10 +36,7 @@ export function Header({ variant }: { variant: ShellVariant }) {
         {variant === 'app' && (
           <div className="flex flex-wrap items-center gap-2">
             <WorldSwitcher chipClass={chipClass} />
-            <p role="status" className={chipClass}>
-              <CloudOff aria-hidden="true" size={16} />
-              Sync: not connected
-            </p>
+            <SyncStatus chipClass={chipClass} />
             <p className={chipClass}>
               <Wallet aria-hidden="true" size={16} />
               Wallet: not connected
@@ -72,6 +70,7 @@ export function Header({ variant }: { variant: ShellVariant }) {
       {variant === 'app' && (
         <div className="bg-surface-subtle text-fg">
           <SessionBanner />
+          <DeletedInCloudNotice />
           <CloudNotices />
         </div>
       )}

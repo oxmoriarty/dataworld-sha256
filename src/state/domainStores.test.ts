@@ -135,9 +135,28 @@ describe('wallet store', () => {
 describe('sync store', () => {
   it('applies actions', () => {
     const store = createSyncStore();
-    expect(store.getState()).toEqual({ status: 'idle', pendingOperations: 0 });
+    expect(store.getState()).toEqual({
+      status: 'idle',
+      pendingOperations: 0,
+      attentionOperations: 0,
+      lastSyncedAt: null,
+      deletedInCloud: [],
+    });
     syncActions.setStatus(store, 'offline');
     syncActions.setPendingOperations(store, 3);
-    expect(store.getState()).toEqual({ status: 'offline', pendingOperations: 3 });
+    expect(store.getState()).toMatchObject({ status: 'offline', pendingOperations: 3 });
+    syncActions.setSnapshot(store, {
+      pendingOperations: 1,
+      attentionOperations: 2,
+      lastSyncedAt: 5,
+      deletedInCloud: ['w'],
+    });
+    expect(store.getState()).toEqual({
+      status: 'offline',
+      pendingOperations: 1,
+      attentionOperations: 2,
+      lastSyncedAt: 5,
+      deletedInCloud: ['w'],
+    });
   });
 });

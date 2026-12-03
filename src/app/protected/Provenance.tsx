@@ -13,6 +13,7 @@ import { CreateRecordPanel } from './provenance/CreateRecordPanel';
 import { EventCard } from './provenance/EventCard';
 import { parseProvenanceSearch } from '../worlds/provenanceParams';
 import { failedRecordsText, STORAGE_NOTE, unreadableRecordsText } from './provenance/wording';
+import { WorldLoadError } from '../worlds/WorldLoadError';
 
 type LoadState = 'loading' | 'ready' | 'error';
 
@@ -84,7 +85,7 @@ export default function ProvenanceView() {
             </p>
           </div>
           {selected.status === 'error' ? (
-            <p role="alert">Could not load this world. Try selecting it again.</p>
+            <WorldLoadError notOnDevice={selected.notOnDevice} />
           ) : selected.status === 'loading' ? (
             <p role="status">Loading world</p>
           ) : (
@@ -92,7 +93,7 @@ export default function ProvenanceView() {
               key={`${selected.world.id}@${String(selected.world.revision)}`}
               world={selected.world}
               worldNotSaved={
-                stores.provenanceStorage === 'cloud' &&
+                stores.cloud !== null &&
                 (selected.item.location === 'sample' || selected.item.location === 'session')
               }
               run={run}

@@ -1,10 +1,30 @@
 import { CloudOff, Trash2, WifiOff } from 'lucide-react';
-import { useClearedElsewhereNotice, useOptionalSessionStore } from '../../state';
+import {
+  useClearedElsewhereNotice,
+  useOptionalProtectedStores,
+  useOptionalSessionStore,
+} from '../../state';
 import { createSessionStore, type SessionState } from '../../state/session';
+import { createSyncStore } from '../../state/sync';
 import { useStoreSelector } from '../../state/useStoreSelector';
+
+/** Offline text when worlds are kept on this device and synced (sync stage 3). */
+export function offlineText(kind: 'offline' | 'cloud', lastSyncedAt: number | null): string {
+  const where = kind === 'cloud' ? 'the service is back' : 'you are back online';
+  const synced =
+    lastSyncedAt === null
+      ? 'Nothing has synced on this device yet.'
+      : `Last synced ${new Date(lastSyncedAt).toLocaleString()}.`;
+  const lead =
+    kind === 'cloud'
+      ? 'Cloud unavailable. You stay signed in.'
+      : 'You are offline. You stay signed in.';
+  return `${lead} Changes you make are saved on this device and will sync when ${where}. Worlds already on this device stay available; a world that is not on this device cannot be opened until then. ${synced}`;
+}
 
 export const CLEARED_ELSEWHERE_TEXT = 'Local data on this device was cleared in another tab.';
 
+const EMPTY_SYNC = createSyncStore();
 const idle = createSessionStore({ status: 'unauthenticated' });
 
 /** One of three outcomes, so the selector result is a stable string. */
@@ -20,6 +40,8 @@ function kindOf(state: SessionState): 'none' | 'offline' | 'cloud' {
 export function SessionBanner() {
   const kind = useStoreSelector(useOptionalSessionStore() ?? idle, kindOf);
   const cleared = useClearedElsewhereNotice();
+  const stores = useOptionalProtectedStores();
+  const lastSyncedAt = useStoreSelector(stores?.sync ?? EMPTY_SYNC, (s) => s.lastSyncedAt);
   // The live region stays mounted (empty) so screen readers register it before text is inserted.
   // The Dismiss button sits outside it, so it is not announced with the message.
   const clearedNotice = (
@@ -61,9 +83,11 @@ export function SessionBanner() {
         className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-2 text-sm font-medium"
       >
         <Icon aria-hidden="true" size={16} />
-        {kind === 'cloud'
-          ? 'Cloud unavailable. You stay signed in. Saving needs the service, and what is already open stays viewable. Sign-in checks resume when the service is back.'
-          : 'You are offline. You stay signed in. Saving needs a connection, and what is already open stays viewable. Sign-in checks resume when you are back online.'}
+        {stores?.deviceSync
+          ? offlineText(kind, lastSyncedAt)
+          : kind === 'cloud'
+            ? 'Cloud unavailable. You stay signed in. Saving needs the service, and what is already open stays viewable. Sign-in checks resume when the service is back.'
+            : 'You are offline. You stay signed in. Saving needs a connection, and what is already open stays viewable. Sign-in checks resume when you are back online.'}
       </p>
     </>
   );

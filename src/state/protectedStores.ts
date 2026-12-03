@@ -1,8 +1,12 @@
 import { createInMemoryRepositories } from '../adapters/memory/memoryRepositories';
 import type { CloudBackend } from '../services/cloud/CloudBackend';
 import type { CloudServices } from '../services/cloud/CloudServices';
+import { createCacheThroughRepositories } from '../services/sync/cacheThrough';
 import { createSessionOverlayRepositories } from '../services/worlds/sessionOverlay';
 import type { LocalDataService } from '../services/localData';
+import type { LocalSyncStore } from '../services/sync/ports';
+import { withChangeNotice } from '../services/sync/changeNotice';
+import { discardDeletedWorld } from '../services/sync/deletedInCloud';
 import type { RepositorySet } from '../services/repositories';
 import { createCapacityStore, capacityActions, type CapacityState } from './capacity';
 import { createProvenanceStore } from './provenance';
@@ -10,16 +14,18 @@ import { createScenarioStore } from './scenario';
 import { sessionUserId, type SessionState } from './session';
 import type { Listener, ReadableStore, Store } from './store';
 import { createSyncStore } from './sync';
+import { createSyncController, type SyncController } from './syncController';
 import { createViewStore } from './view';
 import { createWalletStore } from './wallet';
 import { createWorldStore, worldActions } from './world';
 
 /**
  * Where saved provenance records live, so the UI words a save truthfully: `cloud` (the cloud
- * repository confirmed it), `device` (the user's database on this device) or `session` (memory
- * only, lost on logout or reload).
+ * repository confirmed it before the call returned), `device-sync` (saved on this device and queued
+ * for the account: confirmed only once the queue has been sent), `device` (the user's database on
+ * this device, never sent) or `session` (memory only, lost on logout or reload).
  */
-export type ProvenanceStorage = 'cloud' | 'device' | 'session';
+export type ProvenanceStorage = 'cloud' | 'device-sync' | 'device' | 'session';
 
 /** Stores that exist only while a user is signed in. */
 export interface ProtectedStores {
@@ -37,6 +43,19 @@ export interface ProtectedStores {
   readonly cloud: CloudServices | null;
   /** Lists the cloud worlds again into the world store. `null` only without a cloud backend (unit tests). */
   readonly reloadCloudWorlds: (() => Promise<boolean>) | null;
+  /**
+   * "Sync now": sends the queued changes and pulls the account's. Resolves true when both finished
+   * without a problem. `null` when worlds are not kept on the device and synced (unit tests, or a
+   * browser that cannot store data).
+   */
+  readonly syncNow: (() => Promise<boolean>) | null;
+  /** Worlds are kept on this device and synced to the account (design 16, item 1). */
+  readonly deviceSync: boolean;
+  /**
+   * Removes a world that was deleted in the cloud from this device, with the operations held for
+   * it (design 5.4). `null` without device sync.
+   */
+  readonly discardDeletedWorld: ((worldId: string) => Promise<void>) | null;
   /** Whether the shared platform refused a write as full or restricted (R-14.7). Inert without a cloud backend (unit tests). */
   readonly capacity: Store<CapacityState>;
   readonly world: ReturnType<typeof createWorldStore>;
@@ -56,6 +75,9 @@ export function createProtectedStores(
   extras: {
     readonly cloud?: CloudServices;
     readonly reloadCloudWorlds?: () => Promise<boolean>;
+    readonly syncNow?: () => Promise<boolean>;
+    readonly discardDeletedWorld?: (worldId: string) => Promise<void>;
+    readonly sync?: ReturnType<typeof createSyncStore>;
     readonly capacity?: Store<CapacityState>;
     readonly provenanceStorage?: ProvenanceStorage;
   } = {},
@@ -69,7 +91,8 @@ export function createProtectedStores(
   const view = createViewStore();
   const provenance = createProvenanceStore();
   const wallet = createWalletStore();
-  const sync = createSyncStore();
+  const sync = extras.sync ?? createSyncStore();
+  const syncNow = extras.syncNow ?? null;
   const members: readonly { destroy: () => void }[] = [
     world,
     scenario,
@@ -85,6 +108,9 @@ export function createProtectedStores(
     provenanceStorage,
     cloud,
     reloadCloudWorlds,
+    syncNow,
+    deviceSync: extras.syncNow !== undefined,
+    discardDeletedWorld: extras.discardDeletedWorld ?? null,
     capacity,
     world,
     scenario,
@@ -170,6 +196,104 @@ export function createCloudStores(userId: string, backend: CloudBackend): Protec
   return stores;
 }
 
+/** What the synced stores need from the page besides the user and the backends. */
+export interface SyncEnvironment {
+  /** The session user. A controller stops acting as soon as this is not its user. */
+  readonly sessionUserId: () => string | null;
+  /** `navigator.onLine`. */
+  readonly isOnline?: () => boolean;
+  /**
+   * False after "Clear local data": the device was just emptied on purpose, so the account's worlds
+   * are not downloaded again until the user syncs, goes online again or changes something.
+   */
+  readonly initialSync?: boolean;
+}
+
+/**
+ * Creates the bundle of a user whose worlds are kept on this device and synced to the account
+ * (design 16, item 1, 5.12 stage 3; `docs/cloud-mode.md`). Writes go to the user's database and
+ * queue operations; the controller sends them when online and on "Sync now", then pulls. Reads
+ * come from the device. The sample stays in a session-only set until it is copied.
+ */
+export function createSyncedStores(
+  userId: string,
+  backend: CloudBackend,
+  localData: LocalDataService,
+  env: SyncEnvironment,
+): ProtectedStores {
+  const device = localData.repositoriesFor(userId);
+  // Nothing can be stored here (no local data service): keep the write-through of stage 2.
+  if (!device) return createCloudStores(userId, backend);
+  const isOnline = env.isOnline ?? ((): boolean => globalThis.navigator.onLine);
+  const capacity = createCapacityStore();
+  const cloud = backend.forUser(userId, {
+    onCloudError: (classification) => {
+      if (classification.class === 'capacity') {
+        capacityActions.report(capacity, classification.capacityKind ?? 'service');
+      }
+    },
+  });
+  const life = { destroyed: false, gone: (): boolean => life.destroyed };
+  let local: LocalSyncStore | null = null;
+  const getLocal = async (create: boolean): Promise<LocalSyncStore | null> => {
+    if (life.gone()) return null;
+    if (local) return local;
+    const found = await localData.syncFor(userId, create);
+    if (life.gone()) return null;
+    if (found) local = found;
+    return found;
+  };
+  let controller: SyncController | null = null;
+  const cached = createCacheThroughRepositories({
+    local: device,
+    cloud: cloud.repositories,
+    sync: getLocal,
+    isOnline,
+  });
+  const repositories = createSessionOverlayRepositories(
+    createInMemoryRepositories(),
+    withChangeNotice(cached, () => controller?.changed()),
+  );
+  const syncNow = async (): Promise<boolean> => (await controller?.syncNow()) ?? false;
+  const stores = createProtectedStores(
+    userId,
+    repositories,
+    () => {
+      life.destroyed = true;
+      controller?.stop();
+      localData.releaseRepositories(device);
+    },
+    {
+      cloud: cloud.services,
+      reloadCloudWorlds: async () => {
+        const ok = await syncNow();
+        await controller?.refresh();
+        return ok;
+      },
+      syncNow,
+      discardDeletedWorld: async (worldId) => {
+        const local = await getLocal(false);
+        if (local) await discardDeletedWorld(local, worldId);
+        await controller?.refresh();
+      },
+      capacity,
+      provenanceStorage: 'device-sync',
+    },
+  );
+  controller = createSyncController({
+    userId,
+    getLocal,
+    push: cloud.push,
+    repositories: cached,
+    sessionUserId: env.sessionUserId,
+    isOnline,
+    sync: stores.sync,
+    world: stores.world,
+  });
+  controller.start({ initialSync: env.initialSync !== false });
+  return stores;
+}
+
 async function listLocalWorlds(stores: ProtectedStores): Promise<void> {
   const result = await stores.repositories.worlds.listWorlds();
   if (!result.ok) return;
@@ -196,6 +320,8 @@ export interface ProtectedStoresManager {
 export function createProtectedStoresManager(
   session: ReadableStore<SessionState>,
   factory: (userId: string) => ProtectedStores = createProtectedStores,
+  /** Creates the bundle that replaces one after "Clear local data". Defaults to `factory`. */
+  resetFactory: (userId: string) => ProtectedStores = factory,
 ): ProtectedStoresManager {
   let bundle: ProtectedStores | null = null;
   let unsubscribeSession: (() => void) | null = null;
@@ -233,7 +359,7 @@ export function createProtectedStoresManager(
     reset() {
       if (!unsubscribeSession || !bundle) return;
       const old = bundle;
-      bundle = factory(old.userId);
+      bundle = resetFactory(old.userId);
       old.destroy();
       emit();
     },

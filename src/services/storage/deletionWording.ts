@@ -25,6 +25,10 @@ export const DELETE_ALL_INTRO =
 export const DELETE_ALL_LOCAL_NOTE =
   'Copies on this device are not changed. Use Clear local data for those. Backups and verification bundles you downloaded are not changed either.';
 
+/** When worlds are kept on this device and synced, the copies are removed with the account data. */
+export const DELETE_ALL_DEVICE_NOTE =
+  'The copies of your worlds saved on this device are removed too, together with any changes still waiting to sync. Backups and verification bundles you downloaded are not changed.';
+
 export const DELETE_ALL_ACCOUNT_NOTE =
   'Your account is unaffected: you stay registered and can sign in again. Removing the account itself is handled by the administrator (see Account removal below).';
 

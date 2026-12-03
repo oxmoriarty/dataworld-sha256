@@ -39,14 +39,17 @@ test('exports a world with a provenance record and restores it in a fresh profil
   await page.getByRole('button', { name: /^World:/ }).click();
   await page.getByRole('button', { name: 'Manage worlds' }).click();
   await page.getByRole('button', { name: 'Save a copy to my account' }).click();
-  await expect(page.getByText(/A copy of the sample was saved to your account/)).toBeVisible();
+  // The copy is saved on this device first. "Cloud: synced" appears only after the push.
+  await expect(page.getByText(/A copy of the sample was saved on this device/)).toBeVisible();
   await page
     .getByRole('list', { name: 'Worlds' })
     .getByRole('button', { name: /Cloud: synced/ })
     .click();
   await page.getByRole('link', { name: 'Provenance', exact: true }).click();
   await page.getByRole('button', { name: 'Create record' }).click();
-  await expect(page.getByTestId('create-outcome')).toContainText('Saved to your account');
+  await expect(page.getByTestId('create-outcome')).toContainText(
+    'Saved on this device, will sync to your account',
+  );
   const hash = (await page.getByTestId('event-hash').first().textContent()) ?? '';
   expect(hash).toMatch(/^0x[0-9a-f]{64}$/);
 

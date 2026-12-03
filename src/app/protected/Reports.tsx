@@ -32,6 +32,7 @@ import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { explorerEntityHref } from '../worlds/entityParam';
 import { provenanceHref } from '../worlds/provenanceParams';
 import { downloadTextFile } from '../worlds/downloadFile';
+import { WorldLoadError } from '../worlds/WorldLoadError';
 
 /** Rows shown in a report list before the rest is summarised as a count. */
 const LIST_LIMIT = 100;
@@ -599,7 +600,7 @@ export default function ReportsView() {
             </p>
           </div>
           {selected.status === 'error' ? (
-            <p role="alert">Could not load this world. Try selecting it again.</p>
+            <WorldLoadError notOnDevice={selected.notOnDevice} />
           ) : selected.status === 'loading' ? (
             <p role="status">Loading world</p>
           ) : opened ? (

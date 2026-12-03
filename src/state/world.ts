@@ -4,10 +4,13 @@ import { createStore, type Store } from './store';
 /**
  * R-1.2 AC5. `session` is a world that exists only in memory for this signed-in session (P3.7). It
  * is not saved anywhere and goes away on logout or reload. `local-draft` is stored in this user's
- * database on this device and is not in the cloud. The cloud values are set by later tasks.
+ * database on this device and is not in the cloud. `device-queued` is stored on this device and
+ * waiting to be sent to the account (sync stage 3). `cloud-synced` is in the account and
+ * unchanged since the last sync; `cloud-pending` is in the account with local changes still queued.
  * `sample` is the bundled synthetic sample world when nothing can be stored.
  */
-export type WorldLocation = 'cloud-synced' | 'cloud-pending' | 'local-draft' | 'sample' | 'session';
+export type WorldLocation =
+  'cloud-synced' | 'cloud-pending' | 'device-queued' | 'local-draft' | 'sample' | 'session';
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface WorldListItem {
@@ -62,6 +65,27 @@ export const worldActions = {
         ...s,
         worlds: [...s.worlds, ...added],
         status: s.status === 'idle' ? 'ready' : s.status,
+      };
+    });
+  },
+  /**
+   * Brings the worlds kept on the device (everything except the session-only sample and
+   * session worlds) in line with `items`: adds new ones, updates summary and location, drops the
+   * ones that are gone. The order of `items` is kept, session worlds stay first. A selection that
+   * points at a dropped world is cleared.
+   */
+  syncDeviceWorlds: (store: Store<WorldState>, items: readonly WorldListItem[]): void => {
+    store.setState((s) => {
+      const session = s.worlds.filter((w) => w.location === 'sample' || w.location === 'session');
+      const sessionIds = new Set(session.map((w) => w.summary.id));
+      const device = items.filter((w) => !sessionIds.has(w.summary.id));
+      const worlds = [...session, ...device];
+      const stillThere = worlds.some((w) => w.summary.id === s.activeWorldId);
+      return {
+        ...s,
+        worlds,
+        activeWorldId: stillThere ? s.activeWorldId : null,
+        status: s.status === 'idle' || s.status === 'loading' ? 'ready' : s.status,
       };
     });
   },

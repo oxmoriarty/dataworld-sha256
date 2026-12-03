@@ -6,6 +6,7 @@ import { Link } from '../router/Link';
 import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
 import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { buttonClass, secondaryButtonClass } from '../public/FormField';
+import { WorldLoadError } from '../worlds/WorldLoadError';
 
 const SHORT_HASH_CHARS = 10;
 
@@ -139,7 +140,7 @@ export default function DashboardView() {
           {selected.status === 'ready' ? (
             <WorldSummary world={selected.world} location={selected.item.location} />
           ) : selected.status === 'error' ? (
-            <p role="alert">Could not load this world. Try selecting it again.</p>
+            <WorldLoadError notOnDevice={selected.notOnDevice} />
           ) : (
             <p role="status">Loading world</p>
           )}

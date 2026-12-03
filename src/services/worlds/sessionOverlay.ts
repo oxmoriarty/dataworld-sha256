@@ -1,13 +1,14 @@
 /**
- * Repositories for the app in cloud mode, which is always on in real builds (stage 2, design 5.12).
+ * Repositories for the app in cloud mode, which is always on in real builds (design 16 item 1).
  *
  * The bundled sample is not saved anywhere until the user asks ("Save a copy to my account",
- * R-2.7 AC8), so it lives in a session-only set. Every other world is written through to the
- * cloud. `worlds` and `layouts` are routed by world id: a world held in the session set stays
- * there (including its layout), everything else goes to the cloud. Scenarios, results, reports and provenance go to
- * the cloud directly; no live view calls them yet, and a scenario for a session-only world would be
- * refused by the cloud (no such world). This overlay holds no queue and no copy: a failed cloud
- * write is returned to the caller and nothing is retried here.
+ * R-2.7 AC8), so it lives in a session-only set. Every other world goes to `cloud`, which is the
+ * repository set the app saves through: the device-first set of sync stage 3 in real builds (writes
+ * go to the device and queue operations), or the cloud repositories themselves in the stage 2
+ * fallback. `worlds` and `layouts` are routed by world id: a world held in the session set stays
+ * there (including its layout), everything else goes to `cloud`. Scenarios, results, reports and
+ * provenance go to `cloud` directly, and a scenario for a session-only world is refused (no such
+ * world). This overlay holds no queue and no copy of its own.
  */
 import type { NewWorld, World } from '../../core/model/types';
 import { ok } from '../../core/result';

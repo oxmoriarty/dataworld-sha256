@@ -1,6 +1,7 @@
 import { Link } from '../router/Link';
 import { LocationBadge, SyntheticLabel } from './LocationBadge';
 import { useSelectedWorld } from './useSelectedWorld';
+import { WorldLoadError } from './WorldLoadError';
 
 /** Shared body of the Explorer and Dashboard stubs: identity and counts of the selected world only. */
 export function SelectedWorldView({ title, description }: { title: string; description: string }) {
@@ -31,7 +32,7 @@ export function SelectedWorldView({ title, description }: { title: string; descr
               relationships
             </p>
           ) : selected.status === 'error' ? (
-            <p role="alert">Could not load this world. Try selecting it again.</p>
+            <WorldLoadError notOnDevice={selected.notOnDevice} />
           ) : (
             <p role="status">Loading world</p>
           )}

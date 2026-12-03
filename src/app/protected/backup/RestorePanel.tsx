@@ -198,11 +198,13 @@ export function RestorePanel() {
       setState({ status: 'failed', failure: result.error, preview });
       return;
     }
-    const location = stores.cloud
-      ? 'cloud-synced'
-      : stores.provenanceStorage === 'device'
-        ? 'local-draft'
-        : 'session';
+    const location = stores.deviceSync
+      ? 'device-queued'
+      : stores.cloud
+        ? 'cloud-synced'
+        : stores.provenanceStorage === 'device'
+          ? 'local-draft'
+          : 'session';
     worldActions.addWorld(stores.world, summarizeWorld(result.value.world), location);
     setState({ status: 'done', outcome: result.value, name: result.value.world.name });
   };

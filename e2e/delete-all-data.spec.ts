@@ -49,7 +49,9 @@ test('"Delete all my data" removes the world, its record and its kept file, and 
   // A provenance record for the new world.
   await page.getByRole('link', { name: 'Provenance', exact: true }).click();
   await page.getByRole('button', { name: 'Create record' }).click();
-  await expect(page.getByTestId('create-outcome')).toContainText('Saved to your account');
+  await expect(page.getByTestId('create-outcome')).toContainText(
+    'Saved on this device, will sync to your account',
+  );
   await expect(page.getByTestId('event-card')).toHaveCount(1);
   // Event deletion is offered with the on-chain notice and the account sentence.
   await expect(page.getByTestId('delete-event')).toContainText(

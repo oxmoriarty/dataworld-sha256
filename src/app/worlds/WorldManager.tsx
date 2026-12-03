@@ -243,7 +243,12 @@ export function WorldManager({ stores }: { stores: ProtectedStores }) {
     setMessage(null);
     try {
       const result = await saveSampleCopy(
-        { source: stores.repositories.worlds, cloud: stores.cloud.worlds },
+        {
+          source: stores.repositories.worlds,
+          // On a device-synced build the copy is saved on the device and queued; otherwise it goes
+          // straight to the account.
+          cloud: stores.deviceSync ? stores.repositories.worlds : stores.cloud.worlds,
+        },
         id,
       );
       if (result.ok) {
@@ -251,13 +256,19 @@ export function WorldManager({ stores }: { stores: ProtectedStores }) {
         worldActions.addWorld(
           stores.world,
           { ...summary, entityCount: entities.length, relationshipCount: relationships.length },
-          'cloud-synced',
+          stores.deviceSync ? 'device-queued' : 'cloud-synced',
         );
         setCopied((s) => new Set(s).add(id));
-        setMessage(`A copy of the sample was saved to your account as “${result.value.name}”.`);
+        setMessage(
+          stores.deviceSync
+            ? `A copy of the sample was saved on this device as “${result.value.name}”. It will sync to your account.`
+            : `A copy of the sample was saved to your account as “${result.value.name}”.`,
+        );
       } else {
         setMessage(
-          'The copy was not saved to your account. The sample is still open here. Try again.',
+          stores.deviceSync
+            ? 'The copy was not saved. The sample is still open here. Try again.'
+            : 'The copy was not saved to your account. The sample is still open here. Try again.',
         );
       }
     } finally {

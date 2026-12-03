@@ -30,7 +30,7 @@ export interface AppSession {
 export function createAppSession(auth: AuthService = createAppAuth()): AppSession {
   const store = createSessionStore(sessionActions.initializing());
   const controller = createSessionController({ auth, network: browserNetworkSource(), store });
-  const owner = createLocalDataOwner({ session: store });
+  const owner = createLocalDataOwner({ session: store, outbox: true });
   const stopOwner = owner.start();
   const crossTab = createCrossTabSync({
     onSignedOut: () => {

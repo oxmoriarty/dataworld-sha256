@@ -73,6 +73,8 @@ export interface ImportFlowProps {
   sourceFiles?: SourceFileStore;
   /** The repository writes to the user's account, so a created world is saved there. */
   savedToAccount?: boolean;
+  /** The world is saved on this device and sent to the account later (sync stage 3). */
+  savedOnDeviceToSync?: boolean;
 }
 
 type Mode = 'A' | 'B';
@@ -162,6 +164,7 @@ export function ImportFlow({
   draftStore,
   sourceFiles,
   savedToAccount = false,
+  savedOnDeviceToSync = false,
 }: ImportFlowProps) {
   const uid = useId();
   const [mode, setMode] = useState<Mode>('A');
@@ -541,9 +544,11 @@ export function ImportFlow({
         <p className="text-sm text-fg-muted">
           {savedToAccount
             ? 'It is saved to your account in the cloud. It is not kept on this device.'
-            : savedOnDevice
-              ? 'It is saved on this device as a local draft. It is not saved to the cloud. Signing out removes it from this device unless you choose to keep your local data.'
-              : 'It exists only in this browser session. It is not saved to your account or to this device yet, and it is lost when you reload the page or sign out.'}
+            : savedOnDeviceToSync
+              ? 'It is saved on this device and will sync to your account when you are online. Until it has synced it is not in your account.'
+              : savedOnDevice
+                ? 'It is saved on this device as a local draft. It is not saved to the cloud. Signing out removes it from this device unless you choose to keep your local data.'
+                : 'It exists only in this browser session. It is not saved to your account or to this device yet, and it is lost when you reload the page or sign out.'}
         </p>
         {retention === null ? null : (
           <div role="status">

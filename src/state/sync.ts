@@ -2,13 +2,30 @@ import { createStore, type Store } from './store';
 
 export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'cloud_unavailable';
 
+/**
+ * The minimal sync state the UI needs to be truthful (design 5.12 stage 3). The full status
+ * display and the diagnostics panel come with P17.8.
+ */
 export interface SyncState {
   readonly status: SyncStatus;
+  /** Operations waiting to be sent (`queued` or `in_progress`). */
   readonly pendingOperations: number;
+  /** Operations that need the user: `failed`, `blocked` or `quarantined`. */
+  readonly attentionOperations: number;
+  /** When the last complete pull finished, or null. */
+  readonly lastSyncedAt: number | null;
+  /** Worlds deleted in the cloud that still have held operations on this device. */
+  readonly deletedInCloud: readonly string[];
 }
 
 export function createSyncStore(): Store<SyncState> {
-  return createStore<SyncState>({ status: 'idle', pendingOperations: 0 });
+  return createStore<SyncState>({
+    status: 'idle',
+    pendingOperations: 0,
+    attentionOperations: 0,
+    lastSyncedAt: null,
+    deletedInCloud: [],
+  });
 }
 
 export const syncActions = {
@@ -17,5 +34,15 @@ export const syncActions = {
   },
   setPendingOperations: (store: Store<SyncState>, pendingOperations: number): void => {
     store.setState((s) => ({ ...s, pendingOperations }));
+  },
+  /** Replaces the counts and times read from the device after a change or a sync. */
+  setSnapshot: (
+    store: Store<SyncState>,
+    snapshot: Pick<
+      SyncState,
+      'pendingOperations' | 'attentionOperations' | 'lastSyncedAt' | 'deletedInCloud'
+    >,
+  ): void => {
+    store.setState((s) => ({ ...s, ...snapshot }));
   },
 };

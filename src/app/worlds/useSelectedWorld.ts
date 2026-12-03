@@ -10,7 +10,8 @@ import {
 export type SelectedWorld =
   | { status: 'empty' }
   | { status: 'loading'; item: WorldListItem }
-  | { status: 'error'; item: WorldListItem }
+  /** `notOnDevice`: the read failed offline, so the world is not stored on this device (R-16.3 AC3). */
+  | { status: 'error'; item: WorldListItem; notOnDevice: boolean }
   | { status: 'ready'; item: WorldListItem; world: World };
 
 /**
@@ -27,6 +28,7 @@ export function useSelectedWorld(): SelectedWorld {
   );
   const [loaded, setLoaded] = useState<World | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
+  const [failedOffline, setFailedOffline] = useState(false);
   const selections = useStoreSelector(stores.world, (s) => s.selections);
   const revision = item?.summary.revision;
   /** The world and revision that were read successfully. */
@@ -45,6 +47,10 @@ export function useSelectedWorld(): SelectedWorld {
       } else if (result.error.kind === 'not_found') {
         worldActions.removeWorld(stores.world, activeId);
       } else {
+        setFailedOffline(
+          result.error.kind === 'unavailable' &&
+            (globalThis.navigator as Navigator | undefined)?.onLine === false,
+        );
         setFailedId(`${key}#${String(selections)}`);
       }
     });
@@ -60,7 +66,7 @@ export function useSelectedWorld(): SelectedWorld {
 
   if (!item) return { status: 'empty' };
   if (failedId === `${item.summary.id}@${String(revision)}#${String(selections)}`)
-    return { status: 'error', item };
+    return { status: 'error', item, notOnDevice: failedOffline };
   if (loaded?.id !== item.summary.id) return { status: 'loading', item };
   return { status: 'ready', item, world: loaded };
 }

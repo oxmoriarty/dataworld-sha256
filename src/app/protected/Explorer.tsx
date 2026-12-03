@@ -7,6 +7,7 @@ import { LimitationsBlock, excludedTypeLabels } from '../worlds/LimitationsBlock
 import { ScenarioDiffTable } from '../worlds/ScenarioDiffTable';
 import { ExplorerCanvas } from './explorer/ExplorerCanvas';
 import { useScenarioResetShortcut } from '../worlds/useScenarioResetShortcut';
+import { WorldLoadError } from '../worlds/WorldLoadError';
 
 export default function ExplorerView() {
   const selected = useSelectedWorld();
@@ -67,7 +68,7 @@ export default function ExplorerView() {
                 relationships
               </p>
             ) : selected.status === 'error' ? (
-              <p role="alert">Could not load this world. Try selecting it again.</p>
+              <WorldLoadError notOnDevice={selected.notOnDevice} />
             ) : (
               <p role="status">Loading world</p>
             )}

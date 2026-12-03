@@ -13,6 +13,7 @@ import type { LocalDataService } from '../services/localData';
 import {
   createCloudStores,
   createPersistentStores,
+  createSyncedStores,
   createProtectedStoresManager,
   type ProtectedStores,
   type ProtectedStoresManager,
@@ -61,10 +62,24 @@ export function useOptionalSessionStore(): Store<SessionState> | null {
   return useContext(SessionContext);
 }
 
+function syncedFactory(
+  cloud: CloudBackend,
+  localData: LocalDataService,
+  session: Store<SessionState>,
+  initialSync: boolean,
+): (userId: string) => ProtectedStores {
+  return (userId) =>
+    createSyncedStores(userId, cloud, localData, {
+      sessionUserId: () => sessionUserId(session.getState()),
+      initialSync,
+    });
+}
+
 /**
  * With `localData` the stores keep the user's worlds in the user's database on this device. With
- * `cloud` (every real build) worlds are written through to the cloud instead, and `cloud`
- * takes precedence for worlds; `localData` still serves the import draft and "Clear local data".
+ * both (every real build) worlds are kept on the device and synced to the account: writes go to
+ * the device and queue operations, and the sync controller sends them (design 16, item 1). With
+ * `cloud` alone (unit tests) worlds are written through to the cloud, with no device copy.
  */
 export function ProtectedStoresProvider({
   localData,
@@ -80,10 +95,14 @@ export function ProtectedStoresProvider({
     createProtectedStoresManager(
       session,
       cloud
-        ? (userId) => createCloudStores(userId, cloud)
+        ? localData
+          ? syncedFactory(cloud, localData, session, true)
+          : (userId) => createCloudStores(userId, cloud)
         : localData
           ? (userId) => createPersistentStores(userId, localData)
           : undefined,
+      // After "Clear local data" the device was emptied on purpose: do not download it again at once.
+      cloud && localData ? syncedFactory(cloud, localData, session, false) : undefined,
     ),
   );
 

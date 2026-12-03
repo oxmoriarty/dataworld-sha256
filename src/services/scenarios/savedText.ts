@@ -4,6 +4,7 @@ import type { ProvenanceStorage } from '../../state';
 /** Where a saved scenario, result or report lives, in the words the user sees. */
 export const SAVED_WHERE: Record<ProvenanceStorage, string> = {
   cloud: 'Saved to your account.',
+  'device-sync': 'Saved on this device, will sync to your account.',
   device: 'Saved on this device.',
   session: 'Saved for this session only. Signing out or reloading removes it.',
 };

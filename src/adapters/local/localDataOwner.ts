@@ -52,6 +52,11 @@ export interface LocalDataOwnerOptions {
   readonly clearRuntimeCaches?: () => Promise<void>;
   readonly backupExport?: BackupExportCapability;
   readonly now?: () => number;
+  /**
+   * Repositories queue an outbox operation with every write that has to reach the cloud (design
+   * 5.2). Turn it on only where a sync runner drains the outbox (the real app).
+   */
+  readonly outbox?: boolean;
 }
 
 export interface LocalDataOwner extends LocalDataService {
@@ -119,6 +124,7 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
       session,
       ...(options.factory ? { factory: options.factory } : {}),
       ...(options.now ? { now: options.now } : {}),
+      ...(options.outbox ? { outbox: true } : {}),
       onVersionChangeClose: ({ deleted }) => {
         // Another tab deleted or upgraded the database and the browser closed ours. Our own purge
         // closes and forgets the handle first, so it never gets here (`current !== entry`).
@@ -304,6 +310,15 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
 
     repositoriesFor: (userId) =>
       createLazyRepositories((create) => (create ? open(userId) : openIfExists(userId))),
+
+    async syncFor(userId, create = false) {
+      try {
+        const database = create ? await open(userId) : await openIfExists(userId);
+        return database?.kind === 'indexeddb' ? database.sync : null;
+      } catch {
+        return null;
+      }
+    },
 
     releaseRepositories: disposeLazyRepositories,
 
