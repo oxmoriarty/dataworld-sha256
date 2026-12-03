@@ -13,6 +13,7 @@
     "test:gas": "hardhat test nodejs --gas-stats",
     "test": "hardhat test nodejs",
     "export-abi": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/export-abi.ts",
+    "verify-deployment": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/verify-deployment.ts",
     "check-abi": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/export-abi.ts --check"
   },
   "devDependencies": {
