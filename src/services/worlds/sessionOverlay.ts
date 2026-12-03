@@ -1,0 +1,72 @@
+/**
+ * Repositories for the app when cloud worlds are on (stage 2, design 5.12).
+ *
+ * The bundled sample is not saved anywhere until the user asks ("Save a copy to my account",
+ * R-2.7 AC8), so it lives in a session-only set. Every other world is written through to the
+ * cloud. `worlds` and `layouts` are routed by world id: a world held in the session set stays
+ * there (including its layout), everything else goes to the cloud. Scenarios and provenance go to
+ * the cloud directly; no live view calls them yet, and a scenario for a session-only world would be
+ * refused by the cloud (no such world). This overlay holds no queue and no copy: a failed cloud
+ * write is returned to the caller and nothing is retried here.
+ */
+import type { NewWorld, World } from '../../core/model/types';
+import { ok } from '../../core/result';
+import { SAMPLE_SOURCE_LABEL } from '../importer/loadSample';
+import type { RepositorySet, WorldRepository } from '../repositories';
+
+/** The sample world and nothing else is kept in the session set. */
+export function isSessionOnlyWorld(
+  world: Pick<World | NewWorld, 'isSynthetic' | 'sourceLabel'>,
+): boolean {
+  return world.isSynthetic && world.sourceLabel === SAMPLE_SOURCE_LABEL;
+}
+
+export function createSessionOverlayRepositories(
+  session: RepositorySet,
+  cloud: RepositorySet,
+): RepositorySet {
+  const sessionIds = new Set<string>();
+  const inSession = (id: string): boolean => sessionIds.has(id);
+
+  const worlds: WorldRepository = {
+    async createWorld(world) {
+      if (!isSessionOnlyWorld(world)) return cloud.worlds.createWorld(world);
+      const created = await session.worlds.createWorld(world);
+      if (created.ok) sessionIds.add(created.value.id);
+      return created;
+    },
+    getWorld: (id) => (inSession(id) ? session.worlds.getWorld(id) : cloud.worlds.getWorld(id)),
+    async listWorlds() {
+      const mine = await session.worlds.listWorlds();
+      if (!mine.ok) return mine;
+      const theirs = await cloud.worlds.listWorlds();
+      return theirs.ok ? ok([...mine.value, ...theirs.value]) : theirs;
+    },
+    updateWorldMetadata: (id, patch, revision) =>
+      inSession(id)
+        ? session.worlds.updateWorldMetadata(id, patch, revision)
+        : cloud.worlds.updateWorldMetadata(id, patch, revision),
+    async deleteWorld(id) {
+      if (!inSession(id)) return cloud.worlds.deleteWorld(id);
+      const removed = await session.worlds.deleteWorld(id);
+      if (removed.ok) sessionIds.delete(id);
+      return removed;
+    },
+  };
+
+  return {
+    worlds,
+    scenarios: cloud.scenarios,
+    provenance: cloud.provenance,
+    layouts: {
+      getLayout: (id) =>
+        inSession(id) ? session.layouts.getLayout(id) : cloud.layouts.getLayout(id),
+      applyLayout: (id, moves, rev) =>
+        inSession(id)
+          ? session.layouts.applyLayout(id, moves, rev)
+          : cloud.layouts.applyLayout(id, moves, rev),
+      resetLayout: (id, rev) =>
+        inSession(id) ? session.layouts.resetLayout(id, rev) : cloud.layouts.resetLayout(id, rev),
+    },
+  };
+}

@@ -10,6 +10,7 @@ import { AuthGate } from './app/AuthGate';
 import { routes } from './app/routes';
 import { ServiceWorkerUi } from './app/pwa/ServiceWorkerUi';
 import type { AuthService } from './services/auth';
+import type { CloudBackend } from './services/cloud/CloudBackend';
 import type { LocalDataService } from './services/localData';
 import {
   ProtectedStoresProvider,
@@ -29,16 +30,19 @@ export function App({
   logout,
   completeReset,
   localData,
+  cloud,
 }: {
   session?: Store<SessionState>;
   auth?: AuthService;
   logout?: LogoutAction;
   completeReset?: CompleteResetAction;
   localData?: LocalDataService;
+  /** Present only when cloud worlds are switched on (`docs/cloud-mode.md`). */
+  cloud?: CloudBackend;
 }) {
   return (
     <SessionStoreProvider store={session}>
-      <ProtectedStoresProvider {...(localData ? { localData } : {})}>
+      <ProtectedStoresProvider {...(localData ? { localData } : {})} {...(cloud ? { cloud } : {})}>
         <ServiceWorkerUi />
         <AuthServiceProvider auth={auth}>
           <LogoutProvider logout={logout}>

@@ -3,6 +3,7 @@ import { parseCsvFile } from '../../adapters/csv/parseInWorker';
 import type { World } from '../../core/model/types';
 import { useLocalData } from '../auth/LocalDataContext';
 import { summarizeWorld, useProtectedStores, worldActions } from '../../state';
+import { isSessionOnlyWorld } from '../../services/worlds/sessionOverlay';
 import { locationOfNewWorld } from '../worlds/worldLocation';
 import { ImportFlow } from './import/ImportFlow';
 import type { ImportDraftStore } from './import/importDraft';
@@ -13,6 +14,16 @@ export default function ImportView() {
   const localData = useLocalData();
   const userId = stores.userId;
   const register = (world: World) => {
+    if (stores.cloud) {
+      // Cloud worlds are written through: a created world is already in the account. The sample is
+      // the exception, it stays in this session until the user copies it.
+      worldActions.addWorld(
+        stores.world,
+        summarizeWorld(world),
+        isSessionOnlyWorld(world) ? 'sample' : 'cloud-synced',
+      );
+      return;
+    }
     // The world was just written, so the database exists and this check opens nothing new.
     void localData.isPersistent(userId).then((persistent) => {
       worldActions.addWorld(
@@ -53,7 +64,7 @@ export default function ImportView() {
         onCommitted={register}
         draftStore={draftStore}
         repository={stores.repositories.worlds}
-        {...(stores.cloud ? { sourceFiles: stores.cloud.sourceFiles } : {})}
+        {...(stores.cloud ? { sourceFiles: stores.cloud.sourceFiles, savedToAccount: true } : {})}
         parseFile={(file, options) => parseCsvFile(file, options)}
       />
     </section>

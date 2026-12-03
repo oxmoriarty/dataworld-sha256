@@ -744,6 +744,23 @@ describe('keep original CSV with a file store', () => {
     expect(t.storage.objects().every((o) => o.path.startsWith(`${TEST_USER}/`))).toBe(true);
   });
 
+  it('says the world is saved to the account, not to this device, when the repository is the cloud', async () => {
+    const repositories = createInMemoryRepositories();
+    render(
+      <ImportFlow
+        repository={repositories.worlds}
+        parseFile={parseFile}
+        newId={() => 'world-1'}
+        savedToAccount
+      />,
+    );
+    const user = userEvent.setup();
+    await fill(user);
+    await user.click(confirmButton());
+    await screen.findByText(/It is saved to your account in the cloud/);
+    expect(document.body.textContent).not.toMatch(/local draft|on this device as/i);
+  });
+
   it('shows no per-user or quota wording', () => {
     const retain = vi.fn<SourceFileStore['retain']>(() => Promise.resolve([]));
     withStore(retain);

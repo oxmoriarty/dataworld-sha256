@@ -8,8 +8,10 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+import type { CloudBackend } from '../services/cloud/CloudBackend';
 import type { LocalDataService } from '../services/localData';
 import {
+  createCloudStores,
   createPersistentStores,
   createProtectedStoresManager,
   type ProtectedStores,
@@ -59,19 +61,29 @@ export function useOptionalSessionStore(): Store<SessionState> | null {
   return useContext(SessionContext);
 }
 
-/** With `localData` the stores keep the user's worlds in the user's database on this device. */
+/**
+ * With `localData` the stores keep the user's worlds in the user's database on this device. With
+ * `cloud` (cloud worlds switched on) worlds are written through to the cloud instead, and `cloud`
+ * takes precedence for worlds; `localData` still serves the import draft and "Clear local data".
+ */
 export function ProtectedStoresProvider({
   localData,
+  cloud,
   children,
 }: {
   localData?: LocalDataService;
+  cloud?: CloudBackend;
   children: ReactNode;
 }) {
   const session = useSessionStore();
   const [manager] = useState(() =>
     createProtectedStoresManager(
       session,
-      localData ? (userId) => createPersistentStores(userId, localData) : undefined,
+      cloud
+        ? (userId) => createCloudStores(userId, cloud)
+        : localData
+          ? (userId) => createPersistentStores(userId, localData)
+          : undefined,
     ),
   );
 

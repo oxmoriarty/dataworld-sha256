@@ -62,6 +62,8 @@ export const VITE_ALLOWED_NAMES = new Set([
   'VITE_SUPABASE_PUBLISHABLE_KEY',
   'VITE_REGISTRY_ADDRESS',
   'VITE_BASE_RPC_URL',
+  // Build switch for cloud worlds (docs/cloud-mode.md). A public on/off flag, not a credential.
+  'VITE_CLOUD_WORLDS',
 ]);
 
 const VITE_SECRET_WORD =

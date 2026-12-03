@@ -30,12 +30,13 @@ describe('clean output', () => {
     expect(r.filesScanned).toBe(2);
   });
 
-  it('accepts all four approved VITE_ names', () => {
+  it('accepts all five approved VITE_ names', () => {
     const text = [
       'VITE_SUPABASE_URL',
       'VITE_SUPABASE_PUBLISHABLE_KEY',
       'VITE_REGISTRY_ADDRESS',
       'VITE_BASE_RPC_URL',
+      'VITE_CLOUD_WORLDS',
     ].join(';');
     expect(rules({ ...CLEAN, 'assets/c.js': text })).toEqual([]);
   });

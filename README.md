@@ -45,6 +45,10 @@ npm run check:security # boundaries, secrets and migrations checks
 npm run test:e2e       # offline shell tests (builds first; needs `npx playwright install chromium`)
 ```
 
+An optional build switch, `VITE_CLOUD_WORLDS=on`, writes worlds through to Supabase instead of the
+local database. It is off by default and has not run against a live project. See
+[docs/cloud-mode.md](docs/cloud-mode.md).
+
 Details of the checks are in [docs/security-checks.md](docs/security-checks.md). CI is described
 in [docs/ci.md](docs/ci.md). The offline shell is described in
 [docs/offline-shell.md](docs/offline-shell.md).

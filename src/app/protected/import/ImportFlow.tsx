@@ -71,6 +71,8 @@ export interface ImportFlowProps {
    * because no file is stored anywhere. With it the option is available (default off).
    */
   sourceFiles?: SourceFileStore;
+  /** The repository writes to the user's account, so a created world is saved there. */
+  savedToAccount?: boolean;
 }
 
 type Mode = 'A' | 'B';
@@ -159,6 +161,7 @@ export function ImportFlow({
   onCommitted,
   draftStore,
   sourceFiles,
+  savedToAccount = false,
 }: ImportFlowProps) {
   const uid = useId();
   const [mode, setMode] = useState<Mode>('A');
@@ -536,9 +539,11 @@ export function ImportFlow({
           entities and {String(created.relationships.length)} relationships.
         </p>
         <p className="text-sm text-fg-muted">
-          {savedOnDevice
-            ? 'It is saved on this device as a local draft. It is not saved to the cloud. Signing out removes it from this device unless you choose to keep your local data.'
-            : 'It exists only in this browser session. It is not saved to your account or to this device yet, and it is lost when you reload the page or sign out.'}
+          {savedToAccount
+            ? 'It is saved to your account in the cloud. It is not kept on this device.'
+            : savedOnDevice
+              ? 'It is saved on this device as a local draft. It is not saved to the cloud. Signing out removes it from this device unless you choose to keep your local data.'
+              : 'It exists only in this browser session. It is not saved to your account or to this device yet, and it is lost when you reload the page or sign out.'}
         </p>
         {retention === null ? null : (
           <div role="status">

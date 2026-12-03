@@ -1,5 +1,7 @@
 import { createInMemoryRepositories } from '../adapters/memory/memoryRepositories';
+import type { CloudBackend } from '../services/cloud/CloudBackend';
 import type { CloudServices } from '../services/cloud/CloudServices';
+import { createSessionOverlayRepositories } from '../services/worlds/sessionOverlay';
 import type { LocalDataService } from '../services/localData';
 import type { RepositorySet } from '../services/repositories';
 import { createProvenanceStore } from './provenance';
@@ -23,6 +25,8 @@ export interface ProtectedStores {
   readonly repositories: RepositorySet;
   /** Cloud file services. `null` unless the app runs with cloud storage switched on. */
   readonly cloud: CloudServices | null;
+  /** Lists the cloud worlds again into the world store. `null` unless cloud worlds are on. */
+  readonly reloadCloudWorlds: (() => Promise<boolean>) | null;
   readonly world: ReturnType<typeof createWorldStore>;
   readonly scenario: ReturnType<typeof createScenarioStore>;
   readonly view: ReturnType<typeof createViewStore>;
@@ -38,6 +42,7 @@ export function createProtectedStores(
   repositories: RepositorySet = createInMemoryRepositories(),
   onDestroy?: () => void,
   cloud: CloudServices | null = null,
+  reloadCloudWorlds: (() => Promise<boolean>) | null = null,
 ): ProtectedStores {
   const world = createWorldStore();
   const scenario = createScenarioStore();
@@ -57,6 +62,7 @@ export function createProtectedStores(
     userId,
     repositories,
     cloud,
+    reloadCloudWorlds,
     world,
     scenario,
     view,
@@ -91,6 +97,40 @@ export function createPersistentStores(
       : undefined,
   );
   if (repositories) void listLocalWorlds(stores);
+  return stores;
+}
+
+/**
+ * Creates the bundle of a user whose worlds are written through to the cloud (stage 2, design 5.12;
+ * `docs/cloud-mode.md`). The sample stays in a session-only set until it is copied to the account.
+ * Nothing is kept on this device and nothing is queued: a failed save is reported to the caller.
+ */
+export function createCloudStores(userId: string, backend: CloudBackend): ProtectedStores {
+  const cloud = backend.forUser(userId);
+  const repositories = createSessionOverlayRepositories(
+    createInMemoryRepositories(),
+    cloud.repositories,
+  );
+  // `stores` is assigned below, before the first call can run.
+  let stores: ProtectedStores | null = null;
+  const reload = async (): Promise<boolean> => {
+    if (!stores) return false;
+    const target = stores;
+    worldActions.setStatus(target.world, 'loading');
+    const result = await cloud.services.worlds.listWorlds();
+    if (!result.ok) {
+      worldActions.setStatus(target.world, 'error');
+      return false;
+    }
+    worldActions.mergeWorlds(
+      target.world,
+      result.value.map((summary) => ({ summary, location: 'cloud-synced' as const })),
+    );
+    worldActions.setStatus(target.world, 'ready');
+    return true;
+  };
+  stores = createProtectedStores(userId, repositories, undefined, cloud.services, reload);
+  void reload();
   return stores;
 }
 

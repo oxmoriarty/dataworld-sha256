@@ -58,6 +58,13 @@ export const worldActions = {
       };
     });
   },
+  /** Replaces the summary of a listed world (a rename), keeping its place and location. */
+  updateSummary: (store: Store<WorldState>, summary: WorldSummary): void => {
+    store.setState((s) => ({
+      ...s,
+      worlds: s.worlds.map((w) => (w.summary.id === summary.id ? { ...w, summary } : w)),
+    }));
+  },
   /** Selects a listed world. An id that is not listed is ignored, so the selection stays valid. */
   selectWorld: (store: Store<WorldState>, id: string): void => {
     store.setState((s) =>

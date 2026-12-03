@@ -16,6 +16,8 @@ import {
 } from '../adapters/cloud/cloudRepositories';
 import { viemKeccak256 } from '../adapters/chain/keccak';
 import type { RepositorySet } from '../services/repositories';
+import { createCloudBackend } from '../adapters/cloud/cloudBackend';
+import type { CloudBackend } from '../services/cloud/CloudBackend';
 import { createFakeStorage, type FakeStorage } from './fakeStorage';
 import { createFakeSupabase, type FakeSupabase, type FakeSupabaseOptions } from './fakeSupabase';
 
@@ -150,4 +152,37 @@ export function createFakeCloudWithFiles(options: FakeCloudFilesOptions = {}): {
     ...(options.sha256 ? { sha256: options.sha256 } : {}),
   });
   return { repos, files, backend, storage, userId };
+}
+
+export interface FakeCloudBackendOptions {
+  readonly now?: () => number;
+  readonly onCloudError?: (c: CloudErrorClassification) => void;
+  readonly sha256?: (data: Blob) => Promise<string>;
+  readonly backend?: FakeSupabase;
+  readonly storage?: FakeStorage;
+}
+
+/**
+ * A `CloudBackend` over the fake project, for tests of the app wiring. The real backend uses one
+ * SDK client that carries the session; the fake needs one client per user, so `forUser` builds it.
+ */
+export function createFakeCloudBackend(options: FakeCloudBackendOptions = {}): {
+  readonly cloud: CloudBackend;
+  readonly backend: FakeSupabase;
+  readonly storage: FakeStorage;
+} {
+  const now = options.now;
+  const backend = options.backend ?? createFakeSupabase(now ? { now } : {});
+  const storage = options.storage ?? createFakeStorage(backend, now ? { now } : {});
+  const cloud: CloudBackend = {
+    forUser: (userId) =>
+      createCloudBackend({
+        client: backend.client(userId),
+        storage: storage.storage(userId),
+        keccak256: viemKeccak256,
+        ...(options.onCloudError ? { onCloudError: options.onCloudError } : {}),
+        ...(options.sha256 ? { sha256: options.sha256 } : {}),
+      }).forUser(userId),
+  };
+  return { cloud, backend, storage };
 }
