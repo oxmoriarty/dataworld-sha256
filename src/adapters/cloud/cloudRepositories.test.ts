@@ -735,8 +735,11 @@ describe('ownership and untrusted rows (R-19.3 AC3)', () => {
       kind: 'integrity',
       resource: 'provenance_event',
     });
-    // A row the mappers reject (here a malformed hash) still fails the whole load.
-    expect(error(await r2.provenance.listEvents()).kind).toBe('integrity');
+    // A row the mappers reject (here a malformed hash) is skipped and flagged, not echoed.
+    const listed = value(await r2.provenance.listEvents());
+    expect(listed.events).toEqual([]);
+    expect(listed.failed).toEqual([{ id: id(1), reason: 'invalid_record' }]);
+    expect(JSON.stringify(listed)).not.toContain(SECRET);
     const nullBody = tamper(backend.client(TEST_USER), 'worlds', () => ({ unexpected: 'shape' }));
     const r3 = createCloudRepositories({
       client: nullBody,
@@ -791,7 +794,6 @@ describe('integrity errors carry an id only when it is a UUID', () => {
   const cases: [string, string, string, (r: Repos) => Promise<Result<unknown>>][] = [
     ['worlds.listWorlds', 'worlds', W1, (r) => r.worlds.listWorlds()],
     ['scenarios.listScenarios', 'scenarios', id(1), (r) => r.scenarios.listScenarios(W1)],
-    ['provenance.listEvents', 'provenance_events', id(1), (r) => r.provenance.listEvents()],
     ['provenance.getEvent', 'provenance_events', id(1), (r) => r.provenance.getEvent(id(1))],
   ];
 
@@ -815,6 +817,29 @@ describe('integrity errors carry an id only when it is a UUID', () => {
       }
     });
   }
+
+  it('provenance.listEvents: skips a rejected row and reports its UUID id', async () => {
+    const { as } = await seeded();
+    const listed = value(
+      await as('provenance_events', (r) => ({ ...r, event_hash: 5 })).provenance.listEvents(),
+    );
+    expect(listed).toEqual({
+      events: [],
+      failed: [{ id: id(1), reason: 'invalid_record' }],
+    });
+  });
+
+  it('provenance.listEvents: reports null for an invalid, hostile or huge id and echoes it nowhere', async () => {
+    const { as } = await seeded();
+    for (const bad of HOSTILE) {
+      const listed = value(
+        await as('provenance_events', (r) => ({ ...r, id: bad })).provenance.listEvents(),
+      );
+      expect(listed.events).toEqual([]);
+      expect(listed.failed).toEqual([{ id: null, reason: 'invalid_record' }]);
+      expect(JSON.stringify(listed)).not.toContain(bad.slice(0, 20));
+    }
+  });
 });
 
 describe('failed calls become fixed AppErrors and are classified', () => {

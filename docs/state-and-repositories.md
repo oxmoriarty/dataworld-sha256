@@ -141,18 +141,46 @@ Deleting a world deletes its scenarios, results, reports and layout. Its provena
 
 ### ScenarioResultRepository and ReportRepository
 
-| Method                    | Returns                                | Errors                                                                                                                                         |
-| ------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `saveResult(record)`      | `StoredScenarioResult`                 | `validation` (shape, `format`, size); `not_found` (`scenario`, also for a scenario of another world); `integrity` (same id, different content) |
-| `getResult(id)`           | `StoredScenarioResult`                 | `not_found` (`scenario_result`)                                                                                                                |
-| `listResults(scenarioId)` | `StoredScenarioResult[]`, oldest first | `not_found` (`scenario`)                                                                                                                       |
-| `saveReport(record)`      | `StoredReport`                         | `validation`; `not_found` (`scenario_result`, also for a result of another world); `integrity` (same id, different content)                    |
-| `getReport(id)`           | `StoredReport`                         | `not_found` (`impact_report`)                                                                                                                  |
-| `listReports(worldId)`    | `StoredReport[]`, oldest first         | `not_found` (`world`)                                                                                                                          |
+| Method                    | Returns                                                                               | Errors                                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `saveResult(record)`      | `StoredScenarioResult`                                                                | `validation` (shape, `format`, size); `not_found` (`scenario`, also for a scenario of another world); `integrity` (same id, different content) |
+| `getResult(id)`           | `StoredScenarioResult`                                                                | `not_found` (`scenario_result`)                                                                                                                |
+| `listResults(scenarioId)` | `{ results, failed }`: `StoredScenarioResult[]` oldest first, and the skipped records | `not_found` (`scenario`)                                                                                                                       |
+| `saveReport(record)`      | `StoredReport`                                                                        | `validation`; `not_found` (`scenario_result`, also for a result of another world); `integrity` (same id, different content)                    |
+| `getReport(id)`           | `StoredReport`                                                                        | `not_found` (`impact_report`)                                                                                                                  |
+| `listReports(worldId)`    | `{ reports, failed }`: `StoredReport[]` oldest first, and the skipped records         | `not_found` (`world`)                                                                                                                          |
 
 Identical content saved again returns the stored record. Results and reports go with their
 scenario or world. The size is measured as PostgreSQL prints `jsonb::text`, so a body the
 repository accepts passes the column check.
+
+### Skipped records in list loads
+
+Every list that reads stored records (`listEvents`, `listResults`, `listReports`) skips a record it
+cannot return and reports it in `failed` instead of failing the whole call (design 16.6, 16.11).
+Each entry is `{ id, reason }`:
+
+- `hash_mismatch`: a provenance event whose `canonicalJson` does not hash to `eventHash`.
+- `invalid_record`: a row or record that fails validation or decoding (provenance rows the cloud
+  mappers reject; a stored result or report that fails `validateStoredScenarioResult` or
+  `validateStoredReport`, for example a body without `format: 1`).
+
+A skipped record is never shown as valid. The UI shows only a count ("1 saved report could not be
+read.", "N saved reports could not be read.", the same for saved results, "1 record could not be
+read." for provenance; a hash failure keeps "1 record failed its integrity check."), never the
+record. The list still succeeds when every record is skipped. Failures of the call itself (network,
+permission) stay errors.
+
+`id` is `null` when the row has no readable id, so the caller can still count it but cannot name
+it. For cloud rows the id is readable only when it is a UUID; a missing, non-string or non-UUID id
+is `null`, and its value is never echoed. Local (IndexedDB) records are keyed by `id`, so a damaged
+local record keeps its id; a local record without a string `scenarioId`, `worldId` or `id` cannot
+be placed in a list and is not counted. The in-memory adapter validates on save and freezes
+records, so it never holds an unreadable one and always returns `failed: []`.
+
+Single reads (`getEvent`, `getResult`, `getReport`) still return an `integrity` or `validation`
+error for a bad record. `reopenScenario` also returns `unreadable`, the number of stored results
+of the scenario that were skipped; the Scenario Lab shows it next to "Opened ...".
 
 ### LayoutRepository
 
@@ -165,15 +193,15 @@ revision; `conflict` (`invalid_transition`) means there is no previous layout.
 
 ### ProvenanceRepository
 
-| Method                                                           | Returns                                                                                           | Errors                                                                                                                                                                                                |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appendEvent(event: NewProvenanceEvent)`                         | `ProvenanceEvent` with empty transactions and verifications                                       | `validation`; `not_found` (`world`) for a missing non-null `worldId`; `integrity` for an existing id with different content; `conflict` (`already_exists`) when another id holds the same `eventHash` |
-| `getEvent(id)`                                                   | `ProvenanceEvent`                                                                                 | `not_found`                                                                                                                                                                                           |
-| `listEvents(filter?)`                                            | `{ events, failed }`: events in append order that pass the hash check, and the ids that failed it | none. `filter.worldId` selects a world, `null` selects events whose world was deleted                                                                                                                 |
-| `deleteEvent(id)`                                                | `void`                                                                                            | `not_found`. Removes the event with its transactions and verifications                                                                                                                                |
-| `addTransaction(eventId, transaction: AnchorTx)`                 | `AnchorTx`                                                                                        | `validation`; `not_found` (`provenance_event`); `integrity`; `conflict` (`already_exists`) when the `txHash` is already recorded for the chain under another id                                       |
-| `updateTransactionReceipt(transactionId, update: ReceiptUpdate)` | `AnchorTx`                                                                                        | `validation`; `not_found` (`anchor_transaction`); `conflict` (`invalid_transition`)                                                                                                                   |
-| `addVerification(eventId, check: VerificationCheck)`             | `VerificationCheck`                                                                               | `validation`; `not_found` (`provenance_event`); `integrity`                                                                                                                                           |
+| Method                                                           | Returns                                                                                                   | Errors                                                                                                                                                                                                |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appendEvent(event: NewProvenanceEvent)`                         | `ProvenanceEvent` with empty transactions and verifications                                               | `validation`; `not_found` (`world`) for a missing non-null `worldId`; `integrity` for an existing id with different content; `conflict` (`already_exists`) when another id holds the same `eventHash` |
+| `getEvent(id)`                                                   | `ProvenanceEvent`                                                                                         | `not_found`                                                                                                                                                                                           |
+| `listEvents(filter?)`                                            | `{ events, failed }`: events in append order that pass the hash check and decode, and the skipped records | none. `filter.worldId` selects a world, `null` selects events whose world was deleted                                                                                                                 |
+| `deleteEvent(id)`                                                | `void`                                                                                                    | `not_found`. Removes the event with its transactions and verifications                                                                                                                                |
+| `addTransaction(eventId, transaction: AnchorTx)`                 | `AnchorTx`                                                                                                | `validation`; `not_found` (`provenance_event`); `integrity`; `conflict` (`already_exists`) when the `txHash` is already recorded for the chain under another id                                       |
+| `updateTransactionReceipt(transactionId, update: ReceiptUpdate)` | `AnchorTx`                                                                                                | `validation`; `not_found` (`anchor_transaction`); `conflict` (`invalid_transition`)                                                                                                                   |
+| `addVerification(eventId, check: VerificationCheck)`             | `VerificationCheck`                                                                                       | `validation`; `not_found` (`provenance_event`); `integrity`                                                                                                                                           |
 
 `updateTransactionReceipt` moves a transaction from `pending` to a terminal receipt. Repeating
 the same terminal value with the same block number succeeds. No other field can change. The

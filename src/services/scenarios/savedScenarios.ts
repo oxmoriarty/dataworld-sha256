@@ -112,6 +112,8 @@ export interface ReopenedScenario {
   readonly comparison: 'match' | 'none' | 'mismatch';
   /** The newest stored result, when there is one. */
   readonly stored: StoredScenarioResult | null;
+  /** Stored results of this scenario that could not be read (skipped, never compared). */
+  readonly unreadable: number;
 }
 
 export type ReopenError = AppError | { readonly kind: 'invalid_graph'; readonly message: string };
@@ -137,7 +139,7 @@ export async function reopenScenario(
   );
   const list = await repos.results.listResults(scenario.id);
   if (!list.ok) return list;
-  const newest = list.value[list.value.length - 1] ?? null;
+  const newest = list.value.results[list.value.results.length - 1] ?? null;
   let comparison: ReopenedScenario['comparison'] = 'none';
   if (newest) {
     const decoded = decodeScenarioResult(newest.result);
@@ -152,6 +154,7 @@ export async function reopenScenario(
     result,
     comparison,
     stored: newest,
+    unreadable: list.value.failed.length,
   });
 }
 

@@ -21,6 +21,21 @@ import {
 
 export type RepositoryFactory = () => RepositorySet | Promise<RepositorySet>;
 
+/**
+ * Lets an adapter damage a stored record in place (the way corrupt storage would), so the shared
+ * suite can check skip-and-flag on list loads (owner decision 16.11). `set` is a set returned by
+ * the factory; `id` is the suite's readable id. An adapter that cannot hold a bad record leaves
+ * the hook out, and the matching cases are not registered for it.
+ */
+export interface BadRecordHooks {
+  /** Makes the stored scenario result unreadable (a `result` body without `format: 1`). */
+  readonly damageResult?: (set: RepositorySet, id: string) => void | Promise<void>;
+  /** Makes the stored report unreadable (a `report` body without `format: 1`). */
+  readonly damageReport?: (set: RepositorySet, id: string) => void | Promise<void>;
+  /** Makes the stored provenance event row undecodable (not a hash mismatch). */
+  readonly damageEvent?: (set: RepositorySet, id: string) => void | Promise<void>;
+}
+
 function value<T>(r: Result<T>): T {
   if (!r.ok) throw new Error(`Expected ok, got ${r.error.kind}`);
   return r.value;
@@ -314,8 +329,27 @@ export function runScenarioRepositoryContract(name: string, create: RepositoryFa
   });
 }
 
-export function runProvenanceRepositoryContract(name: string, create: RepositoryFactory): void {
+export function runProvenanceRepositoryContract(
+  name: string,
+  create: RepositoryFactory,
+  hooks: BadRecordHooks = {},
+): void {
   describe(`${name} ProvenanceRepository contract`, () => {
+    const { damageEvent } = hooks;
+    if (damageEvent) {
+      it('skips and flags an event row that cannot be decoded, and keeps the others', async () => {
+        const set = await create();
+        value(await set.worlds.createWorld(makeWorld()));
+        value(await set.provenance.appendEvent(makeEvent('1')));
+        value(await set.provenance.appendEvent(makeEvent('2')));
+        await damageEvent(set, 'event-1');
+        const listed = value(await set.provenance.listEvents());
+        expect(listed.events.map((e) => e.id)).toEqual(['event-2']);
+        expect(listed.failed).toEqual([{ id: 'event-1', reason: 'invalid_record' }]);
+        expect(value(await set.provenance.getEvent('event-2')).id).toBe('event-2');
+      });
+    }
+
     it('appends, gets and lists events in append order', async () => {
       const { worlds, provenance } = await create();
       value(await worlds.createWorld(makeWorld()));
@@ -895,8 +929,31 @@ async function withScenario(create: RepositoryFactory) {
   return set;
 }
 
-export function runResultRepositoryContract(name: string, create: RepositoryFactory): void {
+export function runResultRepositoryContract(
+  name: string,
+  create: RepositoryFactory,
+  hooks: BadRecordHooks = {},
+): void {
   describe(`${name} ScenarioResultRepository contract`, () => {
+    const { damageResult } = hooks;
+    if (damageResult) {
+      it('skips and flags a stored result that cannot be read, and keeps the others', async () => {
+        const set = await withScenario(create);
+        for (const [id, computedAt] of [
+          ['result-1', 1000],
+          ['result-2', 2000],
+          ['result-3', 3000],
+        ] as const) {
+          value(await set.results.saveResult(makeStoredResult({ id, computedAt })));
+        }
+        await damageResult(set, 'result-2');
+        const listed = value(await set.results.listResults('scenario-1'));
+        expect(listed.results.map((r) => r.id)).toEqual(['result-1', 'result-3']);
+        expect(listed.failed).toEqual([{ id: 'result-2', reason: 'invalid_record' }]);
+        expect(JSON.stringify(listed)).not.toContain('"format":9');
+      });
+    }
+
     it('saves, gets and lists results of a scenario oldest first', async () => {
       const { results, scenarios } = await withScenario(create);
       value(await scenarios.createScenario(makeScenario({ id: 'scenario-2' })));
@@ -907,10 +964,12 @@ export function runResultRepositoryContract(name: string, create: RepositoryFact
       value(await results.saveResult(older));
       value(await results.saveResult(other));
       expect(value(await results.getResult('result-2'))).toEqual(newer);
-      const list = value(await results.listResults('scenario-1'));
+      const list = value(await results.listResults('scenario-1')).results;
       expect(list.map((r) => r.id)).toEqual(['result-1', 'result-2']);
       expect(json(list)).toEqual(list);
-      expect(value(await results.listResults('scenario-2')).map((r) => r.id)).toEqual(['result-3']);
+      expect(value(await results.listResults('scenario-2')).results.map((r) => r.id)).toEqual([
+        'result-3',
+      ]);
     });
 
     it('is idempotent for equal content and reports different content as integrity', async () => {
@@ -924,7 +983,7 @@ export function runResultRepositoryContract(name: string, create: RepositoryFact
         'integrity',
       );
       expect(value(await results.getResult('result-1'))).toEqual(first);
-      expect(value(await results.listResults('scenario-1'))).toHaveLength(1);
+      expect(value(await results.listResults('scenario-1')).results).toHaveLength(1);
     });
 
     it('returns not_found for a missing scenario, a scenario of another world and a missing result', async () => {
@@ -962,7 +1021,7 @@ export function runResultRepositoryContract(name: string, create: RepositoryFact
         expect(e.kind).toBe('validation');
         expect(JSON.stringify(e)).not.toContain(secret);
       }
-      expect(value(await results.listResults('scenario-1'))).toEqual([]);
+      expect(value(await results.listResults('scenario-1'))).toEqual({ results: [], failed: [] });
     });
 
     it('removes results and their reports with the scenario or the world', async () => {
@@ -992,8 +1051,32 @@ export function runResultRepositoryContract(name: string, create: RepositoryFact
   });
 }
 
-export function runReportRepositoryContract(name: string, create: RepositoryFactory): void {
+export function runReportRepositoryContract(
+  name: string,
+  create: RepositoryFactory,
+  hooks: BadRecordHooks = {},
+): void {
   describe(`${name} ReportRepository contract`, () => {
+    const { damageReport } = hooks;
+    if (damageReport) {
+      it('skips and flags a stored report that cannot be read, and keeps the others', async () => {
+        const set = await withScenario(create);
+        value(await set.results.saveResult(makeStoredResult()));
+        for (const [id, createdAt] of [
+          ['report-1', 1000],
+          ['report-2', 2000],
+          ['report-3', 3000],
+        ] as const) {
+          value(await set.reports.saveReport(makeStoredReport({ id, createdAt })));
+        }
+        await damageReport(set, 'report-2');
+        const listed = value(await set.reports.listReports('world-1'));
+        expect(listed.reports.map((r) => r.id)).toEqual(['report-1', 'report-3']);
+        expect(listed.failed).toEqual([{ id: 'report-2', reason: 'invalid_record' }]);
+        expect(JSON.stringify(listed)).not.toContain('"format":9');
+      });
+    }
+
     it('saves, gets and lists reports of a world oldest first', async () => {
       const { results, reports, worlds } = await withScenario(create);
       value(await results.saveResult(makeStoredResult()));
@@ -1002,11 +1085,11 @@ export function runReportRepositoryContract(name: string, create: RepositoryFact
       expect(value(await reports.saveReport(second))).toEqual(second);
       value(await reports.saveReport(first));
       expect(value(await reports.getReport('report-1'))).toEqual(first);
-      const list = value(await reports.listReports('world-1'));
+      const list = value(await reports.listReports('world-1')).reports;
       expect(list.map((r) => r.id)).toEqual(['report-1', 'report-2']);
       expect(json(list)).toEqual(list);
       value(await worlds.createWorld(makeWorld({ id: 'world-2' })));
-      expect(value(await reports.listReports('world-2'))).toEqual([]);
+      expect(value(await reports.listReports('world-2'))).toEqual({ reports: [], failed: [] });
     });
 
     it('is idempotent for equal content and reports different content as integrity', async () => {
@@ -1057,7 +1140,7 @@ export function runReportRepositoryContract(name: string, create: RepositoryFact
         expect(e.kind).toBe('validation');
         expect(JSON.stringify(e)).not.toContain(secret);
       }
-      expect(value(await reports.listReports('world-1'))).toEqual([]);
+      expect(value(await reports.listReports('world-1'))).toEqual({ reports: [], failed: [] });
     });
 
     it('removes a report with its result', async () => {
@@ -1065,7 +1148,7 @@ export function runReportRepositoryContract(name: string, create: RepositoryFact
       value(await results.saveResult(makeStoredResult()));
       value(await reports.saveReport(makeStoredReport()));
       value(await scenarios.deleteScenario('scenario-1'));
-      expect(value(await reports.listReports('world-1'))).toEqual([]);
+      expect(value(await reports.listReports('world-1'))).toEqual({ reports: [], failed: [] });
     });
   });
 }
@@ -1076,11 +1159,15 @@ function sameContentAs(digit: string): Pick<NewProvenanceEvent, 'canonicalJson' 
   return { canonicalJson, eventHash };
 }
 
-export function runRepositoryContracts(name: string, create: RepositoryFactory): void {
+export function runRepositoryContracts(
+  name: string,
+  create: RepositoryFactory,
+  hooks: BadRecordHooks = {},
+): void {
   runWorldRepositoryContract(name, create);
   runScenarioRepositoryContract(name, create);
-  runResultRepositoryContract(name, create);
-  runReportRepositoryContract(name, create);
+  runResultRepositoryContract(name, create, hooks);
+  runReportRepositoryContract(name, create, hooks);
   runLayoutRepositoryContract(name, create);
-  runProvenanceRepositoryContract(name, create);
+  runProvenanceRepositoryContract(name, create, hooks);
 }

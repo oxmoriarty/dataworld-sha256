@@ -51,7 +51,11 @@ import {
   validation,
   type Result,
 } from '../../core/result';
-import type { FailedProvenanceRecord, RepositorySet } from '../../services/repositories';
+import type {
+  FailedProvenanceRecord,
+  FailedRecord,
+  RepositorySet,
+} from '../../services/repositories';
 import { loadKeccak256 } from '../chain/lazyKeccak';
 import { STORE, type LocalMeta, type StoreName } from './schema';
 
@@ -427,12 +431,15 @@ export function createLocalRepositories(
         const sc = await getOne<ScenarioRecord>(tx, STORE.scenarios, scenarioId);
         if (!sc) return err(notFound('scenario', scenarioId));
         const all = await getByWorld<ResultRecord>(tx, STORE.scenarioResults, sc.worldId);
-        return ok(
-          all
-            .filter((r) => r.scenarioId === scenarioId)
-            .sort(byTimeThenId((r) => r.computedAt))
-            .map((r) => frozenCopy<StoredScenarioResult>(without(r, META_KEYS))),
-        );
+        const good: StoredScenarioResult[] = [];
+        const failed: FailedRecord[] = [];
+        for (const r of all.filter((x) => x.scenarioId === scenarioId)) {
+          const stripped = without(r, META_KEYS);
+          if (validateStoredScenarioResult(stripped).ok) {
+            good.push(frozenCopy<StoredScenarioResult>(stripped));
+          } else failed.push({ id: readableId(r), reason: 'invalid_record' });
+        }
+        return ok({ results: good.sort(byTimeThenId((r) => r.computedAt)), failed });
       }),
   };
 
@@ -471,13 +478,20 @@ export function createLocalRepositories(
           return err(notFound('world', worldId));
         }
         const all = await getByWorld<ReportRecord>(tx, STORE.reports, worldId);
-        return ok(
-          all
-            .sort(byTimeThenId((r) => r.createdAt))
-            .map((r) => frozenCopy<StoredReport>(without(r, META_KEYS))),
-        );
+        const good: StoredReport[] = [];
+        const failed: FailedRecord[] = [];
+        for (const r of all) {
+          const stripped = without(r, META_KEYS);
+          if (validateStoredReport(stripped).ok) good.push(frozenCopy<StoredReport>(stripped));
+          else failed.push({ id: readableId(r), reason: 'invalid_record' });
+        }
+        return ok({ reports: good.sort(byTimeThenId((r) => r.createdAt)), failed });
       }),
   };
+
+  /** The id of a stored record for a skipped-record report, or `null` when it is not a string. */
+  const readableId = (r: { readonly id?: unknown }): string | null =>
+    typeof r.id === 'string' && r.id !== '' ? r.id : null;
 
   const emptyLayout = (worldId: string): StoredLayout => ({ worldId, positions: {}, revision: 0 });
 

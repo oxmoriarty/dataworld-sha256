@@ -10,14 +10,18 @@ import { deepEqual } from '../../core/model/immutable';
 import type { StoredReport, StoredScenarioResult } from '../../core/model/types';
 import { validateStoredReport, validateStoredScenarioResult } from '../../core/model/validate';
 import { err, integrity, notFound, ok, type Result } from '../../core/result';
-import type { ReportRepository, ScenarioResultRepository } from '../../services/repositories';
+import type {
+  FailedRecord,
+  ReportRepository,
+  ScenarioResultRepository,
+} from '../../services/repositories';
 import {
   codeOf,
   fail,
   fetchAll,
-  field,
   isUuid,
   mapped,
+  readableId,
   send,
   worldExists,
   type Ctx,
@@ -75,16 +79,14 @@ export function createScenarioResultRepository(ctx: Ctx): ScenarioResultReposito
           .range(from, to),
       );
       if (!rows.ok) return rows;
-      const out: StoredScenarioResult[] = [];
+      const results: StoredScenarioResult[] = [];
+      const failed: FailedRecord[] = [];
       for (const row of rows.value) {
-        const r = mapped(
-          () => scenarioResultFromRow(row, { userId: ctx.userId }),
-          String(field(row, 'id')),
-        );
-        if (!r.ok) return r;
-        out.push(r.value);
+        const r = mapped(() => scenarioResultFromRow(row, { userId: ctx.userId }));
+        if (r.ok) results.push(r.value);
+        else failed.push({ id: readableId(row), reason: 'invalid_record' });
       }
-      return ok(out);
+      return ok({ results, failed });
     },
   };
 }
@@ -130,16 +132,14 @@ export function createReportRepository(ctx: Ctx): ReportRepository {
         table().select('*').eq('world_id', worldId).order('created_at').order('id').range(from, to),
       );
       if (!rows.ok) return rows;
-      const out: StoredReport[] = [];
+      const reports: StoredReport[] = [];
+      const failed: FailedRecord[] = [];
       for (const row of rows.value) {
-        const r = mapped(
-          () => reportFromRow(row, { userId: ctx.userId }),
-          String(field(row, 'id')),
-        );
-        if (!r.ok) return r;
-        out.push(r.value);
+        const r = mapped(() => reportFromRow(row, { userId: ctx.userId }));
+        if (r.ok) reports.push(r.value);
+        else failed.push({ id: readableId(row), reason: 'invalid_record' });
       }
-      return ok(out);
+      return ok({ reports, failed });
     },
   };
 }

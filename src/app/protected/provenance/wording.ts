@@ -33,3 +33,10 @@ export function failedRecordsText(count: number): string {
     ? '1 record failed its integrity check.'
     : `${String(count)} records failed their integrity check.`;
 }
+
+/** Warning for records that could not be decoded on load (owner decision 16.11). They are not shown. */
+export function unreadableRecordsText(count: number): string {
+  return count === 1
+    ? '1 record could not be read.'
+    : `${String(count)} records could not be read.`;
+}

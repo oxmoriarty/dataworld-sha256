@@ -1,5 +1,12 @@
 import type { StoredReport } from '../../core/model/types';
 import type { Result } from '../../core/result';
+import type { FailedRecord } from './ProvenanceRepository';
+
+/** A list load (owner decision 16.11): the readable reports plus the records that were skipped. */
+export interface ReportList {
+  readonly reports: readonly StoredReport[];
+  readonly failed: readonly FailedRecord[];
+}
 
 /**
  * Persisted impact reports for one authenticated owner (bound by the factory). A report is tied
@@ -18,6 +25,10 @@ export interface ReportRepository {
   /** Errors: `not_found` (resource `impact_report`). */
   getReport(id: string): Promise<Result<StoredReport>>;
 
-  /** Reports of one world, oldest first (`createdAt`, then id). Errors: `not_found` (resource `world`). */
-  listReports(worldId: string): Promise<Result<readonly StoredReport[]>>;
+  /**
+   * Reports of one world, oldest first (`createdAt`, then id). A record that fails validation or
+   * decoding is left out of `reports` and listed in `failed` (`invalid_record`); the call still
+   * succeeds. Errors: `not_found` (resource `world`).
+   */
+  listReports(worldId: string): Promise<Result<ReportList>>;
 }

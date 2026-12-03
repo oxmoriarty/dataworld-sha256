@@ -12,14 +12,15 @@ import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { CreateRecordPanel } from './provenance/CreateRecordPanel';
 import { EventCard } from './provenance/EventCard';
 import { parseProvenanceSearch } from '../worlds/provenanceParams';
-import { failedRecordsText, STORAGE_NOTE } from './provenance/wording';
+import { failedRecordsText, STORAGE_NOTE, unreadableRecordsText } from './provenance/wording';
 
 type LoadState = 'loading' | 'ready' | 'error';
 
-function useLoadedEvents(): { state: LoadState; failedCount: number } {
+function useLoadedEvents(): { state: LoadState; failedCount: number; unreadableCount: number } {
   const stores = useProtectedStores();
   const [state, setState] = useState<LoadState>('loading');
   const [failedCount, setFailedCount] = useState(0);
+  const [unreadableCount, setUnreadableCount] = useState(0);
   useEffect(() => {
     let live = true;
     void stores.repositories.provenance.listEvents().then((result) => {
@@ -27,7 +28,8 @@ function useLoadedEvents(): { state: LoadState; failedCount: number } {
       if (result.ok) {
         // Only records that passed the hash check reach the store; the rest are counted, not shown.
         provenanceActions.setEvents(stores.provenance, result.value.events);
-        setFailedCount(result.value.failed.length);
+        setFailedCount(result.value.failed.filter((f) => f.reason === 'hash_mismatch').length);
+        setUnreadableCount(result.value.failed.filter((f) => f.reason === 'invalid_record').length);
         setState('ready');
       } else {
         setState('error');
@@ -37,7 +39,7 @@ function useLoadedEvents(): { state: LoadState; failedCount: number } {
       live = false;
     };
   }, [stores]);
-  return { state, failedCount };
+  return { state, failedCount, unreadableCount };
 }
 
 /** `/app/provenance`: create, view and export provenance records. Needs no wallet. */
@@ -46,7 +48,7 @@ export default function ProvenanceView() {
   const selected = useSelectedWorld();
   const { search } = useLocation();
   const request = parseProvenanceSearch(search);
-  const { state: loadState, failedCount } = useLoadedEvents();
+  const { state: loadState, failedCount, unreadableCount } = useLoadedEvents();
   const events = useStoreSelector(stores.provenance, (s) => s.events);
   const activeRun = useStoreSelector(stores.scenario, (s) => s.activeRun);
   const run: ActiveScenarioRun | null =
@@ -111,6 +113,15 @@ export default function ProvenanceView() {
             className="rounded-md border-2 border-fg p-3"
           >
             {failedRecordsText(failedCount)}
+          </p>
+        ) : null}
+        {loadState === 'ready' && unreadableCount > 0 ? (
+          <p
+            role="alert"
+            data-testid="unreadable-records"
+            className="rounded-md border-2 border-fg p-3"
+          >
+            {unreadableRecordsText(unreadableCount)}
           </p>
         ) : null}
         {loadState === 'loading' ? (

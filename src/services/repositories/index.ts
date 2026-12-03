@@ -1,10 +1,11 @@
 export type { ScenarioRepository } from './ScenarioRepository';
 export type { LayoutRepository } from './LayoutRepository';
-export type { ScenarioResultRepository } from './ScenarioResultRepository';
-export type { ReportRepository } from './ReportRepository';
+export type { ScenarioResultList, ScenarioResultRepository } from './ScenarioResultRepository';
+export type { ReportList, ReportRepository } from './ReportRepository';
 export type { WorldRepository } from './WorldRepository';
 export type {
   FailedProvenanceRecord,
+  FailedRecord,
   FailedRecordReason,
   ProvenanceEventFilter,
   ProvenanceList,

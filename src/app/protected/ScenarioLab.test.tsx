@@ -5,7 +5,7 @@ import axe from 'axe-core';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { useEffect } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsvText } from '../../adapters/csv/parseCsv';
 import type { NewWorld, World } from '../../core/model/types';
 import {
@@ -506,6 +506,29 @@ describe('Scenario Lab saving', () => {
     );
     expect(current().scenario.getState().saved?.scenarioId).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('warns with the count of stored results that could not be read when opening a scenario', async () => {
+    const user = userEvent.setup();
+    await runAlpha(user);
+    await user.click(screen.getByRole('button', { name: 'Save scenario' }));
+    await screen.findByText('Offline: Alpha (1 disrupted)');
+    const repo = current().repositories.results;
+    const real = repo.listResults.bind(repo);
+    vi.spyOn(repo, 'listResults').mockImplementation(async (id) => {
+      const r = await real(id);
+      if (!r.ok) return r;
+      return {
+        ok: true,
+        value: { results: r.value.results, failed: [{ id: null, reason: 'invalid_record' }] },
+      };
+    });
+    await user.click(screen.getByRole('button', { name: 'Reset scenario' }));
+    await user.click(screen.getByRole('button', { name: 'Open Offline: Alpha' }));
+    expect((await screen.findByTestId('saved-scenarios-status')).textContent).toBe(
+      'Opened Offline: Alpha. 1 saved result could not be read.',
+    );
+    expect(screen.getByTestId('result-summary')).toBeTruthy();
   });
 
   it('reports a stored result that differs from the recomputed one as a data problem', async () => {

@@ -129,7 +129,7 @@ describe('cloud result and report repositories', () => {
     expect(value(await repos.results.getResult(R1))).toEqual(result());
   });
 
-  it('reports a stored row that fails validation as an integrity error', async () => {
+  it('reports a stored row that fails validation as an integrity error on a single read', async () => {
     const { repos, backend } = await setup();
     value(await repos.results.saveResult(result()));
     value(await repos.reports.saveReport(report()));
@@ -142,14 +142,51 @@ describe('cloud result and report repositories', () => {
       kind: 'integrity',
       resource: 'scenario_result',
     });
-    expect(error(await repos.results.listResults(S1)).kind).toBe('integrity');
     backend.tamper(
       'impact_reports',
       () => true,
       (r) => ({ ...r, report: { nope: 1 } }),
     );
     expect(error(await repos.reports.getReport(P1)).kind).toBe('integrity');
-    expect(error(await repos.reports.listReports(W1)).kind).toBe('integrity');
+  });
+
+  it('skips and flags rows that fail validation in a list, with a null id when there is no UUID', async () => {
+    const { repos, backend } = await setup();
+    value(await repos.results.saveResult(result()));
+    value(await repos.reports.saveReport(report()));
+    backend.tamper(
+      'scenario_results',
+      () => true,
+      (r) => ({ ...r, result: { format: 9 } }),
+    );
+    backend.tamper(
+      'impact_reports',
+      () => true,
+      (r) => ({ ...r, report: { nope: 1 } }),
+    );
+    expect(value(await repos.results.listResults(S1))).toEqual({
+      results: [],
+      failed: [{ id: R1, reason: 'invalid_record' }],
+    });
+    expect(value(await repos.reports.listReports(W1))).toEqual({
+      reports: [],
+      failed: [{ id: P1, reason: 'invalid_record' }],
+    });
+    backend.tamper(
+      'scenario_results',
+      () => true,
+      (r) => ({ ...r, id: 'SECRET-not-a-uuid' }),
+    );
+    backend.tamper(
+      'impact_reports',
+      () => true,
+      (r) => ({ ...r, id: 'SECRET-not-a-uuid' }),
+    );
+    const results = value(await repos.results.listResults(S1));
+    const reports = value(await repos.reports.listReports(W1));
+    expect(results.failed).toEqual([{ id: null, reason: 'invalid_record' }]);
+    expect(reports.failed).toEqual([{ id: null, reason: 'invalid_record' }]);
+    expect(JSON.stringify([results, reports])).not.toContain('SECRET');
   });
 
   it('cascades results and reports when the scenario is deleted', async () => {
@@ -166,7 +203,7 @@ describe('cloud result and report repositories', () => {
     value(await repos.results.saveResult(result()));
     const updated = value(await repos.scenarios.updateScenario(S1, { name: 'Renamed' }, 1));
     expect(updated.revision).toBe(2);
-    expect(value(await repos.results.listResults(S1))).toHaveLength(1);
+    expect(value(await repos.results.listResults(S1)).results).toHaveLength(1);
   });
 });
 

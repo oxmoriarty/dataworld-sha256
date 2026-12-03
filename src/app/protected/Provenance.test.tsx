@@ -92,7 +92,13 @@ afterEach(() => {
 });
 
 /** Makes the list load report two failed records, as the repository does for damaged ones. */
-function FailingList({ failed }: { failed: number }) {
+function FailingList({
+  failed,
+  reason = 'hash_mismatch',
+}: {
+  failed: number;
+  reason?: 'hash_mismatch' | 'invalid_record';
+}) {
   const stores = useProtectedStores();
   const done = useRef(false);
   useEffect(() => {
@@ -109,21 +115,24 @@ function FailingList({ failed }: { failed: number }) {
           events: r.value.events,
           failed: Array.from({ length: failed }, (_, i) => ({
             id: `bad-${String(i)}`,
-            reason: 'hash_mismatch' as const,
+            reason,
           })),
         },
       };
     });
-  }, [stores, failed]);
+  }, [stores, failed, reason]);
   return null;
 }
 
-function setupFailing(failed: number) {
+function setupFailing(
+  failed: number,
+  reason: 'hash_mismatch' | 'invalid_record' = 'hash_mismatch',
+) {
   return render(
     <SessionStoreProvider store={createSessionStore(sessionActions.authenticated('u1'))}>
       <ProtectedStoresProvider>
         <ProtectedStoresGate>
-          <FailingList failed={failed} />
+          <FailingList failed={failed} reason={reason} />
           <main>
             <ProvenanceView />
           </main>
@@ -146,6 +155,22 @@ describe('records that fail the integrity check', () => {
     expect((await screen.findByTestId('failed-records')).textContent).toBe(
       '3 records failed their integrity check.',
     );
+  });
+
+  it('warns that a record could not be read, apart from integrity failures', async () => {
+    setupFailing(1, 'invalid_record');
+    expect((await screen.findByTestId('unreadable-records')).textContent).toBe(
+      '1 record could not be read.',
+    );
+    expect(screen.queryByTestId('failed-records')).toBeNull();
+  });
+
+  it('warns with the count for several records that could not be read', async () => {
+    setupFailing(2, 'invalid_record');
+    expect((await screen.findByTestId('unreadable-records')).textContent).toBe(
+      '2 records could not be read.',
+    );
+    expect(screen.queryByTestId('event-card')).toBeNull();
   });
 
   it('shows no warning when every record passes', async () => {

@@ -12,18 +12,29 @@ export interface ProvenanceEventFilter {
   readonly worldId?: string | null;
 }
 
-/** Why a stored record was left out of a list. Only the integrity check produces one today. */
-export type FailedRecordReason = 'hash_mismatch';
+/**
+ * Why a stored record was left out of a list (owner decision 16.11):
+ * - `hash_mismatch`: a provenance event whose content does not match its stored hash.
+ * - `invalid_record`: a row or record that failed validation or decoding.
+ */
+export type FailedRecordReason = 'hash_mismatch' | 'invalid_record';
 
-/** A record that failed its integrity check on load. It is never returned as an event. */
-export interface FailedProvenanceRecord {
-  readonly id: string;
+/**
+ * A record left out of a list. It is never returned as a valid record. `id` is `null` when the row
+ * has no readable id (missing, not a string, or, for cloud rows, not a UUID); the value of an
+ * unreadable id is never echoed.
+ */
+export interface FailedRecord {
+  readonly id: string | null;
   readonly reason: FailedRecordReason;
 }
 
+/** A provenance record left out of a list. */
+export type FailedProvenanceRecord = FailedRecord;
+
 /**
- * A list load (owner decision 16.6): the records that pass the hash check, plus the ids of the
- * records that failed it. A failing record is skipped and flagged, never shown as valid.
+ * A list load (owner decisions 16.6 and 16.11): the records that pass the hash check and decode,
+ * plus the records that did not. A failing record is skipped and flagged, never shown as valid.
  */
 export interface ProvenanceList {
   readonly events: readonly ProvenanceEvent[];
@@ -51,7 +62,8 @@ export interface ProvenanceRepository {
   /**
    * Events in append order, optionally filtered. Every event is checked
    * (`keccak256(canonicalJson) === eventHash`) before it is returned. An event that fails the check
-   * is left out of `events` and listed in `failed`; the call still succeeds.
+   * is left out of `events` and listed in `failed` (`hash_mismatch`), as is a stored row that cannot
+   * be decoded (`invalid_record`); the call still succeeds.
    */
   listEvents(filter?: ProvenanceEventFilter): Promise<Result<ProvenanceList>>;
 

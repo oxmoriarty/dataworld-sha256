@@ -2,7 +2,13 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
-import { makeEvent, makeWorld, runRepositoryContracts } from '../../testing/repository-contract';
+import {
+  makeEvent,
+  makeWorld,
+  runRepositoryContracts,
+  type BadRecordHooks,
+} from '../../testing/repository-contract';
+import type { RepositorySet } from '../../services/repositories';
 import { createSessionStore, sessionActions } from '../../state/session';
 import { createLocalRepositories } from './localRepositories';
 import { openUserDatabase } from './openUserDatabase';
@@ -17,7 +23,34 @@ async function open(factory = new IDBFactory(), now?: () => number) {
   return db;
 }
 
-runRepositoryContracts('local IndexedDB', async () => (await open()).repositories);
+const databases = new WeakMap<RepositorySet, Awaited<ReturnType<typeof open>>['db']>();
+
+async function make(): Promise<RepositorySet> {
+  const { db, repositories } = await open();
+  databases.set(repositories, db);
+  return repositories;
+}
+
+async function damage(
+  set: RepositorySet,
+  store: 'scenarioResults' | 'reports',
+  key: 'result' | 'report',
+  id: string,
+): Promise<void> {
+  const db = databases.get(set);
+  if (!db) throw new Error('unknown set');
+  const raw = (await db.get(store, id)) as Record<string, unknown>;
+  await db.put(store, { ...raw, [key]: { format: 9 } });
+}
+
+// Records damaged in IndexedDB behind the repository's back. An event row is not damaged this way:
+// the local store has no row decoder, so its only failure is the hash check (tested below).
+const hooks: BadRecordHooks = {
+  damageResult: (set, id) => damage(set, 'scenarioResults', 'result', id),
+  damageReport: (set, id) => damage(set, 'reports', 'report', id),
+};
+
+runRepositoryContracts('local IndexedDB', make, hooks);
 
 describe('local IndexedDB specifics', () => {
   it('lists the records that pass the hash check and flags a doctored one', async () => {

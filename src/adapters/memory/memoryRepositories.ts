@@ -243,11 +243,13 @@ function resultRepository(s: State): ScenarioResultRepository {
         return Promise.resolve(err(notFound('scenario', scenarioId)));
       }
       return Promise.resolve(
-        ok(
-          [...s.results.values()]
+        // Records are validated on save and frozen, so none can be unreadable here.
+        ok({
+          results: [...s.results.values()]
             .filter((r) => r.scenarioId === scenarioId)
             .sort(byTimeThenId((r) => r.computedAt)),
-        ),
+          failed: [],
+        }),
       );
     },
   };
@@ -279,11 +281,13 @@ function reportRepository(s: State): ReportRepository {
     listReports: (worldId) => {
       if (!s.worlds.has(worldId)) return Promise.resolve(err(notFound('world', worldId)));
       return Promise.resolve(
-        ok(
-          [...s.reports.values()]
+        // Records are validated on save and frozen, so none can be unreadable here.
+        ok({
+          reports: [...s.reports.values()]
             .filter((r) => r.worldId === worldId)
             .sort(byTimeThenId((r) => r.createdAt)),
-        ),
+          failed: [],
+        }),
       );
     },
   };

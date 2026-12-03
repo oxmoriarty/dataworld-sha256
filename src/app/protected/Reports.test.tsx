@@ -334,8 +334,8 @@ describe('Reports saving', () => {
     const list = await screen.findByTestId('saved-reports');
     const open = await within(list).findByRole('button', { name: /^Open report saved/ });
     const stored = await current().repositories.reports.listReports(world.id);
-    expect(stored.ok && stored.value).toHaveLength(1);
-    expect(stored.ok && stored.value[0]?.report.format).toBe(1);
+    expect(stored.ok && stored.value.reports).toHaveLength(1);
+    expect(stored.ok && stored.value.reports[0]?.report.format).toBe(1);
     await user.click(open);
     expect((await screen.findByTestId('saved-report-note')).textContent).toContain(
       'shown as stored',
@@ -343,6 +343,25 @@ describe('Reports saving', () => {
     expect(screen.getByTestId('report-scenario-id').textContent).not.toBe('');
     await user.click(screen.getByRole('button', { name: 'Close saved report' }));
     expect(await screen.findByTestId('report-downloads')).toBeTruthy();
+  });
+
+  it('warns with the count of saved reports that could not be read and never shows them', async () => {
+    const user = userEvent.setup();
+    await shownRun(true);
+    const repo = current().repositories.reports;
+    const real = repo.listReports.bind(repo);
+    vi.spyOn(repo, 'listReports').mockImplementation(async (worldId) => {
+      const r = await real(worldId);
+      if (!r.ok) return r;
+      const failed = [{ id: null, reason: 'invalid_record' as const }];
+      return { ok: true, value: { reports: r.value.reports, failed } };
+    });
+    await user.click(await screen.findByRole('button', { name: 'Save report' }));
+    const list = await screen.findByTestId('saved-reports');
+    await within(list).findByRole('button', { name: /^Open report saved/ });
+    expect((await within(list).findByTestId('unreadable-reports')).textContent).toBe(
+      '1 saved report could not be read.',
+    );
   });
 
   it('lists saved reports even when no scenario is active', async () => {

@@ -18,6 +18,7 @@ import {
 } from '../../../state';
 import { secondaryButtonClass } from '../../public/FormField';
 import { SAVED_WHERE, saveFailureMessage } from '../../../services/scenarios/savedText';
+import { unreadableResultsText } from '../unreadableWording';
 
 const deps = () => ({ newId: () => crypto.randomUUID(), now: () => Date.now() });
 const NAME_MAX = 120;
@@ -190,13 +191,17 @@ export function SavedScenariosList({
       resultId: v.stored?.id ?? null,
       comparison: v.comparison,
     });
+    const unreadable = v.unreadable > 0 ? ` ${unreadableResultsText(v.unreadable)}` : '';
     setStatus(
       v.comparison === 'mismatch'
         ? {
             kind: 'error',
-            text: 'The stored result of this scenario does not match the result computed now. This is a data problem. The result shown was computed now from the saved disrupted entities and flow types.',
+            text: `The stored result of this scenario does not match the result computed now. This is a data problem. The result shown was computed now from the saved disrupted entities and flow types.${unreadable}`,
           }
-        : { kind: 'ok', text: `Opened ${scenario.name}.` },
+        : {
+            kind: v.unreadable > 0 ? 'error' : 'ok',
+            text: `Opened ${scenario.name}.${unreadable}`,
+          },
     );
   };
 

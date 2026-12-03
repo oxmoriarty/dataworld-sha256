@@ -25,6 +25,7 @@ import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { explorerEntityHref } from '../worlds/entityParam';
 import { provenanceHref } from '../worlds/provenanceParams';
 import { downloadTextFile } from '../worlds/downloadFile';
+import { unreadableReportsText } from './unreadableWording';
 
 /** Rows shown in a report list before the rest is summarised as a count. */
 const LIST_LIMIT = 100;
@@ -482,12 +483,16 @@ function SavedReports({
   const stores = useProtectedStores();
   const [items, setItems] = useState<readonly StoredReport[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [unreadable, setUnreadable] = useState(0);
   useEffect(() => {
     let live = true;
     void stores.repositories.reports.listReports(world.id).then((list) => {
       if (!live) return;
       setFailed(!list.ok);
-      if (list.ok) setItems(list.value);
+      if (list.ok) {
+        setItems(list.value.reports);
+        setUnreadable(list.value.failed.length);
+      }
     });
     return () => {
       live = false;
@@ -502,6 +507,11 @@ function SavedReports({
       <h2 id="saved-reports-title" className="text-lg font-semibold">
         Saved reports
       </h2>
+      {!failed && unreadable > 0 ? (
+        <p role="alert" data-testid="unreadable-reports">
+          {unreadableReportsText(unreadable)}
+        </p>
+      ) : null}
       {failed ? (
         <p role="alert">Saved reports could not be loaded.</p>
       ) : items === null ? (

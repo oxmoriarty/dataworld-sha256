@@ -128,7 +128,7 @@ describe.each(['memory', 'cloud'] as const)('saved scenarios on %s repositories'
     const list = await set.scenarios.listScenarios(w.id);
     expect(list.ok && list.value).toHaveLength(1);
     const results = await set.results.listResults(saved.value.scenario.id);
-    expect(results.ok && results.value).toEqual([]);
+    expect(results.ok && results.value.results).toEqual([]);
     // Opening it computes the result fresh; there is nothing stored to compare with.
     const reopened = await reopenScenario(set, w, saved.value.scenario);
     expect(reopened.ok && reopened.value.comparison).toBe('none');
@@ -157,6 +157,26 @@ describe.each(['memory', 'cloud'] as const)('saved scenarios on %s repositories'
     expect(added.ok).toBe(true);
     const reopened = await reopenScenario(set, w, saved.value.scenario);
     expect(reopened.ok && reopened.value.comparison).toBe('mismatch');
+  });
+
+  it('reopens with the count of stored results that could not be read', async () => {
+    const { set, stored: w } = await repos(kind, world());
+    const run = compute(w, ['b']);
+    const saved = await saveScenario(
+      set,
+      { world: w, name: 'x', disrupted: ['b'], flowTypes: ['flow'], result: run },
+      deps(),
+    );
+    if (!saved.ok) throw new Error('save');
+    const real = set.results.listResults.bind(set.results);
+    const skipped = { id: null, reason: 'invalid_record' as const };
+    set.results.listResults = async (id) => {
+      const r = await real(id);
+      return r.ok ? { ok: true, value: { results: r.value.results, failed: [skipped] } } : r;
+    };
+    const reopened = await reopenScenario(set, w, saved.value.scenario);
+    expect(reopened.ok && reopened.value.unreadable).toBe(1);
+    expect(reopened.ok && reopened.value.comparison).toBe('match');
   });
 
   it('saves a report against a stored result and reopens it identically', async () => {

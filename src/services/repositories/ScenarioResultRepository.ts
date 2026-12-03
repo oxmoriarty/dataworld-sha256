@@ -1,5 +1,12 @@
 import type { StoredScenarioResult } from '../../core/model/types';
 import type { Result } from '../../core/result';
+import type { FailedRecord } from './ProvenanceRepository';
+
+/** A list load (owner decision 16.11): the readable results plus the records that were skipped. */
+export interface ScenarioResultList {
+  readonly results: readonly StoredScenarioResult[];
+  readonly failed: readonly FailedRecord[];
+}
 
 /**
  * Persisted scenario results for one authenticated owner (bound by the factory). Results are
@@ -18,6 +25,10 @@ export interface ScenarioResultRepository {
   /** Errors: `not_found` (resource `scenario_result`). */
   getResult(id: string): Promise<Result<StoredScenarioResult>>;
 
-  /** Results of one scenario, oldest first (`computedAt`, then id). Errors: `not_found` (resource `scenario`). */
-  listResults(scenarioId: string): Promise<Result<readonly StoredScenarioResult[]>>;
+  /**
+   * Results of one scenario, oldest first (`computedAt`, then id). A record that fails validation
+   * or decoding is left out of `results` and listed in `failed` (`invalid_record`); the call still
+   * succeeds. Errors: `not_found` (resource `scenario`).
+   */
+  listResults(scenarioId: string): Promise<Result<ScenarioResultList>>;
 }

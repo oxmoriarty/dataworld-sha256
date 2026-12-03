@@ -156,6 +156,12 @@ export function field(row: unknown, name: string): unknown {
   return isRecord(row) ? ownValue(row, name).value : undefined;
 }
 
+/** The id of a row for a skipped-record report: the UUID, or `null` when it is missing or not a UUID. */
+export function readableId(row: unknown): string | null {
+  const id = field(row, 'id');
+  return isUuid(id) ? id : null;
+}
+
 /** Reads every page of a query. Stops at the first empty page, so a server row cap cannot truncate it. */
 export async function fetchAll(
   ctx: Reporter,

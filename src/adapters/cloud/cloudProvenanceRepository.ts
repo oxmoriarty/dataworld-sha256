@@ -17,7 +17,8 @@
  * repository (`getEvent`, `listEvents`, the stored event returned by `appendEvent`) is checked the
  * same way. For `getEvent` and the stored event of `appendEvent` a mismatch is an `integrity` error
  * and the event is never returned. `listEvents` skips an event that does not verify and lists its
- * id in `failed` (owner decision 16.6); it still fails as a whole for a row the mappers reject.
+ * id in `failed` (`hash_mismatch`, owner decision 16.6). A row the mappers reject is skipped the same
+ * way (`invalid_record`, owner decision 16.11); its id is `null` when it is not a UUID.
  *
  * Reads never change a row. The only requests this repository sends to the three provenance tables
  * are inserts, the deletion of an event (with its children by cascade), reads, and the one receipt
@@ -47,6 +48,7 @@ import {
   field,
   isUuid,
   mapped,
+  readableId,
   rowsOf,
   send,
   type Ctx,
@@ -115,13 +117,14 @@ export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
     return ok(all);
   }
 
+  /** One entry per event row, in row order: the event, or why the row could not be decoded. */
   function assemble(
     eventRows: readonly unknown[],
     txRows: readonly unknown[],
     checkRows: readonly unknown[],
-  ): Result<ProvenanceEvent[]> {
-    // Maps rows to events. A row the mappers reject fails the whole load; the hash check is the
-    // caller's (`getEvent` fails on it, `listEvents` skips and flags).
+  ): { id: string | null; event: Result<ProvenanceEvent> }[] {
+    // Maps rows to events. A row the mappers reject is reported per row: `getEvent` fails on it,
+    // `listEvents` skips and flags it. The hash check is the caller's.
     const group = (rows: readonly unknown[]): Map<string, unknown[]> => {
       const m = new Map<string, unknown[]>();
       for (const r of rows) {
@@ -132,14 +135,13 @@ export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
     };
     const txs = group(txRows);
     const checks = group(checkRows);
-    const out: ProvenanceEvent[] = [];
-    for (const row of eventRows) {
+    return eventRows.map((row) => {
       const id = String(field(row, 'id'));
-      const e = mapped(() => eventFromRows(row, txs.get(id) ?? [], checks.get(id) ?? [], sub), id);
-      if (!e.ok) return e;
-      out.push(e.value);
-    }
-    return ok(out);
+      return {
+        id: readableId(row),
+        event: mapped(() => eventFromRows(row, txs.get(id) ?? [], checks.get(id) ?? [], sub), id),
+      };
+    });
   }
 
   async function loadEvent(id: string): Promise<Result<ProvenanceEvent>> {
@@ -150,10 +152,9 @@ export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
     if (!txs.ok) return txs;
     const checks = await childRows('verification_checks', [id]);
     if (!checks.ok) return checks;
-    const built = assemble([row.value], txs.value, checks.value);
-    if (!built.ok) return built;
-    const first = built.value[0];
-    return first === undefined ? err(notFound('provenance_event', id)) : verified(first);
+    const first = assemble([row.value], txs.value, checks.value)[0];
+    if (first === undefined) return err(notFound('provenance_event', id));
+    return first.event.ok ? verified(first.event.value) : first.event;
   }
 
   async function existingTx(id: string): Promise<Result<{ row: unknown; tx: AnchorTx } | null>> {
@@ -249,13 +250,12 @@ export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
       if (!txs.ok) return txs;
       const checks = await childRows('verification_checks', ids);
       if (!checks.ok) return checks;
-      const built = assemble(rows.value, txs.value, checks.value);
-      if (!built.ok) return built;
       const list: ProvenanceEvent[] = [];
       const failed: FailedProvenanceRecord[] = [];
-      for (const e of built.value) {
-        if (eventHashMatches(e, ctx.keccak256)) list.push(e);
-        else failed.push({ id: e.id, reason: 'hash_mismatch' });
+      for (const { id, event } of assemble(rows.value, txs.value, checks.value)) {
+        if (!event.ok) failed.push({ id, reason: 'invalid_record' });
+        else if (eventHashMatches(event.value, ctx.keccak256)) list.push(event.value);
+        else failed.push({ id: event.value.id, reason: 'hash_mismatch' });
       }
       return ok({ events: list, failed });
     },
