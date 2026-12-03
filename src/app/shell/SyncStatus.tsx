@@ -116,16 +116,53 @@ export function DeletedInCloudNotice() {
               “{name}” was deleted in your account. Changes made on this device are on hold and were
               not sent. Export a backup from Backup &amp; Data to keep it, or discard it here.
             </span>
-            <button
-              type="button"
-              className={secondaryButtonClass}
-              onClick={() => void stores.discardDeletedWorld?.(id)}
-            >
-              Discard this world on this device
-            </button>
+            <DiscardDeletedWorld
+              name={name}
+              onDiscard={() => void stores.discardDeletedWorld?.(id)}
+            />
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** The text of the confirmation step: it names what is lost (R-17.5 AC3). */
+export function discardConfirmText(name: string): string {
+  return `Discard “${name}” on this device? This removes the world and every change made on this device that was not sent. They cannot be recovered unless you exported a backup first. Your account is unaffected.`;
+}
+
+/** Discard is a choice, never a default (R-17.6 AC3): it asks first and says what will be lost. */
+export function DiscardDeletedWorld({ name, onDiscard }: { name: string; onDiscard: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <button
+        type="button"
+        className={secondaryButtonClass}
+        onClick={() => {
+          setConfirming(true);
+        }}
+      >
+        Discard this world on this device
+      </button>
+    );
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2" data-testid="discard-confirm">
+      <span>{discardConfirmText(name)}</span>
+      <button type="button" className={secondaryButtonClass} onClick={onDiscard}>
+        Discard and lose unsent changes
+      </button>
+      <button
+        type="button"
+        className={secondaryButtonClass}
+        onClick={() => {
+          setConfirming(false);
+        }}
+      >
+        Keep it
+      </button>
+    </span>
   );
 }
