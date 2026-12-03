@@ -188,10 +188,13 @@ Everything here is online write-through. There is no outbox until P17.5. A save 
   - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 - [ ] P16.11 Optional original CSV retention and storage consistency: reserve metadata row, upload, mark uploaded, compensating delete on failure, SHA-256 dedupe, download, delete; "Check stored files" reconciliation (own prefix only, grace period, explicit confirmation); world deletion removes objects first.
   - Deps: P16.7, P16.5. Req: R-15.3, R-15.4, R-15.5. Done when: unit tests with a fake Storage for each classification and the grace period; `assertOwnPath` rejects foreign paths; live two-user test shows user A's check never lists or deletes user B's objects; world delete leaves a reported orphan when removal is forced to fail.
+  - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 - [ ] P16.12 World switcher with cloud worlds, "Save a copy of the sample to my account", rename, delete world (with provenance retention warning).
   - Deps: P16.8, P3.7, P6.2. Req: R-2.7 AC8, R-8.9 AC6, R-1.3 AC3. Done when: component tests; delete leaves events listed with no world.
+  - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 - [ ] P16.13 Capacity handling: verify the classifier against real error shapes where obtainable (documentation, recorded responses), capacity message and actions, `app_notices` banner, README runbook with platform limits. No metering and no counters.
   - Deps: P16.7, P16.5. Req: R-14.7, R-14.5 AC3. Done when: tests simulate capacity rejection on upload, event insert and file upload: nothing lost, message correct, no per-user wording; banner shows an `app_notices` row on the project (the owner adds the row in the dashboard); unverified signals are listed in the PR.
+  - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 - [ ] P16.14 Application data deletion: delete scenario/report/event/file; "Delete all my data" (Storage first, then rows); Data and Storage panel and "Account removal" notice in Account. There is no account deletion control, call or function (D2). Every deletion control and message states that the account is unaffected.
   - Deps: P16.11, P16.10, P15.7. Req: R-19.6, R-19.8 AC1 to AC3, R-13.8 AC4. Done when: tests on the project with namespaced test accounts; on-chain notice shown wherever event deletion is offered; wording test fails on text implying that data deletion removes the account; a grep-style check finds no account-deletion call in `src/`.
 - [ ] P16.15 **[GATE]** Stage 2 acceptance: online persistence works end to end (import, save, reload on another browser profile, scenario, report, layout), no outbox exists, offline saves are refused with reasons, access-control suite passes. Review with you.
@@ -311,7 +314,7 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
   - Deps: P11.1, P7.1, P3.4. Req: R-8.1, R-8.3, R-8.4, R-8.5 AC1. Done when: same data with different salts gives different hashes; cross-check against a second Keccak implementation; equal dataset hash from both import modes; hashing works with no wallet and no network.
 - [x] P11.3 Status derivation (pure) over events, transactions, verification checks, including restored-fact capping.
   - Deps: P11.2. Req: R-8.7, R-18.4 AC2. Done when: exhaustive table test; "Verified" text gating test; no path renders a transaction hash or result not read from the wallet, RPC or contract.
-- [ ] P11.4 Provenance UI (protected): create event for an entity, report or dataset without a wallet; payload viewer; status chips; salt warning; save through `ProvenanceRepository` (direct in stage 2, outbox from stage 3); verification bundle export with warning.
+- [x] P11.4 Provenance UI (protected): create event for an entity, report or dataset without a wallet; payload viewer; status chips; salt warning; save through `ProvenanceRepository` (direct in stage 2, outbox from stage 3); verification bundle export with warning.
   - Deps: P11.3, P8.1, P6.2, P16.10. Req: R-7.4, R-8.1 AC1, R-8.4 AC3, R-8.9 AC1, R-10.3 AC3 and AC4, R-5.3 AC2. Done when: event saved and shown as `local`; bundle contains no Supabase identifiers or names; creating records works with no wallet provider present.
 - [x] P11.5 Chain config, public client, read helpers (`getCode`, `getAnchor`), typed errors.
   - Deps: P9.5. Req: R-8.8, R-9.3 AC3. Done when: mocked-client tests for each error; unset address disables anchoring with the right message.
@@ -341,7 +344,7 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 
 ## P13. Testing, error handling, security review (M12)
 
-- [ ] P13.1 Global error boundary and error taxonomy audit; no raw stack traces; logs exclude tokens, passwords, salts, payloads, emails.
+- [x] P13.1 Global error boundary and error taxonomy audit; no raw stack traces; logs exclude tokens, passwords, salts, payloads, emails.
   - Deps: P11.8, P17.8. Req: R-9.3 AC5, R-2.4 AC2, R-19.2 AC3.
 - [ ] P13.2 Playwright E2E suite: register or login, sample flow with request recording; import with errors; keyboard path; offline flows; two-profile sync check; fresh-profile restore; anonymous route denial.
   - Deps: P8.2, P7.7, P17.18, P18.4, P15.9. Req: R-1.1, R-1.5, R-16.3, R-13.2.
