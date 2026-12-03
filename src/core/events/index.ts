@@ -5,3 +5,5 @@ export * from './datasetHash';
 export * from './payloads';
 export * from './createEvent';
 export * from './status';
+export * from './safeJson';
+export * from './verify';
