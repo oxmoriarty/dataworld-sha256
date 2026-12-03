@@ -198,6 +198,7 @@ Everything here is online write-through. There is no outbox until P17.5. A save 
   - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 - [ ] P16.14 Application data deletion: delete scenario/report/event/file; "Delete all my data" (Storage first, then rows); Data and Storage panel and "Account removal" notice in Account. There is no account deletion control, call or function (D2). Every deletion control and message states that the account is unaffected.
   - Deps: P16.11, P16.10, P15.7. Req: R-19.6, R-19.8 AC1 to AC3, R-13.8 AC4. Done when: tests on the project with namespaced test accounts; on-chain notice shown wherever event deletion is offered; wording test fails on text implying that data deletion removes the account; a grep-style check finds no account-deletion call in `src/`.
+  - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 - [ ] P16.15 **[GATE]** Stage 2 acceptance: online persistence works end to end (import, save, reload on another browser profile, scenario, report, layout), no outbox exists, offline saves are refused with reasons, access-control suite passes. Review with you.
   - Deps: P16.9, P16.10, P16.12, P16.13. Req: R-17.8.
 
@@ -268,11 +269,11 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 
 - [x] P18.1 Backup format, builder, validator, checksum (pure `core/backup`), size safeguards and prototype-safe parsing.
   - Deps: P2.1, P11.2. Req: R-18.1 AC1, R-18.2 AC1, R-19.3 AC1. Done when: round-trip tests; checksum corruption detected; hostile file tests.
-- [ ] P18.2 Export UI: from cloud, cache or local drafts, offline capable, pending records marked, size shown, salt warning, "Export all my provenance records".
+- [x] P18.2 Export UI: from cloud, cache or local drafts, offline capable, pending records marked, size shown, salt warning, "Export all my provenance records".
   - Deps: P18.1, P17.3. Req: R-18.1 AC2 to AC4, R-18.2 AC3 and AC4. Done when: component tests; offline export works from cache.
-- [ ] P18.3 Restore flow (protected): validation, preview, integrity checks, dataset hash recomputation, new ids, restored-fact flags, save as local draft that syncs like an import.
+- [x] P18.3 Restore flow (protected): validation, preview, integrity checks, dataset hash recomputation, new ids, restored-fact flags, save as local draft that syncs like an import.
   - Deps: P18.1, P17.3. Req: R-18.3. Done when: fresh-profile restore test after login; restore never overwrites an existing world; hash mismatch warning test; restore without a session is impossible.
-- [ ] P18.4 Provenance guarantees: bundle extraction from a backup verifies against a mocked chain with no other state; restored statuses capped; restore never claims on-chain state; verification after restore performs a contract read.
+- [x] P18.4 Provenance guarantees: bundle extraction from a backup verifies against a mocked chain with no other state; restored statuses capped; restore never claims on-chain state; verification after restore performs a contract read.
   - Deps: P18.3, P12.1. Req: R-18.2 AC2, R-18.4. Done when: tests assert the status cap, historical labelling, and the notice text.
 - [ ] P18.5 Optional cloud backup in `backups`: reserve, upload, mark uploaded, list, download, delete. No count limit.
   - Deps: P18.2, P16.3, P16.11. Req: R-18.5, R-15.2 AC2. Done when: integration tests on the project with two namespaced test accounts incl. cross-user denial; a backup over the platform maximum is refused for cloud save with a reason and still downloadable.
