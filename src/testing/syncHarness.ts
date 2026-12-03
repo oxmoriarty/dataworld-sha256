@@ -11,6 +11,8 @@ import { createCloudPush } from '../adapters/cloud/cloudRepositories';
 import { viemKeccak256 } from '../adapters/chain/keccak';
 import type { RepositorySet } from '../services/repositories';
 import type { CloudPush, LocalSyncStore } from '../services/sync/ports';
+import { createCacheThroughRepositories } from '../services/sync/cacheThrough';
+import { pullOnce, type PullSummary } from '../services/sync/pull';
 import { createSyncRunner, type SyncRunner } from '../services/sync/runner';
 import { createSessionStore, sessionActions, type SessionState } from '../state/session';
 import type { Store } from '../state/store';
@@ -31,6 +33,10 @@ export interface SyncDevice {
   readonly backend: FakeSupabase;
   readonly storage: FakeStorage;
   readonly online: { value: boolean };
+  /** Pulls the cloud into this device's cache. */
+  pull(): Promise<PullSummary>;
+  /** The repositories the app reads through: the device first, the cloud only to fill gaps. */
+  readonly cached: RepositorySet;
 }
 
 export interface SyncDeviceOptions {
@@ -72,6 +78,12 @@ export async function createSyncDevice(options: SyncDeviceOptions = {}): Promise
     isOnline: () => online.value,
     ...(options.now ? { now: options.now } : {}),
   });
+  const cached = createCacheThroughRepositories({
+    local: opened.repositories,
+    cloud: cloud.repositories,
+    sync: () => Promise.resolve(opened.sync),
+    isOnline: () => online.value,
+  });
   return {
     userId,
     session,
@@ -84,5 +96,12 @@ export async function createSyncDevice(options: SyncDeviceOptions = {}): Promise
     backend,
     storage,
     online,
+    cached,
+    pull: () =>
+      pullOnce({
+        local: opened.sync,
+        cloud,
+        ...(options.now ? { now: options.now } : {}),
+      }),
   };
 }

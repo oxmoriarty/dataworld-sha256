@@ -1,0 +1,329 @@
+/**
+ * The cached copy of the user's cloud data (design 5.1, 5.3, 5.4). A pull writes through here;
+ * cache-through reads store what they fetched here. Everything written is clean
+ * (`dirty: false`, `location: 'cache'`). A record with queued operations is never replaced or
+ * removed: the caller says which subjects are pending, and the newer local state wins until its
+ * operations are pushed.
+ */
+import type { IDBPDatabase, IDBPTransaction } from 'idb';
+import { deepEqual } from '../../core/model/immutable';
+import type {
+  ProvenanceEvent,
+  Scenario,
+  StoredLayout,
+  StoredReport,
+  StoredScenarioResult,
+  World,
+  WorldSummary,
+} from '../../core/model/types';
+import type { CachedWorldState, LocalCacheStore } from '../../services/sync/ports';
+import { STORE, type LocalMeta, type StoreName } from './schema';
+
+const CLEAN: LocalMeta = { dirty: false, location: 'cache' };
+const LAST_SYNCED = 'lastSynced';
+
+type Tx = IDBPTransaction<unknown, StoreName[], 'readwrite'>;
+type Rec = Record<string, unknown>;
+
+async function nextSeq(tx: Tx, counter: string): Promise<number> {
+  const meta = tx.objectStore(STORE.meta);
+  const rec = (await meta.get(`seq:${counter}`)) as { value: number } | undefined;
+  const value = (rec?.value ?? 0) + 1;
+  await meta.put({ key: `seq:${counter}`, value });
+  return value;
+}
+
+/** A record is the cloud's if it was confirmed, or the device's if it still is a draft or has queued operations. */
+const isClean = (rec: Rec): boolean => rec.location === 'cache' && rec.dirty === false;
+
+const WORLD_CHILD_STORES = [
+  STORE.entities,
+  STORE.relationships,
+  STORE.scenarios,
+  STORE.scenarioResults,
+  STORE.reports,
+] as const;
+
+function stripMeta(rec: Rec, extra: readonly string[] = []): Rec {
+  const out = { ...rec };
+  for (const k of ['dirty', 'location', 'seq', ...extra]) Reflect.deleteProperty(out, k);
+  return out;
+}
+
+export function createLocalCache(db: IDBPDatabase): LocalCacheStore {
+  const transaction = (stores: StoreName[]): Tx => db.transaction(stores, 'readwrite');
+
+  async function removeScenarioRows(tx: Tx, scenarioId: string, worldId: string): Promise<void> {
+    const results = (await tx
+      .objectStore(STORE.scenarioResults)
+      .index('byWorld')
+      .getAll(worldId)) as Rec[];
+    for (const r of results.filter((x) => x.scenarioId === scenarioId)) {
+      const reports = (await tx
+        .objectStore(STORE.reports)
+        .index('byWorld')
+        .getAll(worldId)) as Rec[];
+      for (const rep of reports.filter((x) => x.scenarioResultId === r.id)) {
+        await tx.objectStore(STORE.reports).delete(rep.id as string);
+      }
+      await tx.objectStore(STORE.scenarioResults).delete(r.id as string);
+    }
+    await tx.objectStore(STORE.scenarios).delete(scenarioId);
+  }
+
+  return {
+    async worldStates() {
+      const tx = db.transaction([STORE.worlds, STORE.entities, STORE.relationships], 'readonly');
+      const worlds = (await tx.objectStore(STORE.worlds).getAll()) as Rec[];
+      const out: CachedWorldState[] = [];
+      for (const w of worlds) {
+        const id = w.id as string;
+        const [entities, relationships] = await Promise.all([
+          tx.objectStore(STORE.entities).index('byWorld').count(id),
+          tx.objectStore(STORE.relationships).index('byWorld').count(id),
+        ]);
+        out.push({
+          id,
+          revision: w.revision as number,
+          location: w.location === 'cache' ? 'cache' : 'draft',
+          contentComplete: entities === w.entityCount && relationships === w.relationshipCount,
+        });
+      }
+      await tx.done;
+      return out;
+    },
+
+    async upsertWorldSummary(summary: WorldSummary) {
+      const tx = transaction([STORE.worlds, STORE.meta]);
+      const store = tx.objectStore(STORE.worlds);
+      const current = (await store.get(summary.id)) as Rec | undefined;
+      let result: 'created' | 'updated' | 'unchanged' = 'unchanged';
+      if (!current) {
+        await store.put({ ...summary, seq: await nextSeq(tx, 'worlds'), ...CLEAN });
+        result = 'created';
+      } else if (isClean(current)) {
+        const next: Rec = { ...summary, seq: current.seq, ...CLEAN };
+        if (!deepEqual(next, current)) {
+          await store.put(next);
+          result = 'updated';
+        }
+      }
+      await tx.done;
+      return result;
+    },
+
+    async putWorldContent(world: World) {
+      const tx = transaction([STORE.worlds, STORE.entities, STORE.relationships]);
+      if ((await tx.objectStore(STORE.worlds).get(world.id)) !== undefined) {
+        const entities = tx.objectStore(STORE.entities);
+        const relationships = tx.objectStore(STORE.relationships);
+        await Promise.all([
+          ...world.entities.map(async (e, index) => {
+            if ((await entities.get([world.id, e.key])) === undefined) {
+              await entities.put({ ...e, worldId: world.id, index, ...CLEAN });
+            }
+          }),
+          ...world.relationships.map(async (r, index) => {
+            if ((await relationships.get([world.id, r.key])) === undefined) {
+              await relationships.put({ ...r, worldId: world.id, index, ...CLEAN });
+            }
+          }),
+        ]);
+      }
+      await tx.done;
+    },
+
+    async removeWorld(worldId: string) {
+      const tx = transaction([...WORLD_CHILD_STORES, STORE.worlds, STORE.layouts, STORE.events]);
+      await tx.objectStore(STORE.worlds).delete(worldId);
+      await tx.objectStore(STORE.layouts).delete(worldId);
+      for (const name of WORLD_CHILD_STORES) {
+        const store = tx.objectStore(name);
+        const keys = await store.index('byWorld').getAllKeys(worldId);
+        for (const key of keys) await store.delete(key);
+      }
+      // Events outlive their world (the cloud sets their world to null).
+      const events = (await tx.objectStore(STORE.events).index('byWorld').getAll(worldId)) as Rec[];
+      for (const e of events) await tx.objectStore(STORE.events).put({ ...e, worldId: null });
+      await tx.done;
+    },
+
+    async applyScenarios(worldId, scenarios: readonly Scenario[], pending) {
+      const tx = transaction([
+        STORE.worlds,
+        STORE.scenarios,
+        STORE.scenarioResults,
+        STORE.reports,
+        STORE.meta,
+      ]);
+      let written = 0;
+      let removed = 0;
+      if ((await tx.objectStore(STORE.worlds).get(worldId)) !== undefined) {
+        const store = tx.objectStore(STORE.scenarios);
+        const local = (await store.index('byWorld').getAll(worldId)) as Rec[];
+        const byId = new Map(local.map((r) => [r.id as string, r]));
+        const seen = new Set<string>();
+        for (const s of scenarios) {
+          seen.add(s.id);
+          if (pending.has(`scenario:${s.id}`)) continue;
+          const current = byId.get(s.id);
+          if (current && isClean(current) && deepEqual(stripMeta(current), s)) {
+            continue;
+          }
+          const seq = current ? (current.seq as number) : await nextSeq(tx, 'scenarios');
+          await store.put({ ...s, seq, ...CLEAN });
+          written += 1;
+        }
+        for (const current of local) {
+          const id = current.id as string;
+          if (seen.has(id) || !isClean(current) || pending.has(`scenario:${id}`)) continue;
+          await removeScenarioRows(tx, id, worldId);
+          removed += 1;
+        }
+      }
+      await tx.done;
+      return { written, removed };
+    },
+
+    async applyLayout(layout: StoredLayout, pending) {
+      const tx = transaction([STORE.worlds, STORE.layouts]);
+      let changed = false;
+      if (
+        (await tx.objectStore(STORE.worlds).get(layout.worldId)) !== undefined &&
+        !pending.has(`layout:${layout.worldId}`) &&
+        layout.revision > 0
+      ) {
+        const store = tx.objectStore(STORE.layouts);
+        const current = (await store.get(layout.worldId)) as Rec | undefined;
+        if (!current || !isClean(current) || !deepEqual(stripMeta(current), layout)) {
+          await store.put({ ...layout, ...CLEAN });
+          changed = true;
+        }
+      }
+      await tx.done;
+      return changed;
+    },
+
+    async applyEvents(events: readonly ProvenanceEvent[], failed, pending, removeMissing) {
+      const tx = transaction([
+        STORE.worlds,
+        STORE.events,
+        STORE.transactions,
+        STORE.verifications,
+        STORE.meta,
+      ]);
+      let written = 0;
+      let removed = 0;
+      const store = tx.objectStore(STORE.events);
+      const txStore = tx.objectStore(STORE.transactions);
+      const checkStore = tx.objectStore(STORE.verifications);
+      const worlds = new Set((await tx.objectStore(STORE.worlds).getAllKeys()) as string[]);
+      const local = (await store.getAll()) as Rec[];
+      const byId = new Map(local.map((r) => [r.id as string, r]));
+      const seen = new Set<string>(failed);
+      for (const event of events) {
+        seen.add(event.id);
+        // An event of a world this device does not hold is kept without a world link until the
+        // world arrives; the cloud row is not changed.
+        const worldId = event.worldId !== null && worlds.has(event.worldId) ? event.worldId : null;
+        const current = byId.get(event.id);
+        if (!current) {
+          const fields: Rec = { ...event };
+          Reflect.deleteProperty(fields, 'transactions');
+          Reflect.deleteProperty(fields, 'verifications');
+          await store.put({
+            ...fields,
+            worldId,
+            seq: await nextSeq(tx, 'events'),
+            ...CLEAN,
+          });
+          written += 1;
+        } else if (isClean(current) && !pending.has(`event:${event.id}`)) {
+          if (current.createdAt !== event.createdAt || current.worldId !== worldId) {
+            await store.put({ ...current, createdAt: event.createdAt, worldId });
+            written += 1;
+          }
+        }
+        // Transactions and checks are append-only facts: union by id. A receipt moves from
+        // pending to terminal and never back.
+        for (const t of event.transactions) {
+          const have = (await txStore.get(t.id)) as Rec | undefined;
+          if (!have) {
+            await txStore.put({
+              ...t,
+              eventId: event.id,
+              seq: await nextSeq(tx, 'transactions'),
+              ...CLEAN,
+            });
+            written += 1;
+          } else if (
+            have.receipt === 'pending' &&
+            t.receipt !== 'pending' &&
+            !pending.has(`tx:${t.id}`)
+          ) {
+            await txStore.put({ ...have, ...t, ...CLEAN });
+            written += 1;
+          }
+        }
+        for (const c of event.verifications) {
+          if ((await checkStore.get(c.id)) === undefined) {
+            await checkStore.put({
+              ...c,
+              eventId: event.id,
+              seq: await nextSeq(tx, 'verifications'),
+              ...CLEAN,
+            });
+            written += 1;
+          }
+        }
+      }
+      for (const current of removeMissing ? local : []) {
+        const id = current.id as string;
+        if (seen.has(id) || !isClean(current) || pending.has(`event:${id}`)) continue;
+        await store.delete(id);
+        for (const child of [txStore, checkStore]) {
+          const keys = await child.index('byEvent').getAllKeys(id);
+          for (const k of keys) await child.delete(k);
+        }
+        removed += 1;
+      }
+      await tx.done;
+      return { written, removed };
+    },
+
+    async putResults(records: readonly StoredScenarioResult[]) {
+      const tx = transaction([STORE.scenarios, STORE.scenarioResults]);
+      for (const r of records) {
+        const scenario = (await tx.objectStore(STORE.scenarios).get(r.scenarioId)) as
+          Rec | undefined;
+        if (scenario?.worldId !== r.worldId) continue;
+        if ((await tx.objectStore(STORE.scenarioResults).get(r.id)) === undefined) {
+          await tx.objectStore(STORE.scenarioResults).put({ ...r, ...CLEAN });
+        }
+      }
+      await tx.done;
+    },
+
+    async putReports(records: readonly StoredReport[]) {
+      const tx = transaction([STORE.scenarioResults, STORE.reports]);
+      for (const r of records) {
+        const result = (await tx.objectStore(STORE.scenarioResults).get(r.scenarioResultId)) as
+          Rec | undefined;
+        if (result?.worldId !== r.worldId) continue;
+        if ((await tx.objectStore(STORE.reports).get(r.id)) === undefined) {
+          await tx.objectStore(STORE.reports).put({ ...r, ...CLEAN });
+        }
+      }
+      await tx.done;
+    },
+
+    async lastSynced() {
+      const rec = (await db.get(STORE.meta, LAST_SYNCED)) as { value?: unknown } | undefined;
+      return typeof rec?.value === 'number' ? rec.value : null;
+    },
+
+    async setLastSynced(at: number) {
+      await db.put(STORE.meta, { key: LAST_SYNCED, value: at });
+    },
+  };
+}

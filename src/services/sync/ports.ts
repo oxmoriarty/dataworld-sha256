@@ -4,7 +4,17 @@
  * over IndexedDB, the cloud side in `adapters/cloud` over the narrow Supabase client. Neither side
  * leaks a database handle or an SDK type into the service.
  */
-import type { Entity, Relationship, StoredLayout, WorldSummary } from '../../core/model/types';
+import type {
+  Entity,
+  ProvenanceEvent,
+  Relationship,
+  Scenario,
+  StoredLayout,
+  StoredReport,
+  StoredScenarioResult,
+  World,
+  WorldSummary,
+} from '../../core/model/types';
 import type { Result } from '../../core/result';
 import type { RepositorySet } from '../repositories';
 import type { StoredFileKind } from '../storage/types';
@@ -36,6 +46,8 @@ export interface OutboxStore {
 /** The device side of a sync run: the outbox, the rows the upload chunks are made of, and cache bookkeeping after a push. */
 export interface LocalSyncStore {
   readonly outbox: OutboxStore;
+  /** The cached copy of cloud data that a pull writes and cache-through reads fill. */
+  readonly cache: LocalCacheStore;
   /** Rows `[index * size, (index + 1) * size)` of the world's entities ordered by key (code units). */
   readEntityChunk(worldId: string, index: number, size: number): Promise<readonly Entity[]>;
   readRelationshipChunk(
@@ -100,4 +112,58 @@ export interface CloudPush {
   readonly repositories: RepositorySet;
   readonly uploads: WorldUploads;
   readonly files: FileOps;
+}
+
+/** What a pull needs to know about a world already on the device. */
+export interface CachedWorldState {
+  readonly id: string;
+  readonly revision: number;
+  /** `cache`: the cloud confirmed it. `draft`: it exists only on this device so far. */
+  readonly location: 'cache' | 'draft';
+  /** Whether every entity and relationship of the summary is stored here. */
+  readonly contentComplete: boolean;
+}
+
+export interface ApplyCounts {
+  readonly written: number;
+  readonly removed: number;
+}
+
+/**
+ * The cache the pull writes (design 5.1, 5.3). Every method writes clean records
+ * (`dirty: false`, `location: 'cache'`) and never overwrites or removes a record that has queued
+ * operations: the caller passes the subjects that are pending (`world:<id>`, `scenario:<id>`,
+ * `layout:<id>`, `event:<id>`, `tx:<id>`, `verification:<id>`) and those records are left alone.
+ */
+export interface LocalCacheStore {
+  worldStates(): Promise<readonly CachedWorldState[]>;
+  /** Stores the summary of a cloud world. Entities and relationships are stored by `putWorldContent`. */
+  upsertWorldSummary(summary: WorldSummary): Promise<'created' | 'updated' | 'unchanged'>;
+  /** Stores the entities and relationships of a world (immutable, fetched once). */
+  putWorldContent(world: World): Promise<void>;
+  /** Removes a world and everything cached under it. Provenance events stay, with no world. */
+  removeWorld(worldId: string): Promise<void>;
+  applyScenarios(
+    worldId: string,
+    scenarios: readonly Scenario[],
+    pending: ReadonlySet<string>,
+  ): Promise<ApplyCounts>;
+  /** Replaces the layout of the world unless it has queued operations. Returns whether it changed. */
+  applyLayout(layout: StoredLayout, pending: ReadonlySet<string>): Promise<boolean>;
+  /**
+   * Merges the cloud's events with their transactions and checks. `failed` ids are cloud records
+   * that did not pass their integrity check: they are not stored, and not treated as deleted.
+   */
+  applyEvents(
+    events: readonly ProvenanceEvent[],
+    failed: readonly string[],
+    pending: ReadonlySet<string>,
+    removeMissing: boolean,
+  ): Promise<ApplyCounts>;
+  /** Stores results and reports that are not on the device yet (they are immutable). */
+  putResults(records: readonly StoredScenarioResult[]): Promise<void>;
+  putReports(records: readonly StoredReport[]): Promise<void>;
+  /** When the last complete pull finished (milliseconds), or null. */
+  lastSynced(): Promise<number | null>;
+  setLastSynced(at: number): Promise<void>;
 }

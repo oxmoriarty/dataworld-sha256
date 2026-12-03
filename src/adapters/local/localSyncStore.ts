@@ -7,6 +7,7 @@ import type { IDBPDatabase } from 'idb';
 import type { Entity, Relationship, StoredLayout, WorldSummary } from '../../core/model/types';
 import type { LocalSyncStore } from '../../services/sync/ports';
 import { toItem, type ItemRecord } from './localRepositories';
+import { createLocalCache } from './localCache';
 import { createOutboxStore } from './outbox';
 import { STORE, type LocalMeta } from './schema';
 
@@ -37,6 +38,7 @@ async function readChunk<T extends Entity | Relationship>(
 export function createLocalSyncStore(db: IDBPDatabase): LocalSyncStore {
   return {
     outbox: createOutboxStore(db),
+    cache: createLocalCache(db),
 
     readEntityChunk: (worldId, index, size) =>
       readChunk<Entity>(db, STORE.entities, worldId, index, size),
