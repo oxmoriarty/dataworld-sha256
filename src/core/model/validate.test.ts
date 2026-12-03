@@ -50,6 +50,40 @@ describe('validateNewWorld', () => {
     ).toBe(true);
   });
 
+  it('limits the serialized attributes of an entity and of a relationship to 8192 bytes (R-2.5 AC3)', () => {
+    const w = makeWorld();
+    const first = <T extends object>(list: readonly T[]): T => {
+      const [head] = list;
+      if (head === undefined) throw new Error('empty list');
+      return head;
+    };
+    // {"k":"..."} is 8 bytes of structure around the value.
+    const atLimit = Object.assign(Object.create(null) as Record<string, string>, {
+      k: 'x'.repeat(8192 - 8),
+    });
+    const over = Object.assign(Object.create(null) as Record<string, string>, {
+      k: 'x'.repeat(8192 - 7),
+    });
+    const withEntity = (attributes: Record<string, string>) =>
+      makeWorld({
+        entities: [{ ...first(w.entities), attributes }, ...w.entities.slice(1)],
+      });
+    const withRelationship = (attributes: Record<string, string>) =>
+      makeWorld({
+        relationships: [{ ...first(w.relationships), attributes }, ...w.relationships.slice(1)],
+      });
+    expect(validateNewWorld(withEntity(atLimit)).ok).toBe(true);
+    expect(fields(validateNewWorld(withEntity(over)))).toEqual(['entities[0].attributes']);
+    expect(validateNewWorld(withRelationship(atLimit)).ok).toBe(true);
+    expect(fields(validateNewWorld(withRelationship(over)))).toEqual([
+      'relationships[0].attributes',
+    ]);
+    // Bytes, not characters: 3-byte characters reach the limit sooner.
+    expect(
+      fields(validateNewWorld(withEntity({ k: '€'.repeat(Math.floor((8192 - 8) / 3) + 1) }))),
+    ).toEqual(['entities[0].attributes']);
+  });
+
   it('rejects duplicate entity and relationship keys and unknown endpoints', () => {
     const w = makeWorld();
     const dupE = makeWorld({

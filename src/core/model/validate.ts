@@ -22,6 +22,8 @@ import type {
 export const NAME_MAX = 120;
 export const DESCRIPTION_MAX = 2000;
 export const KEY_MAX = 200;
+/** Most UTF-8 bytes of one serialized attribute map (compact JSON, keys in code-unit order). */
+export const ATTRIBUTES_MAX_BYTES = 8192;
 export const CHAIN_ID = 84532;
 
 const HEX = /^0x[0-9a-f]+$/;
@@ -101,7 +103,20 @@ function attributes(i: Issues, v: unknown, path: string): void {
     i.add(path, 'must_be_object');
     return;
   }
-  if (Object.values(v).some((x) => typeof x !== 'string')) i.add(path, 'values_must_be_strings');
+  if (Object.values(v).some((x) => typeof x !== 'string')) {
+    i.add(path, 'values_must_be_strings');
+    return;
+  }
+  if (attributesBytes(v as Record<string, string>) > ATTRIBUTES_MAX_BYTES) i.add(path, 'too_large');
+}
+
+/** UTF-8 bytes of the compact JSON form, the same measure the importer uses (R-2.5 AC3). */
+export function attributesBytes(attributes: Readonly<Record<string, string>>): number {
+  const body = Object.keys(attributes)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${JSON.stringify(attributes[k])}`)
+    .join(',');
+  return new TextEncoder().encode(`{${body}}`).length;
 }
 
 function uniqueKeys(i: Issues, list: readonly unknown[], path: string): Set<string> {

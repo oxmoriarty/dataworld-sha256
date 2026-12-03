@@ -4,6 +4,7 @@
  * point and the caller is told, so it can warn.
  */
 import { createAttributes } from '../model/serialize';
+import { attributesBytes } from '../model/validate';
 import type { Attributes } from '../model/types';
 import { MAX_ATTRIBUTES_BYTES, MAX_CELL_CHARS, MAX_KEY_CHARS } from './limits';
 
@@ -115,11 +116,7 @@ export function assignRelationshipKeys(triples: readonly RelationshipTriple[]): 
  * design 4.2) must measure, so the 8192 boundary here is the one in R-2.5 AC3.
  */
 export function attributesSizeBytes(attributes: Attributes): number {
-  const body = Object.keys(attributes)
-    .sort()
-    .map((k) => `${JSON.stringify(k)}:${JSON.stringify(attributes[k])}`)
-    .join(',');
-  return new TextEncoder().encode(`{${body}}`).length;
+  return attributesBytes(attributes);
 }
 
 export function attributesTooLarge(attributes: Attributes): boolean {
