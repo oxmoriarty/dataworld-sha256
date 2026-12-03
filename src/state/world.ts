@@ -19,10 +19,17 @@ export interface WorldState {
   readonly worlds: readonly WorldListItem[];
   readonly activeWorldId: string | null;
   readonly status: LoadStatus;
+  /** Counts every `selectWorld` call, so choosing the selected world again is observable (design 16.13). */
+  readonly selections: number;
 }
 
 export function createWorldStore(): Store<WorldState> {
-  return createStore<WorldState>({ worlds: [], activeWorldId: null, status: 'idle' });
+  return createStore<WorldState>({
+    worlds: [],
+    activeWorldId: null,
+    status: 'idle',
+    selections: 0,
+  });
 }
 
 export const worldActions = {
@@ -65,10 +72,15 @@ export const worldActions = {
       worlds: s.worlds.map((w) => (w.summary.id === summary.id ? { ...w, summary } : w)),
     }));
   },
-  /** Selects a listed world. An id that is not listed is ignored, so the selection stays valid. */
+  /**
+   * Selects a listed world. An id that is not listed is ignored, so the selection stays valid.
+   * Selecting the world that is already selected still counts, so a failed load can be retried.
+   */
   selectWorld: (store: Store<WorldState>, id: string): void => {
     store.setState((s) =>
-      s.worlds.some((w) => w.summary.id === id) ? { ...s, activeWorldId: id } : s,
+      s.worlds.some((w) => w.summary.id === id)
+        ? { ...s, activeWorldId: id, selections: s.selections + 1 }
+        : s,
     );
   },
   /** Drops a world that is gone. Clears the selection if it pointed at it. */

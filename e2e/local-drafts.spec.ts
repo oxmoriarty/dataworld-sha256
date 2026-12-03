@@ -381,8 +381,8 @@ test('a moved node stays moved after a reload, and Reset layout is saved too', a
  *    and the page makes no request at all (a request listener on the page sees none, and the test
  *    server received none).
  * 4. Opening the Scenario Lab offline needs the world from the cloud: it says the world could not
- *    be loaded, still with no request. Back online, after a reload, selecting the world loads it,
- *    and the Scenario Lab and the Report view work.
+ *    be loaded, still with no request. Back online, selecting the same world again retries the
+ *    read and loads it, and the Scenario Lab and the Report view work.
  * The route chunks are loaded before going offline, because the test has no service worker, so a
  * chunk first requested offline would fail. That is a limit of the test, not of the app.
  */
@@ -445,10 +445,8 @@ test('a saved cloud world: the open Explorer works offline with no requests, oth
   expect(requests.slice(offlineFrom)).toEqual([]);
   expect(site.requests.length).toBe(served);
 
-  // Back online, a reload and selecting the world again load it from the cloud. (Selecting the
-  // already selected world does not retry the failed read; that is reported as an open question.)
+  // Back online, selecting the same world again retries the failed read (design 16.13).
   await context.setOffline(false);
-  await page.reload();
   await page.getByRole('button', { name: /^World:/ }).click();
   await page
     .getByRole('list', { name: 'Worlds' })

@@ -251,6 +251,69 @@ describe('world switcher', () => {
     spy.mockRestore();
   });
 
+  it('retries the read when the same world is selected again after a failed load', async () => {
+    setup();
+    await add(base);
+    await screen.findByText(/entities,/);
+    const real = current().repositories.worlds.getWorld.bind(current().repositories.worlds);
+    const spy = vi.spyOn(current().repositories.worlds, 'getWorld').mockResolvedValueOnce({
+      ok: false,
+      error: { kind: 'unavailable', message: 'down' },
+    } as never);
+    await add({ ...base, id: 'w3', name: 'Gamma world' });
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Could not load this world');
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockImplementation(real);
+    // Selecting the same world again reads it again.
+    act(() => {
+      worldActions.selectWorld(current().world, 'w3');
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+    await screen.findByText(/entities,/);
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
+  });
+
+  it('keeps showing the error when the retry fails too, and retries again on the next selection', async () => {
+    setup();
+    await add(base);
+    const down = { ok: false, error: { kind: 'unavailable', message: 'down' } } as never;
+    const spy = vi.spyOn(current().repositories.worlds, 'getWorld').mockResolvedValue(down);
+    await add({ ...base, id: 'w3', name: 'Gamma world' });
+    await screen.findByRole('alert');
+    act(() => {
+      worldActions.selectWorld(current().world, 'w3');
+    });
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(2);
+    });
+    await screen.findByRole('alert');
+    act(() => {
+      worldActions.selectWorld(current().world, 'w3');
+    });
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(3);
+    });
+    spy.mockRestore();
+  });
+
+  it('does not read a loaded world again when it is selected again', async () => {
+    setup();
+    await add(base);
+    await screen.findByText(/entities,/);
+    const spy = vi.spyOn(current().repositories.worlds, 'getWorld');
+    act(() => {
+      worldActions.selectWorld(current().world, 'w1');
+    });
+    await screen.findByText(/entities,/);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
   it('clears an active id that has no list entry', async () => {
     setup();
     act(() => {

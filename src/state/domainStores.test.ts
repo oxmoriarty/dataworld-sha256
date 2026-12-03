@@ -29,7 +29,12 @@ describe('session store', () => {
 describe('world store', () => {
   it('starts idle and applies actions', () => {
     const store = createWorldStore();
-    expect(store.getState()).toEqual({ worlds: [], activeWorldId: null, status: 'idle' });
+    expect(store.getState()).toEqual({
+      worlds: [],
+      activeWorldId: null,
+      status: 'idle',
+      selections: 0,
+    });
     worldActions.setStatus(store, 'loading');
     expect(store.getState().status).toBe('loading');
     const summary = { id: 'w1' } as WorldSummary;
@@ -38,6 +43,15 @@ describe('world store', () => {
     expect(store.getState().worlds[0]?.location).toBe('sample');
     worldActions.setActiveWorld(store, 'w1');
     expect(store.getState().activeWorldId).toBe('w1');
+  });
+
+  it('counts each selection of a listed world, the selected one included, and ignores unlisted ids', () => {
+    const store = createWorldStore();
+    worldActions.setWorlds(store, [{ summary: { id: 'w1' } as WorldSummary, location: 'sample' }]);
+    worldActions.selectWorld(store, 'w1');
+    worldActions.selectWorld(store, 'w1');
+    worldActions.selectWorld(store, 'nope');
+    expect(store.getState()).toMatchObject({ activeWorldId: 'w1', selections: 2 });
   });
 
   it('mergeWorlds marks an idle store ready and keeps a loading or error status', () => {
