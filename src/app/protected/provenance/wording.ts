@@ -1,0 +1,28 @@
+import type { EventType } from '../../../core/events';
+import type { ProvenanceStorage } from '../../../state';
+
+export const TYPE_LABEL: Readonly<Record<EventType, string>> = {
+  scenario_report: 'Scenario report',
+  entity_state_change: 'Entity state change',
+  dataset_snapshot: 'Dataset snapshot',
+};
+
+export const SALT_WARNING =
+  'The salt is a private random value inside this record. It is what lets anyone who holds the verification bundle check the record, so keep it private until you decide to share it. If this record and every export of it are gone, an anchor of it can no longer be verified.';
+
+export const BUNDLE_WARNING =
+  'The bundle contains the private salt and the full payload of this record, including the entity keys and counts in it. Anyone who has the file can read them and check the record. Share it deliberately. It contains no account details, world id or names.';
+
+/** Where a record was saved. "Saved to your account" is used only when the cloud confirmed it. */
+export const SAVED_TEXT: Readonly<Record<ProvenanceStorage, string>> = {
+  cloud: 'Saved to your account.',
+  device: 'Saved on this device. It is not in your account or the cloud.',
+  session:
+    'Kept for this session only. It is not saved anywhere and disappears when you sign out or reload.',
+};
+
+export const STORAGE_NOTE: Readonly<Record<ProvenanceStorage, string>> = {
+  cloud: 'Records are saved to your account.',
+  device: 'Records are saved on this device only, not in your account or the cloud.',
+  session: 'Records are kept for this session only and disappear when you sign out or reload.',
+};

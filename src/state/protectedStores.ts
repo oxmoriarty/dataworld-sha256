@@ -14,6 +14,13 @@ import { createViewStore } from './view';
 import { createWalletStore } from './wallet';
 import { createWorldStore, worldActions } from './world';
 
+/**
+ * Where saved provenance records live, so the UI words a save truthfully: `cloud` (the cloud
+ * repository confirmed it), `device` (the user's database on this device) or `session` (memory
+ * only, lost on logout or reload).
+ */
+export type ProvenanceStorage = 'cloud' | 'device' | 'session';
+
 /** Stores that exist only while a user is signed in. */
 export interface ProtectedStores {
   readonly userId: string;
@@ -24,6 +31,8 @@ export interface ProtectedStores {
    * on logout or user change. Cloud storage arrives with P16.7.
    */
   readonly repositories: RepositorySet;
+  /** Where `repositories.provenance` keeps records. */
+  readonly provenanceStorage: ProvenanceStorage;
   /** Cloud file services. `null` unless the app runs with cloud storage switched on. */
   readonly cloud: CloudServices | null;
   /** Lists the cloud worlds again into the world store. `null` unless cloud worlds are on. */
@@ -48,11 +57,13 @@ export function createProtectedStores(
     readonly cloud?: CloudServices;
     readonly reloadCloudWorlds?: () => Promise<boolean>;
     readonly capacity?: Store<CapacityState>;
+    readonly provenanceStorage?: ProvenanceStorage;
   } = {},
 ): ProtectedStores {
   const cloud = extras.cloud ?? null;
   const reloadCloudWorlds = extras.reloadCloudWorlds ?? null;
   const capacity = extras.capacity ?? createCapacityStore();
+  const provenanceStorage = extras.provenanceStorage ?? 'session';
   const world = createWorldStore();
   const scenario = createScenarioStore();
   const view = createViewStore();
@@ -71,6 +82,7 @@ export function createProtectedStores(
   return {
     userId,
     repositories,
+    provenanceStorage,
     cloud,
     reloadCloudWorlds,
     capacity,
@@ -106,6 +118,7 @@ export function createPersistentStores(
           localData.releaseRepositories(repositories);
         }
       : undefined,
+    { provenanceStorage: repositories ? 'device' : 'session' },
   );
   if (repositories) void listLocalWorlds(stores);
   return stores;
@@ -151,6 +164,7 @@ export function createCloudStores(userId: string, backend: CloudBackend): Protec
     cloud: cloud.services,
     reloadCloudWorlds: reload,
     capacity,
+    provenanceStorage: 'cloud',
   });
   void reload();
   return stores;

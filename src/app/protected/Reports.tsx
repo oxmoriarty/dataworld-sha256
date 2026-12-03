@@ -16,6 +16,7 @@ import { GlossaryTerm } from '../worlds/GlossaryTerm';
 import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
 import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { explorerEntityHref } from '../worlds/entityParam';
+import { provenanceHref } from '../worlds/provenanceParams';
 import { downloadTextFile } from '../worlds/downloadFile';
 
 /** Rows shown in a report list before the rest is summarised as a count. */
@@ -361,6 +362,9 @@ function ReportPanel({ world, run }: { world: World; run: ActiveScenarioRun }) {
         >
           Download Markdown
         </button>
+        <Link to={provenanceHref('scenario_report')} className={secondaryButtonClass}>
+          Create provenance record from this report
+        </Link>
       </div>
       <ReportBody report={report} names={names} />
     </>

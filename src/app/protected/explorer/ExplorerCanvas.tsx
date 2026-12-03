@@ -40,7 +40,8 @@ import type { World } from '../../../core/model/types';
 import type { Result } from '../../../core/result';
 import type { ScenarioResult } from '../../../core/simulation';
 import type { LayoutRepository } from '../../../services/repositories';
-import { useLocation } from '../../router/history';
+import { navigate, useLocation } from '../../router/history';
+import { provenanceHref } from '../../worlds/provenanceParams';
 import { EntityInspector } from '../inspector/EntityInspector';
 import { buildInspectorModel } from '../inspector/inspectorModel';
 import { EntityNode } from './EntityNode';
@@ -618,6 +619,9 @@ function ExplorerCanvasInner({
           model={inspectorModel}
           onSelect={onChoose}
           isHidden={(k) => !visibleKeys.has(k)}
+          onCreateProvenanceRecord={(key) => {
+            navigate(provenanceHref('entity_state_change', key));
+          }}
         />
       </div>
     </TypeStylesContext.Provider>

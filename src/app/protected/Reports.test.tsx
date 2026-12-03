@@ -195,6 +195,14 @@ describe('Reports view', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
+  it('offers a provenance record for the shown report', async () => {
+    await shown();
+    const link = screen.getByRole('link', {
+      name: 'Create provenance record from this report',
+    });
+    expect(link.getAttribute('href')).toBe('/app/provenance?new=scenario_report');
+  });
+
   it('keeps the generation time stable across re-renders of the same run', async () => {
     const report = await shown();
     const first = within(report).getByTestId('report-generated').textContent;
