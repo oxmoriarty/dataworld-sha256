@@ -36,9 +36,8 @@ Related files: `docs/migrations.md` (review checklist, application log, free-pla
 P15.8 is owned by the owner and has not been completed. P16.5 depends on it (`tasks.md`: Deps
 P16.4, P16.16, P15.8). Nothing here assumes the project exists. Complete this section first.
 
-`docs/auth-configuration.md`, which P15.8 names as the configuration checklist, does **not exist
-in the repository at the time of writing**. Use `tasks.md` P15.8 and `design.md` 3.5.2 and 5.13
-until it exists.
+`docs/auth-configuration.md` is the P15.8 configuration checklist (placeholders only, not yet
+filled in). Use it for the Auth settings, and `design.md` 3.5.2 and 5.13 for background.
 
 ### 2.1 Tools on the owner machine
 
@@ -68,7 +67,7 @@ wording of the create form). Create the project in the Supabase Dashboard and re
 ### 2.3 Settings the app and the suite expect
 
 Record each result (done, value, date) in your own notes. Record non-secret facts in
-`docs/auth-configuration.md` when it exists.
+`docs/auth-configuration.md`.
 
 | Setting                           | Expected value                                                                                                                | Where                                                                 | Status of the instruction                                                                                                                                                        |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
