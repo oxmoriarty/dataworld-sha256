@@ -107,7 +107,7 @@ describe('Data and Storage panel', () => {
     expect(box.getByRole<HTMLButtonElement>('button', { name: 'Export backup' }).disabled).toBe(
       true,
     );
-    expect(box.getByText(/Backup export is not available in this version yet/)).toBeTruthy();
+    expect(box.getByText(/Backups are exported one world at a time/)).toBeTruthy();
     await s.user.click(box.getByRole('button', { name: 'Cancel' }));
     expect(await names(s.factory)).toEqual(['dataworld:A']);
     await s.user.click(screen.getByRole('button', { name: 'Clear local data' }));

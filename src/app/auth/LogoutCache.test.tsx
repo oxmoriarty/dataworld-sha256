@@ -130,7 +130,7 @@ describe('logout and the local cache', () => {
       const exportButton = box.getByRole<HTMLButtonElement>('button', { name: 'Export backup' });
       expect(exportButton.disabled).toBe(true);
       expect(exportButton.getAttribute('aria-describedby')).toBeTruthy();
-      expect(box.getByText(/Backup export is not available in this version yet/)).toBeTruthy();
+      expect(box.getByText(/Backups are exported one world at a time/)).toBeTruthy();
       expect(box.getByRole('link', { name: 'Backup & Data' }).getAttribute('href')).toBe(
         '/app/backup',
       );
@@ -186,7 +186,7 @@ describe('logout and the local cache', () => {
         expect(box.getByRole<HTMLButtonElement>('button', { name: 'Export backup' }).disabled).toBe(
           true,
         );
-        expect(box.getByText(/Backup export is not available in this version yet/)).toBeTruthy();
+        expect(box.getByText(/Backups are exported one world at a time/)).toBeTruthy();
         await s.user.click(box.getByRole('button', { name: 'Sign out and keep data' }));
         await waitFor(() => {
           expect(s.logout).toHaveBeenCalledOnce();

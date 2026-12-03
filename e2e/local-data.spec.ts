@@ -82,7 +82,9 @@ test('a non-empty outbox warns and offers a disabled Export backup', async ({ pa
   const box = dialog(page);
   await expect(box.getByText(/not synced to the cloud yet/)).toBeVisible();
   await expect(box.getByRole('button', { name: 'Export backup' })).toBeDisabled();
-  await expect(box.getByText('Backup export is not available in this version yet.')).toBeVisible();
+  await expect(
+    box.getByText('Backups are exported one world at a time, not from here.'),
+  ).toBeVisible();
   await box.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
   expect(await databases(page)).toEqual(['dataworld:e2e-user']);

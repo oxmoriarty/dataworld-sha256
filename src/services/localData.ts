@@ -53,14 +53,14 @@ export interface StorageInfo {
 
 export type PersistenceOutcome = 'granted' | 'denied' | 'unsupported';
 
-/** Backup export arrives with P18. Until then the UI shows the action disabled with the reason. */
+/** Backup export lives on the Backup & Data page (P18.2). Here the action stays disabled with that reason. */
 export type BackupExportCapability =
   | { readonly available: true; readonly run: () => void | Promise<void> }
   | { readonly available: false; readonly reason: string };
 
 export const BACKUP_EXPORT_UNAVAILABLE: BackupExportCapability = {
   available: false,
-  reason: 'Backup export is not available in this version yet.',
+  reason: 'Backups are exported one world at a time, not from here.',
 };
 
 export interface LocalDataService {
