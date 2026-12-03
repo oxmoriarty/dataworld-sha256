@@ -1,0 +1,33 @@
+{
+  "name": "data-world-contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hardhat 3 workspace for the ProvenanceRegistry contract. Not imported by the app.",
+  "engines": {
+    "node": ">=22.12.0 <23"
+  },
+  "scripts": {
+    "build": "hardhat build",
+    "typecheck": "tsc --noEmit",
+    "test": "hardhat test nodejs",
+    "export-abi": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/export-abi.ts",
+    "check-abi": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/export-abi.ts --check"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-ignition": "3.1.10",
+    "@nomicfoundation/hardhat-ignition-viem": "3.1.6",
+    "@nomicfoundation/hardhat-keystore": "3.1.3",
+    "@nomicfoundation/hardhat-network-helpers": "3.0.12",
+    "@nomicfoundation/hardhat-node-test-runner": "3.1.3",
+    "@nomicfoundation/hardhat-toolbox-viem": "5.0.7",
+    "@nomicfoundation/hardhat-verify": "3.1.5",
+    "@nomicfoundation/hardhat-viem": "3.1.0",
+    "@nomicfoundation/hardhat-viem-assertions": "3.1.5",
+    "@nomicfoundation/ignition-core": "3.1.12",
+    "@types/node": "22.20.7",
+    "hardhat": "3.24.0",
+    "typescript": "6.0.3",
+    "viem": "2.58.8"
+  }
+}

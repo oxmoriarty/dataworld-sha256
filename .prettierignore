@@ -7,3 +7,12 @@ package-lock.json
 test-results
 playwright-report
 src/core/report/__snapshots__
+
+# contracts/ workspace build output, dependencies and local state
+contracts/node_modules
+contracts/artifacts
+contracts/cache
+contracts/types
+contracts/ignition/deployments
+contracts/package-lock.json
+.hh-home

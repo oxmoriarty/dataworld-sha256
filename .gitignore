@@ -10,3 +10,14 @@ dist-e2e
 .access-control-runs
 test-results
 playwright-report
+
+# Local Hardhat/XDG state used when running tools in a restricted sandbox.
+.hh-home
+
+# contracts/ workspace: dependencies, build output, generated types and local deployments.
+# contracts/.env is already covered by the `.env*` rule above and must never be committed.
+contracts/node_modules
+contracts/artifacts
+contracts/cache
+contracts/types
+contracts/ignition/deployments
