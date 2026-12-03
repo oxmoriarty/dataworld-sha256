@@ -20,10 +20,14 @@ in the Provenance route chunk or the entry chunk.
 ## Where a record was saved
 
 `ProtectedStores.provenanceStorage` says which repository holds records, and the page words a save to
-match: `cloud` (every real build): "Saved to your account."; `device` (IndexedDB): "Saved on
-this device. It is not in your account or the cloud."; `session` (no storage): "Kept for this session
-only." In cloud mode a world that exists only in this session (the sample) cannot get records, because
-the cloud has no such world. There is no outbox yet (stage 3).
+match: `device-sync` (every real build, sync stage 3): "Saved on this device, will sync to your
+account."; `cloud` (write-through stores used in unit tests): "Saved to your account."; `device`
+(IndexedDB, never sent): "Saved on this device. It is not in your account or the cloud."; `session`
+(no storage): "Kept for this session only." "Saved to your account" is used only where the cloud
+confirmed the write before the call returned. A record saved on this device goes through the outbox
+(`event.insert`, `tx.insert`, `tx.update_receipt`, `verification.insert`, `event.delete`). A world
+that exists only in this session (the sample) cannot get records, because the cloud has no such
+world.
 
 ## Bundle export
 

@@ -266,9 +266,10 @@ on logout are P17.2.
   confirmation). Logout goes through `AppSession.logout`, which calls the session controller and
   then announces the sign-out to other tabs.
 - `SessionBanner` explains `authenticated-offline`: "You are offline" or "Cloud unavailable"
-  (`cloudUnavailable`). The user stays signed in. In stage 2 the text says that saving needs a
-  connection and that what is already open stays viewable; it does not promise a copy on the device
-  (design 16.12). Reword it when the sync stages land.
+  (`cloudUnavailable`). The user stays signed in. With device sync (stage 3) the text says that
+  changes are saved on this device and will sync, that worlds already on the device stay available,
+  that a world that is not on the device cannot be opened, and when the last sync was. Without
+  device sync it still says that saving needs a connection (design 16.12).
 - `src/app/auth/crossTab.ts` broadcasts `{ type: 'signed_out' }` on a `BroadcastChannel`
   (`dw-auth`). It carries no user id, email, token or password. A receiving tab calls
   `controller.signedOutElsewhere()`, which never announces again. Without `BroadcastChannel` it

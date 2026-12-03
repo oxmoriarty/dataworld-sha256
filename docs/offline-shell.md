@@ -100,8 +100,8 @@ work first." with **Update now** and **Later**. Only **Update now** sends `dw/sk
 the page reloads once, after the new worker takes control, and only because the user asked.
 **Later** hides the banner for that page load. Nothing reloads in the background. Install and
 activation do not touch the open page. The first install claims the page without a reload.
-Blocking the update while the outbox has work in progress (R-16.1 AC3) arrives with the outbox
-(P17); today there is no outbox.
+Blocking the update while the outbox has work in progress (R-16.1 AC3) is not built yet. The
+outbox exists since P17.5, and the update prompt already says to save your work first.
 
 ## Cache lifecycle and cleanup
 
@@ -144,7 +144,7 @@ Mutation checks: making every window count as authenticated fails tests 3 and 4;
   message the app sends. In the app, `ServiceWorkerUi` derives that flag from the session store.
 - The runtime-cache gate is in worker memory and a window announces itself; a restarted worker
   does not cache until the window announces again.
-- Logout with purge deletes the `dw-runtime-*` caches from the page (P17.2); "keep" and "Clear local data" leave them. The session flag sent to the worker turns false when the session ends. No outbox runner, sync or session persistence yet.
+- Logout with purge deletes the `dw-runtime-*` caches from the page (P17.2); "keep" and "Clear local data" leave them. The session flag sent to the worker turns false when the session ends. The outbox runner and the pull run in the page (sync stage 3, `docs/cloud-mode.md`), not in the worker; there is no background sync and no session persistence.
 - Protected bundles and samples are not available offline until an authenticated online load of
   the current version has happened. After an update they must be loaded again.
 - Service workers require HTTPS or localhost. The worker is registered in production builds only.

@@ -1090,7 +1090,7 @@ Core graph and simulation work is never blocked by infrastructure that needs you
 
 These decisions were made by the owner after Revision 4 was approved. They take precedence over any earlier text they contradict.
 
-1. **Cloud mode is always on.** Signed-in users' worlds are saved to Supabase. There is no build switch to turn cloud saving off (the interim `VITE_CLOUD_WORLDS` switch is removed). Until the sync stages (P17.5 onwards) land, cloud saving is the stage 2 write-through described in 5.12: no device copy, no offline saves, failed saves reported and not queued. After sync, every world is kept on the device and synced to Supabase. Automated tests use the in-repo fake backend.
+1. **Cloud mode is always on.** Signed-in users' worlds are saved to Supabase. There is no build switch to turn cloud saving off (the interim `VITE_CLOUD_WORLDS` switch is removed). Stage 3 (P17.5 to P17.7) is active: every world is kept on the device and synced to Supabase. Writes go to the device and queue outbox operations, offline saves are accepted, and a save is shown as "Saved on this device, will sync" until the push succeeded. The stage 2 write-through described in 5.12 remains only as the fallback of `createCloudStores` for tests that mount without a local data service. Automated tests use the in-repo fake backend.
 2. **The sample world** stays session-only in cloud mode; provenance records are not offered for it (the form is disabled with a reason). "Save a copy of the sample to my account" creates a cloud world that does take records.
 3. **Inspector record creation (R-5.3 AC2)** opens the provenance form prefilled with the entity. The user picks the previous and new state and presses "Create record". There is no one-click creation, because the states are part of the hash.
 4. **No contract override in the verifier.** A bundle naming a contract other than the configured one is rejected with a reason (R-10.1 AC1 allows an override; none is offered).
@@ -1108,7 +1108,7 @@ These decisions were made by the owner after Revision 4 was approved. They take 
 9. **Layout positions in backups are rounded to whole numbers** (the checksum uses the integer-only canonical JSON). The builder reports a position outside the safe integer range as a named per-node `out_of_range` issue, not a generic checksum failure. The validator rejects fractional positions.
 10. **`exportedAt` is epoch milliseconds**, like the model's other times. Event `createdAt` stays as stored.
 11. **Skip and flag applies to every list load**, not only provenance hash mismatches: provenance rows the mappers reject, and saved scenario results and reports that fail validation or decoding, are left out of the list and reported with their id and a reason. A rejected record is never shown as valid.
-12. **Offline banner wording** must not promise device copies before sync exists; in stage 2 it says that saving needs a connection.
+12. **Offline banner wording** must not promise device copies before sync exists; in stage 2 it says that saving needs a connection. With stage 3 active the banner says that changes are saved on this device and will sync, and shows the last synced time.
 13. **Re-selecting a world after a failed load retries the load.**
 14. **Precache size:** the startup precache includes the cloud builder and the chain library (about 340 kB more). Accepted for now; trimming it is a later optimisation.
 

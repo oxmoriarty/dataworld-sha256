@@ -8,26 +8,51 @@ live checks are in [pending-live-checks.md](pending-live-checks.md).
 
 Owner decision, design 16 item 1: a signed-in user's worlds are saved to Supabase. There is no build
 switch, no run-time toggle and no per-user choice (the interim `VITE_CLOUD_WORLDS` variable was
-removed). Until the sync stages (P17.5 onward) exist, saving is the stage 2 write-through of design
-5.12:
+removed). Sync stage 3 (design 5.12) is active: every world is kept on the device and synced to
+Supabase.
 
-- **Worlds are cloud-only.** An import is saved by `createWorld` on the cloud repository. A failed
-  save is reported and the import stays on screen; nothing is queued and no copy is kept on this
-  device. Offline, saving is refused with a reason. After sync, every world will also be kept on the
-  device and synced.
+- **Writes go to the device first.** An import, a rename, a scenario, a layout move, a saved result
+  or report and a provenance record are written to the user's IndexedDB database
+  (`src/adapters/local`). In the same transaction an operation is added to the outbox (design 5.2).
+  Saving works offline.
+- **The runner sends the outbox.** `src/state/syncController.ts` runs the single-tab runner
+  (`src/services/sync/runner.ts`) at login, when the browser comes back online, about half a second
+  after a local change, and on "Sync now" in the header. Each operation is idempotent and goes through
+  the cloud repositories and the upload steps in `src/adapters/cloud` (`cloudWorldUploads.ts`,
+  `cloudFileOps.ts`). An operation whose `userId` is not the session user is quarantined, never run.
+  An unreachable cloud leaves the operation queued. Any other failure marks the operation `failed`,
+  keeps it, and holds back only the operations that depend on it. Retry, backoff, the capacity and
+  auth states and the conflict dialogs are later stages (P17.11 onward).
+- **A pull follows the push.** `src/services/sync/pull.ts` lists the cloud's worlds, stores new and
+  changed ones, downloads a world's entities and relationships once (the dataset hash is checked),
+  merges scenarios, layouts and provenance records, and never replaces a record that has queued
+  operations. A world deleted in the cloud is removed from the device. If it still has queued
+  operations they are held (`blocked`, `deleted_in_cloud`) and the header offers "Discard this world
+  on this device"; Backup & Data can still export it.
+- **Reads come from the device.** `src/services/sync/cacheThrough.ts`: a world stored on the device
+  opens offline. A world the cloud has but the device has not downloaded yet is fetched when
+  online; offline it says it is not on this device. Results and reports are immutable and are
+  fetched when their scenario or world is opened.
+- **What the UI says.** A saved world shows "Saved on this device, will sync" until its upload has
+  been confirmed, then "Cloud: synced". Records and scenarios say "Saved on this device, will sync to
+  your account." "Saved to your account" is shown only where the cloud confirmed the write before
+  the call returned (the stage 2 stores used in unit tests). The header chip shows pending changes,
+  offline, cloud unavailable, needs attention, or "Sync: synced" after a complete pull with an empty
+  queue.
+- **Exceptions that need a connection.** Deleting a saved report (there is no queued report
+  deletion in the closed operation set), keeping original CSV files and deleting a world that has
+  kept files (Storage), "Delete all my data" and "Check stored files". Each one reaches the cloud
+  directly.
 - **The sample stays in this session.** The bundled sample loads into an in-memory set
   (`src/services/worlds/sessionOverlay.ts`) and is lost on reload, as the "Bundled sample: this
   session only" badge says. Provenance records are not offered for it: the form is disabled with a
-  reason. "Save a copy to my account" (world switcher, Manage worlds) writes a new world to the
-  cloud. The copy keeps `is_synthetic = true`, the name, and the label "Sample copy", and it does
-  take records.
-- **Routing.** The repositories the app reads through send `worlds` and `layouts` to the session set
-  for the sample and to the cloud for every other world. `scenarios` and `provenance` go to the cloud
-  directly; no live screen calls them yet (P16.9 and P16.10 add the screens), and the cloud refuses a
-  scenario for a world that exists only in the session.
-- **IndexedDB serves only the import draft and "Clear local data".** The P17 local repositories
-  (`src/adapters/local`) stay in the code and will be the device cache once sync lands, but worlds and
-  layouts are not saved there in real builds.
+  reason. "Save a copy to my account" (world switcher, Manage worlds) saves a new world on the device
+  and queues it. The copy keeps `is_synthetic = true`, the name, and the label "Sample copy", and it
+  does take records.
+- **Without a local data service (unit tests only)** `createCloudStores` keeps the stage 2
+  write-through: no device copy, a failed save is reported and not queued. Real builds always have
+  the local data service. If the browser cannot store data (IndexedDB unavailable) the user's data
+  lives in memory for the session, nothing is queued, and nothing is synced.
 
 ## Startup and failure behaviour
 
@@ -55,8 +80,8 @@ the entry for `src/testing/e2e/main.tsx`, which already installs the fake auth s
 installs the fake cloud (`src/testing/e2e/e2eCloud.ts`, hook `window.__DW_E2E_CLOUD__` with `failNext`
 and `rows`). The fake project keeps its rows in `sessionStorage` when the page is hidden, so a
 reload of the tab sees the same project (another tab starts an empty one; stored files are not
-kept). While `navigator.onLine` is false every call fails like a lost network, so offline saves are
-refused as they would be. None of this ships: the boundary
+kept). While `navigator.onLine` is false every call fails like a lost network, so the runner meets
+an unreachable cloud as it would offline, and the device keeps the changes. None of this ships: the boundary
 check keeps `index.html` from reaching `src/testing`, `npm run check:chunks` rejects `src/testing`
 in the entry closure, and `npm run scan:dist` fails on `__DW_E2E_`, `FakeAuthService` or a
 `src/testing/` path in `dist/`.
@@ -65,8 +90,9 @@ in the entry closure, and `npm run scan:dist` fails on `__DW_E2E_`, `FakeAuthSer
 
 - Import: "Keep a copy of the original CSV file(s) in my account" is available (default off). The
   world is created first; keeping each file is a separate step whose failure never undoes the world.
-- World switcher: cloud worlds are listed as "Cloud: synced". "Manage worlds" offers rename, delete
-  and (for the sample) "Save a copy to my account". Deleting a world states that provenance events
+- World switcher: worlds are listed as "Saved on this device, will sync" (not uploaded yet),
+  "Cloud: changes pending" or "Cloud: synced". "Manage worlds" offers rename, delete and (for the
+  sample) "Save a copy to my account". Deleting a world states that provenance events
   are kept and stay listed with no world.
 - Account, Data and storage: "Check stored files".
 - Header: a capacity notice when the platform refuses a write as full or restricted, and the
@@ -82,6 +108,9 @@ in the entry closure, and `npm run scan:dist` fails on `__DW_E2E_`, `FakeAuthSer
 | `src/testing/e2e/e2eCloud.ts`           | The fake backend for the e2e build only                                                                   |
 | `src/app/auth/buildAppCloud.ts`         | Builds the backend from the real client (loaded by dynamic import, so viem stays out of the entry bundle) |
 | `src/adapters/cloud/cloudBackend.ts`    | Repositories and file services per signed-in user                                                         |
-| `src/services/worlds/sessionOverlay.ts` | Routing between the session set and the cloud                                                             |
-| `src/state/protectedStores.ts`          | `createCloudStores`: the bundle of a user in this mode                                                    |
+| `src/services/worlds/sessionOverlay.ts` | Routing between the session set and the device                                                            |
+| `src/state/protectedStores.ts`          | `createSyncedStores`: the bundle of a user in this mode (`createCloudStores` is the stage 2 fallback)     |
+| `src/state/syncController.ts`           | Triggers, push then pull, the minimal sync state                                                          |
+| `src/services/sync/`                    | Operation registry, runner, push handlers, pull, cache-through reads                                      |
+| `src/adapters/local/outbox.ts`          | The outbox store, written in the transaction of the local write                                           |
 | `src/app/worlds/WorldManager.tsx`       | Rename, delete, save a copy                                                                               |

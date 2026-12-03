@@ -138,8 +138,8 @@ for what it recognises and what is still unverified) and keeps the user's work o
 
 When the platform refuses a write because it is full or restricted, the app shows a notice with the
 actions "Export backup", "Delete data I no longer need" and "Retry". The work that failed was not
-saved to the cloud (stage 2 has no queue) and is still open in the window. Nothing is retried in a
-loop and nothing is discarded. A restriction that is not about space (for example bandwidth or an
+sent to the cloud yet. It stays saved on this device and queued, and is still open in the window.
+Nothing is retried in a loop and nothing is discarded. A restriction that is not about space (for example bandwidth or an
 unpaid bill) shows a different sentence without the delete action.
 
 ### Where to check usage
