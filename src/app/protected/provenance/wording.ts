@@ -40,3 +40,9 @@ export function unreadableRecordsText(count: number): string {
     ? '1 record could not be read.'
     : `${String(count)} records could not be read.`;
 }
+
+/** A restored transaction whose receipt this app has not read yet (R-18.4 AC2). */
+export const RESTORED_PENDING_TEXT = 'Restored from a backup, not yet checked';
+
+/** A restored transaction whose receipt was read by this app after the restore. */
+export const RESTORED_SETTLED_TEXT = 'Restored from a backup, receipt read here';

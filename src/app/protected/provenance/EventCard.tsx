@@ -1,10 +1,21 @@
 import { useId, useMemo, useState } from 'react';
-import { deriveStatus, parseJsonSafely, statusLabel } from '../../../core/events';
+import {
+  deriveStatus,
+  parseJsonSafely,
+  previousCheckLabel,
+  statusLabel,
+} from '../../../core/events';
 import type { ProvenanceEvent } from '../../../core/model/types';
 import { exportVerificationBundle } from '../../../services/provenance/exportBundle';
 import { buttonClass, secondaryButtonClass } from '../../public/FormField';
 import { downloadTextFile } from '../../worlds/downloadFile';
-import { BUNDLE_WARNING, SALT_WARNING, TYPE_LABEL } from './wording';
+import {
+  BUNDLE_WARNING,
+  RESTORED_PENDING_TEXT,
+  RESTORED_SETTLED_TEXT,
+  SALT_WARNING,
+  TYPE_LABEL,
+} from './wording';
 
 function formatTime(seconds: number): string {
   return `${new Date(seconds * 1000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
@@ -111,6 +122,7 @@ function ExportControl({ event }: { event: ProvenanceEvent }) {
 export function EventCard({ event }: { event: ProvenanceEvent }) {
   const envelope = useMemo(() => parseEnvelope(event.canonicalJson), [event.canonicalJson]);
   const derived = deriveStatus(event);
+  const restoredTxs = event.transactions.filter((t) => t.restored === true);
   return (
     <li
       className="space-y-3 rounded-md border border-border p-4"
@@ -124,6 +136,25 @@ export function EventCard({ event }: { event: ProvenanceEvent }) {
           <span className="text-sm text-fg-muted">Last check: {derived.check.result}</span>
         )}
       </div>
+      {derived.history.length > 0 && (
+        <ul className="space-y-1 text-sm text-fg-muted" data-testid="check-history">
+          {derived.history.map((check) => (
+            <li key={check.id} data-testid="previous-check">
+              {previousCheckLabel(check, formatTime(check.checkedAt))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {restoredTxs.length > 0 && (
+        <ul className="space-y-1 text-sm" data-testid="restored-transactions">
+          {restoredTxs.map((tx) => (
+            <li key={tx.id} className="break-all">
+              <span className="font-mono">{tx.txHash}</span>:{' '}
+              {tx.receipt === 'pending' ? RESTORED_PENDING_TEXT : RESTORED_SETTLED_TEXT}
+            </li>
+          ))}
+        </ul>
+      )}
       <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
         <dt className="font-medium">Created</dt>
         <dd>{formatTime(event.createdAt)}</dd>
