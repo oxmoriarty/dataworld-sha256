@@ -6,7 +6,11 @@
  *   Closing is all that happens then: the database stays on disk, sealed, and is neither read nor
  *   deleted. The same user opens it again after signing in, with the data intact.
  * - It deletes a database only in `purge` and `deleteForeignData`, both explicit user actions.
- * - It finds other accounts' databases from the name list only and deletes them by name.
+ * - It finds other accounts' databases from the name list only and deletes them by name. A browser
+ *   without `indexedDB.databases()` cannot do that, and says so (`canListOtherAccounts`). The
+ *   user's own database is still found there, by a probe that never creates anything.
+ * - A delete that another tab blocks stays queued in the browser. Until it ends, this tab neither
+ *   opens nor writes that database, so it cannot keep the delete waiting or re-create the data.
  * - Nothing is opened before it is needed, so a session alone creates no database.
  */
 import { sessionUserId, type SessionState } from '../../state/session';
@@ -82,6 +86,8 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
     readonly ready: Promise<UserDatabase>;
   }
   let current: Current | null = null;
+  /** Names of databases whose delete is queued behind another tab's connection. */
+  const pendingDeletes = new Map<string, Promise<PurgeResult>>();
 
   /** Closes the open database (waiting for a pending open) and forgets it. Deletes nothing. */
   const closeCurrent = async (): Promise<void> => {
@@ -96,12 +102,19 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
   };
 
   const open = (userId: string): Promise<UserDatabase> => {
+    if (pendingDeletes.has(userDatabaseName(userId))) {
+      return Promise.reject(new Error('The local data is being cleared.'));
+    }
     if (current?.userId === userId) return current.ready;
     void closeCurrent();
     const ready = openUserDatabase(userId, {
       session,
       ...(options.factory ? { factory: options.factory } : {}),
       ...(options.now ? { now: options.now } : {}),
+      onVersionChangeClose: () => {
+        // Another tab (or a purge) deleted or upgraded the database and the browser closed ours.
+        if (current === entry) current = null;
+      },
     });
     const entry: Current = { userId, ready };
     current = entry;
@@ -128,18 +141,44 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
 
   /** The open database, or one that already exists on disk. Null when there is none. Creates nothing. */
   const openIfExists = async (userId: string): Promise<UserDatabase | null> => {
+    const name = userDatabaseName(userId);
+    if (pendingDeletes.has(name)) return null;
     if (current?.userId === userId) return current.ready;
+    if (!ownsSession(userId)) return null;
     const names = await listNames();
-    if (!names?.includes(userDatabaseName(userId))) return null;
-    return open(userId);
+    if (names !== null) return names.includes(name) ? open(userId) : null;
+    // No name list in this browser: ask for this user's own database only, creating nothing.
+    return (await ownExists()) === true ? open(userId) : null;
+  };
+
+  /** True or false for the user's own database, or null when even the probe failed. */
+  const ownExists = async (): Promise<boolean | null> => {
+    try {
+      return await guarded.ownDatabaseExists();
+    } catch {
+      return null;
+    }
   };
 
   const deleteNamed = async (name: string): Promise<PurgeResult> => {
+    const queued = pendingDeletes.get(name);
+    if (queued) return { ok: false, reason: 'blocked', completion: queued };
     try {
       await guarded.deleteDatabase(name);
       return { ok: true };
     } catch (error) {
-      return { ok: false, reason: error instanceof IndexedDbBlockedError ? 'blocked' : 'failed' };
+      if (error instanceof IndexedDbBlockedError) {
+        const completion = (error.completion ?? Promise.reject(new Error('unknown'))).then(
+          (): PurgeResult => ({ ok: true }),
+          (): PurgeResult => ({ ok: false, reason: 'failed' }),
+        );
+        pendingDeletes.set(name, completion);
+        void completion.then(() => {
+          pendingDeletes.delete(name);
+        });
+        return { ok: false, reason: 'blocked', completion };
+      }
+      return { ok: false, reason: 'failed' };
     }
   };
 
@@ -166,13 +205,18 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
       if (!ownsSession(userId)) {
         return { exists: false, pendingOperations: 0, cloudUnreachable: unreachable };
       }
+      if (pendingDeletes.has(userDatabaseName(userId))) {
+        return { exists: false, pendingOperations: 0, cloudUnreachable: unreachable };
+      }
       const names = await listNames();
-      // Without a name list it is unknown whether a database exists. Opening would create one, so
-      // report it as present with an unreadable outbox (warned about) and open nothing.
-      if (names === null) {
+      // Without a name list, probe this user's own database (nothing is created). Only if that
+      // fails too is it unknown whether a database exists. Opening would create one, so report it
+      // as present with an unreadable outbox (warned about) and open nothing.
+      const found = names === null ? await ownExists() : names.includes(userDatabaseName(userId));
+      if (found === null) {
         return { exists: true, pendingOperations: null, cloudUnreachable: unreachable };
       }
-      const exists = names.includes(userDatabaseName(userId));
+      const exists = found;
       if (!exists) return { exists: false, pendingOperations: 0, cloudUnreachable: unreachable };
       try {
         const database = await open(userId);
@@ -210,6 +254,12 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
       const own = userDatabaseName(userId);
       const names = await listNames();
       return (names ?? []).some((name) => name.startsWith(DATABASE_PREFIX) && name !== own);
+    },
+
+    canListOtherAccounts(userId) {
+      if (!ownsSession(userId)) return Promise.resolve(true);
+      // Unlistable means the API is absent. A transient failure of databases() is not that.
+      return Promise.resolve(guarded.canListDatabases());
     },
 
     async deleteForeignData(userId) {

@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocalData } from '../auth/LocalDataContext';
 import {
   BackupExportAction,
+  BLOCKED_TEXT,
+  CLEARED_TEXT,
+  FOREIGN_UNLISTABLE_TEXT,
   hasPendingOperations,
   LocalDataWarnings,
   UnreachableConfirmation,
@@ -32,7 +35,7 @@ function refusalText(result: Extract<PurgeResult, { ok: false }>): string {
     case 'cloud_unreachable_unconfirmed':
       return 'The cloud is unreachable. Confirm that cached worlds cannot be downloaded again first.';
     case 'blocked':
-      return 'Another tab still uses this data. Close the other tabs. The removal may still finish once they are closed.';
+      return BLOCKED_TEXT;
     case 'no_session':
       return 'You are not signed in.';
     case 'failed':
@@ -44,12 +47,16 @@ function refusalText(result: Extract<PurgeResult, { ok: false }>): string {
 function ForeignDataNotice({ userId }: { userId: string }) {
   const localData = useLocalData();
   const [present, setPresent] = useState(false);
+  const [listable, setListable] = useState(true);
   const [asking, setAsking] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     void localData.hasForeignData(userId).then(setPresent, () => {
       setPresent(false);
+    });
+    void localData.canListOtherAccounts(userId).then(setListable, () => {
+      setListable(false);
     });
   }, [localData, userId]);
   useEffect(refresh, [refresh]);
@@ -101,6 +108,7 @@ function ForeignDataNotice({ userId }: { userId: string }) {
           )}
         </div>
       ) : null}
+      {listable ? null : <p role="note">{FOREIGN_UNLISTABLE_TEXT}</p>}
       <div role="status">{message ? <p>{message}</p> : null}</div>
     </>
   );
@@ -109,11 +117,21 @@ function ForeignDataNotice({ userId }: { userId: string }) {
 function ClearLocalData({ userId }: { userId: string }) {
   const localData = useLocalData();
   const resetStores = useResetProtectedStores();
+  const session = useOptionalSessionStore();
   const titleId = useId();
   const [status, setStatus] = useState<LocalDataStatus | null>(null);
   const [understood, setUnderstood] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** A clear is queued behind another tab. It ends when that tab lets go. */
+  const [waiting, setWaiting] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const begin = async () => {
     setMessage(null);
@@ -133,9 +151,22 @@ function ClearLocalData({ userId }: { userId: string }) {
       if (result.ok) {
         resetStores();
         setStatus(null);
-        setMessage('Local data on this device was cleared. Your cloud data was not changed.');
+        setMessage(CLEARED_TEXT);
       } else {
         setMessage(refusalText(result));
+        if (result.reason === 'blocked' && result.completion) {
+          // Not cleared yet and not a failure: say so now, and again when it ends.
+          setStatus(null);
+          setWaiting(true);
+          void result.completion.then((final) => {
+            // Act only if this panel is still shown for the user who started the clear.
+            const sameUser = session !== null && sessionUserId(session.getState()) === userId;
+            if (!mounted.current || !sameUser) return;
+            if (final.ok) resetStores();
+            setWaiting(false);
+            setMessage(final.ok ? CLEARED_TEXT : refusalText(final));
+          });
+        }
       }
     } finally {
       setBusy(false);
@@ -149,7 +180,7 @@ function ClearLocalData({ userId }: { userId: string }) {
       <button
         type="button"
         className={secondaryButtonClass}
-        disabled={busy || status !== null}
+        disabled={busy || waiting || status !== null}
         onClick={() => void begin()}
       >
         Clear local data

@@ -8,6 +8,17 @@ export const CLOUD_UNREACHABLE_TEXT =
 export const OUTBOX_TEXT =
   'This device holds changes that are not synced to the cloud yet. Removing local data discards them.';
 
+/** Another tab holds the database. The browser keeps the delete queued and finishes it later. */
+export const BLOCKED_TEXT =
+  'Another tab is still using this data. It will be cleared when that tab closes.';
+
+export const CLEARED_TEXT =
+  'Local data on this device was cleared. Your cloud data was not changed.';
+
+/** This browser has no way to list databases (`indexedDB.databases()`), so other accounts are unknown. */
+export const FOREIGN_UNLISTABLE_TEXT =
+  'This browser cannot list the local data of other accounts on this device, so none is shown here. Clear local data removes only this account’s data.';
+
 export function hasPendingOperations(status: LocalDataStatus): boolean {
   return status.pendingOperations === null || status.pendingOperations > 0;
 }

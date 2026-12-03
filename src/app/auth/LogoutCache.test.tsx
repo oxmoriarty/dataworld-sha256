@@ -257,3 +257,29 @@ describe('logout and the local cache', () => {
     expect(results.violations.map((v) => v.id)).toEqual([]);
   });
 });
+
+describe('logout while another tab holds the database', () => {
+  it('uses the same accurate wording as Clear local data, stays signed in and does not claim removal', async () => {
+    const s = await setup(sessionActions.authenticated('A'));
+    // A second connection that does not close when asked.
+    const holder = await new Promise<IDBDatabase>((resolve) => {
+      const request = s.factory.open('dataworld:A', 1);
+      request.onsuccess = () => {
+        resolve(request.result);
+      };
+    });
+    await s.user.click(screen.getByRole('button', { name: 'Sign out' }));
+    const box = within(await dialog());
+    await s.user.click(box.getByRole('button', { name: 'Sign out and remove data' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(
+      'Another tab is still using this data. It will be cleared when that tab closes. You are still signed in.',
+    );
+    expect(s.logout).not.toHaveBeenCalled();
+    expect(s.session.getState().status).toBe('authenticated');
+    holder.close();
+    await waitFor(async () => {
+      expect(await names(s.factory)).toEqual([]);
+    });
+  });
+});

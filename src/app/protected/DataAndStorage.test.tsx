@@ -204,3 +204,128 @@ describe('Data and Storage panel', () => {
     expect(results.violations.map((v) => v.id)).toEqual([]);
   });
 });
+
+describe('Clear local data while another tab holds the database', () => {
+  /** A connection that ignores `versionchange`, as a stuck second tab would. */
+  function hold(factory: IDBFactory, name: string): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+      const request = factory.open(name, 1);
+      request.onsuccess = () => {
+        resolve(request.result);
+      };
+      request.onerror = () => {
+        reject(request.error ?? new Error('open failed'));
+      };
+    });
+  }
+
+  async function clear(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: 'Clear local data' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirm clear local data' }));
+  }
+
+  it('says it is waiting, never claims success, and reports the clear once the other tab lets go', async () => {
+    const { factory, user } = await setup(sessionActions.authenticated('A'));
+    const holder = await hold(factory, 'dataworld:A');
+    await clear(user);
+    const blocked =
+      'Another tab is still using this data. It will be cleared when that tab closes.';
+    expect(await screen.findByText(blocked)).toBeTruthy();
+    expect(screen.queryByText(/Local data on this device was cleared/)).toBeNull();
+    expect(await names(factory)).toEqual(['dataworld:A']);
+    // While it waits, the action is not offered again.
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Clear local data' }).disabled,
+    ).toBe(true);
+
+    holder.close();
+    expect(await screen.findByText(/Local data on this device was cleared/)).toBeTruthy();
+    expect(screen.queryByText(blocked)).toBeNull();
+    expect(await names(factory)).toEqual([]);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Clear local data' }).disabled,
+    ).toBe(false);
+  });
+});
+
+describe('a blocked clear that ends after the user is gone', () => {
+  const blockedClear = async () => {
+    const ctx = await setup(sessionActions.authenticated('A'));
+    const holder = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = ctx.factory.open('dataworld:A', 1);
+      request.onsuccess = () => {
+        resolve(request.result);
+      };
+      request.onerror = () => {
+        reject(request.error ?? new Error('open failed'));
+      };
+    });
+    await ctx.user.click(screen.getByRole('button', { name: 'Clear local data' }));
+    await ctx.user.click(await screen.findByRole('button', { name: 'Confirm clear local data' }));
+    await screen.findByText(/Another tab is still using this data/);
+    return { ...ctx, holder };
+  };
+
+  it('does not reset the stores of the next user when the signed-in user changed', async () => {
+    const { session, holder, bundle, factory } = await blockedClear();
+    const before = bundle();
+    expect(before).not.toBeNull();
+    session.setState(sessionActions.authenticated('B'));
+    await waitFor(() => {
+      expect(bundle()).not.toBe(before);
+    });
+    const forB = bundle();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    holder.close();
+    await waitFor(async () => {
+      expect(await names(factory)).toEqual([]);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(bundle()).toBe(forB);
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it('does nothing when the panel is gone', async () => {
+    const { holder, factory } = await blockedClear();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    cleanup();
+    holder.close();
+    await waitFor(async () => {
+      expect(await names(factory)).toEqual([]);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+});
+
+describe('browser without a database list', () => {
+  it('shows an accurate limitation instead of silently showing no other accounts', async () => {
+    const { factory } = await setup(sessionActions.authenticated('A'));
+    cleanup();
+    (factory as unknown as { databases?: unknown }).databases = undefined;
+    const session = createSessionStore(sessionActions.authenticated('A'));
+    const owner = createLocalDataOwner({ session, factory: () => factory, isOnline: () => true });
+    render(
+      <SessionStoreProvider store={session}>
+        <ProtectedStoresProvider>
+          <LocalDataProvider localData={owner}>
+            <DataAndStoragePanel />
+          </LocalDataProvider>
+        </ProtectedStoresProvider>
+      </SessionStoreProvider>,
+    );
+    expect(
+      await screen.findByText(/cannot list the local data of other accounts on this device/),
+    ).toBeTruthy();
+    expect(screen.queryByText('Data from another account is stored on this device.')).toBeNull();
+  });
+
+  it('does not show the limitation where the list works', async () => {
+    await setup(sessionActions.authenticated('A'));
+    await waitFor(() => {
+      expect(screen.queryByText(/cannot list the local data/)).toBeNull();
+    });
+  });
+});

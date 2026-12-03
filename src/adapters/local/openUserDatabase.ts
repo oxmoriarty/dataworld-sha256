@@ -61,6 +61,12 @@ export interface OpenUserDatabaseOptions {
   readonly factory?: () => IDBFactory;
   /** Clock for server-assigned `createdAt`. */
   readonly now?: () => number;
+  /**
+   * Called when the browser closed this connection because another tab or this one is deleting or
+   * upgrading the database (`versionchange`). The handle is unusable afterwards, so the owner
+   * forgets it and the next use opens a fresh one.
+   */
+  readonly onVersionChangeClose?: () => void;
 }
 
 function isVersionError(error: unknown): boolean {
@@ -107,6 +113,7 @@ export async function openUserDatabase(
 
   raw.onversionchange = () => {
     raw.close();
+    options.onVersionChangeClose?.();
   };
   const db = wrap(raw);
   return {

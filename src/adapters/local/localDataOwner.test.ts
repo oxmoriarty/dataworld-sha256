@@ -287,9 +287,12 @@ describe('local data owner', () => {
       s.stop();
     });
 
-    it('opens and creates nothing when the name list is unavailable, and does not claim a delete', async () => {
+    it('with no name list and a failing probe, creates nothing and does not claim a delete', async () => {
       const s = setup(sessionActions.authenticated('A'));
-      s.factory.databases = () => Promise.reject(new Error('unsupported'));
+      (s.factory as unknown as { databases?: unknown }).databases = undefined;
+      s.factory.open = () => {
+        throw new Error('storage blocked');
+      };
       s.opened.length = 0;
       expect(await s.owner.inspect('A')).toEqual({
         exists: true,
@@ -297,7 +300,20 @@ describe('local data owner', () => {
         cloudUnreachable: false,
       });
       expect(await s.owner.deleteForeignData('A')).toEqual({ ok: false, reason: 'failed' });
-      expect(s.opened).toEqual([]);
+      expect(await s.owner.canListOtherAccounts('A')).toBe(false);
+      s.stop();
+    });
+
+    it('with no name list, the own-database probe answers and creates nothing', async () => {
+      const s = setup(sessionActions.authenticated('A'));
+      const list = s.factory.databases.bind(s.factory);
+      s.factory.databases = () => Promise.reject(new Error('unsupported'));
+      expect(await s.owner.inspect('A')).toEqual({
+        exists: false,
+        pendingOperations: 0,
+        cloudUnreachable: false,
+      });
+      expect((await list()).map((d) => d.name)).toEqual([]);
       s.stop();
     });
 

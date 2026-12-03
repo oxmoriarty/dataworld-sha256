@@ -11,7 +11,18 @@ import type { RepositorySet } from './repositories';
 export type PurgeRefusal = 'no_session' | 'cloud_unreachable_unconfirmed' | 'blocked' | 'failed';
 
 export type PurgeResult =
-  { readonly ok: true } | { readonly ok: false; readonly reason: PurgeRefusal };
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reason: PurgeRefusal;
+      /**
+       * Only with `blocked`: another tab still holds the database, so the browser keeps the delete
+       * queued. This settles when it ends: `{ ok: true }` once the data is gone, or a failure.
+       * It stays pending while the other tab holds its connection. The owner refuses to open the
+       * database meanwhile, so nothing in this tab keeps the delete waiting or re-creates it.
+       */
+      readonly completion?: Promise<PurgeResult>;
+    };
 
 export interface LocalDataStatus {
   /** A database for this user exists on this device (found by name, without reading it). */
@@ -65,6 +76,11 @@ export interface LocalDataService {
   seal: (userId: string) => Promise<void>;
   /** Another account's database exists on this device. Found from the name list only. */
   hasForeignData: (userId: string) => Promise<boolean>;
+  /**
+   * Whether this browser can list the databases on this device. Without that, other accounts'
+   * data cannot be found or deleted by name (the user's own database still can be found).
+   */
+  canListOtherAccounts: (userId: string) => Promise<boolean>;
   /** Deletes every other account's database by name, without opening any of them. */
   deleteForeignData: (userId: string) => Promise<PurgeResult>;
   storageInfo: () => Promise<StorageInfo>;
@@ -95,6 +111,7 @@ export const inertLocalData: LocalDataService = {
   purge: () => Promise.resolve({ ok: true }),
   seal: () => Promise.resolve(),
   hasForeignData: () => Promise.resolve(false),
+  canListOtherAccounts: () => Promise.resolve(true),
   deleteForeignData: () => Promise.resolve({ ok: true }),
   storageInfo: () => Promise.resolve({ usage: null, quota: null, persisted: null }),
   requestPersistence: () => Promise.resolve('unsupported'),

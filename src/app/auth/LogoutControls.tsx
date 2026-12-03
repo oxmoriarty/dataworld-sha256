@@ -3,6 +3,7 @@ import { useOptionalSessionStore, sessionUserId } from '../../state';
 import { useLocalData } from './LocalDataContext';
 import {
   BackupExportAction,
+  BLOCKED_TEXT,
   hasPendingOperations,
   LocalDataWarnings,
   UnreachableConfirmation,
@@ -78,7 +79,9 @@ export function LogoutControls({ tone = 'on-dark' }: { tone?: keyof typeof TONES
             setFailure(
               purged.reason === 'cloud_unreachable_unconfirmed'
                 ? 'The cloud is unreachable. Confirm that cached worlds cannot be downloaded again, or keep the data on this device.'
-                : 'The local data could not be removed. You are still signed in.',
+                : purged.reason === 'blocked'
+                  ? `${BLOCKED_TEXT} You are still signed in.`
+                  : 'The local data could not be removed. You are still signed in.',
             );
             return;
           }
