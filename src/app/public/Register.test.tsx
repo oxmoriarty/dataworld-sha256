@@ -222,6 +222,8 @@ describe('Register', () => {
   it('submits with the keyboard and keeps a sensible tab order', async () => {
     const user = setup();
     await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: /privacy notice/i }));
+    await user.tab();
     expect(document.activeElement).toBe(field('Full name'));
     await user.keyboard('Ada');
     await user.tab();
@@ -234,6 +236,18 @@ describe('Register', () => {
     expect(document.activeElement).toBe(field('Confirm password'));
     await user.keyboard('correct horse{Enter}');
     expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeTruthy();
+  });
+
+  it('links the privacy notice before the form, in a new tab so the entered values are kept', () => {
+    setup();
+    const link = screen.getByRole('link', { name: /privacy notice/i });
+    expect(link.getAttribute('href')).toBe('/privacy');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    const form = screen.getByRole('button', { name: 'Create account' }).closest('form');
+    expect(link.compareDocumentPosition(form as Node) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(
+      0,
+    );
   });
 
   it('uses password inputs, never persists or exposes the password, and logs nothing', async () => {

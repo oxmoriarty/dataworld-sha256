@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Link } from '../router/Link';
 import { Header, type ShellVariant } from './Header';
 
 interface AppShellProps {
@@ -41,6 +42,13 @@ export function AppShell({ variant, routeKey, children }: AppShellProps) {
       >
         {children}
       </main>
+      <footer className="border-t border-border print:hidden">
+        <div className="mx-auto max-w-6xl px-4 py-4 text-sm">
+          <Link to="/privacy" className="font-medium text-accent underline">
+            Privacy notice
+          </Link>
+        </div>
+      </footer>
     </div>
   );
 }

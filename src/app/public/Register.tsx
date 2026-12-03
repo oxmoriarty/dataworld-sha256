@@ -116,6 +116,19 @@ export default function RegisterView() {
         Your email address and password are used to sign in. We send a verification code to the
         address you enter.
       </p>
+      <p>
+        Before you register, read what Data World stores, who can read it and how to delete it in
+        the{' '}
+        <Link
+          to="/privacy"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-accent underline"
+        >
+          privacy notice (opens in a new tab)
+        </Link>
+        .
+      </p>
       <div role="alert" className="min-h-0">
         {errorCount > 0 ? (
           <p className="font-medium">

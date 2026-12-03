@@ -67,6 +67,17 @@ describe('AppShell', () => {
     ]);
   });
 
+  it.each(['public', 'app'] as const)(
+    'has a footer link to the privacy notice (%s variant)',
+    (variant) => {
+      renderShell(variant);
+      const footer = screen.getByRole('contentinfo');
+      const link = footer.querySelector('a');
+      expect(link?.textContent).toBe('Privacy notice');
+      expect(link?.getAttribute('href')).toBe('/privacy');
+    },
+  );
+
   it('moves focus to main from the skip link without trapping focus', async () => {
     const user = userEvent.setup();
     renderShell('public');
