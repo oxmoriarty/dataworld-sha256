@@ -183,6 +183,7 @@ Everything here is online write-through. There is no outbox until P17.5. A save 
   - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 - [ ] P16.9 Scenario, result, report and layout repositories with Save UI (online). Layout writes use the compare-and-set merge in `core/layout` (rebase of local moves, 3 attempts) and "Restore previous layout".
   - Deps: P16.6, P7.5, P8.1, P5.6, P16.5. Req: R-6.9, R-7.5, R-4.2 AC4 to AC6, R-17.4 AC2 to AC5. Done when: saved scenario recomputes to its stored result; oversized result stores the scenario only; layout merge unit tests incl. same-node and different-node concurrency; integration test with two clients on the project (namespaced test accounts).
+  - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 - [ ] P16.10 Provenance repositories (events, transactions, verification checks) with insert-only semantics and client-side hash check on every load.
   - Deps: P16.6, P11.2. Req: R-8.9 AC1, AC3, AC4, AC6, R-14.3. Done when: integration tests: other user and key-only requests see nothing; update attempts fail; canonical JSON round-trips byte for byte.
   - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
@@ -265,7 +266,7 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 
 ## P18. World backup and restore (M10)
 
-- [ ] P18.1 Backup format, builder, validator, checksum (pure `core/backup`), size safeguards and prototype-safe parsing.
+- [x] P18.1 Backup format, builder, validator, checksum (pure `core/backup`), size safeguards and prototype-safe parsing.
   - Deps: P2.1, P11.2. Req: R-18.1 AC1, R-18.2 AC1, R-19.3 AC1. Done when: round-trip tests; checksum corruption detected; hostile file tests.
 - [ ] P18.2 Export UI: from cloud, cache or local drafts, offline capable, pending records marked, size shown, salt warning, "Export all my provenance records".
   - Deps: P18.1, P17.3. Req: R-18.1 AC2 to AC4, R-18.2 AC3 and AC4. Done when: component tests; offline export works from cache.
