@@ -115,3 +115,33 @@ export interface StoredFilesGateway {
   /** Removes one object through the Storage API and confirms it is gone. */
   removeObject(kind: StoredFileKind, path: string): Promise<Result<boolean>>;
 }
+
+export interface AllObjectsRemoval {
+  /** Objects confirmed gone, in both buckets. */
+  readonly removed: number;
+  /** Paths whose removal failed. They stay in Storage until "Check stored files". */
+  readonly orphans: readonly string[];
+  /** A folder could not be listed, so objects without a row may remain. */
+  readonly listingFailed: boolean;
+  /** At least one failure was a capacity answer, so the administrator has to act. */
+  readonly capacity: boolean;
+  /** Set with `capacity`: `space` if any refusal was for space, else `service`. */
+  readonly capacityKind?: 'space' | 'service';
+}
+
+export interface BackupRowsRemoval {
+  readonly removed: number;
+  /** Rows that could not be deleted (or whose delete matched nothing). */
+  readonly failed: number;
+}
+
+/**
+ * Whole-account clean-up of the user's own stored files, for "Delete all my data" (design 5.11,
+ * 12.9). Own user only. It never touches the authentication account.
+ */
+export interface UserFilesCleanup {
+  /** Removes every object under the user's own folder in both buckets, through the Storage API. */
+  removeAllObjects(): Promise<Result<AllObjectsRemoval>>;
+  /** Deletes the user's `world_backups` rows (they are not removed with a world). */
+  removeBackupRows(): Promise<Result<BackupRowsRemoval>>;
+}

@@ -5,7 +5,8 @@
  */
 import type { WorldRepository } from '../repositories';
 import type { StoredFilesChecker } from '../storage/reconciliation';
-import type { SourceFileStore } from '../storage/types';
+import type { Result } from '../../core/result';
+import type { SourceFileStore, UserFilesCleanup } from '../storage/types';
 import type { NoticeSource } from './notices';
 
 export interface CloudServices {
@@ -15,6 +16,10 @@ export interface CloudServices {
   readonly sourceFiles: SourceFileStore;
   /** "Check stored files" (P16.11). */
   readonly storedFiles: StoredFilesChecker;
+  /** Removal of all the user's stored files and backup rows, for "Delete all my data" (P16.14). */
+  readonly userFiles: UserFilesCleanup;
+  /** Every world id of the user in any import state, for "Delete all my data". */
+  readonly listAllWorldIds: () => Promise<Result<readonly string[]>>;
   /** Administrator notices from `app_notices` (P16.13). Read only. */
   readonly notices: NoticeSource;
 }

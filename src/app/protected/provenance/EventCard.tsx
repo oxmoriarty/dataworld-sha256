@@ -9,6 +9,7 @@ import type { ProvenanceEvent } from '../../../core/model/types';
 import { exportVerificationBundle } from '../../../services/provenance/exportBundle';
 import { buttonClass, secondaryButtonClass } from '../../public/FormField';
 import { downloadTextFile } from '../../worlds/downloadFile';
+import { DeleteEventControl } from './DeleteEventControl';
 import {
   BUNDLE_WARNING,
   RESTORED_PENDING_TEXT,
@@ -207,6 +208,7 @@ export function EventCard({ event }: { event: ProvenanceEvent }) {
         </div>
       </details>
       <ExportControl event={event} />
+      <DeleteEventControl event={event} />
     </li>
   );
 }

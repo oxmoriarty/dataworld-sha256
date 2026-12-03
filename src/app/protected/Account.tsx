@@ -7,6 +7,7 @@ import {
   validateFullName,
   validatePassword,
 } from '../auth/validation';
+import { ACCOUNT_REMOVAL_NOTICE } from '../../services/storage/deletionWording';
 import { DataAndStoragePanel } from './DataAndStorage';
 import { Link } from '../router/Link';
 import { buttonClass, FormField } from '../public/FormField';
@@ -253,10 +254,7 @@ export default function AccountView() {
         <h2 id="removal-title" className="text-lg font-semibold">
           Account removal
         </h2>
-        <p>
-          Removing your account is handled by the administrator. Deleting your application data does
-          not remove your account. Contact the administrator to have your account removed.
-        </p>
+        <p>{ACCOUNT_REMOVAL_NOTICE}</p>
       </section>
 
       <p className="text-sm">

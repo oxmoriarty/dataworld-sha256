@@ -1,6 +1,11 @@
 import { useId, useState } from 'react';
 import type { WorldSummary } from '../../core/model/types';
 import { deleteWorldWithFiles } from '../../services/storage/worldDeletion';
+import {
+  ACCOUNT_UNAFFECTED,
+  ON_CHAIN_NOTICE,
+  deleteWorldText,
+} from '../../services/storage/deletionWording';
 import { isSessionOnlyWorld } from '../../services/worlds/sessionOverlay';
 import { saveSampleCopy } from '../../services/worlds/saveSampleCopy';
 import { capacityActions, useStoreSelector, worldActions, type ProtectedStores } from '../../state';
@@ -135,8 +140,9 @@ function DeleteConfirm({
       if (!result.ok) {
         setError(
           result.error.filesRemoved > 0
-            ? 'The world was not deleted. Its stored original files were already removed. Try again.'
-            : 'The world was not deleted. Nothing was changed. Try again.',
+            ? 'The world was not deleted. Its stored original files were already removed. Try again. ' +
+                ACCOUNT_UNAFFECTED
+            : 'The world was not deleted. Nothing was changed. Try again. ' + ACCOUNT_UNAFFECTED,
         );
         return;
       }
@@ -146,7 +152,7 @@ function DeleteConfirm({
       // banner says why. A refusal without a kind counts as `service`, as elsewhere.
       const capacityKind = r.capacityKind ?? 'service';
       if (r.capacity) capacityActions.report(stores.capacity, capacityKind, { deletion: true });
-      const notes: string[] = [`“${summary.name}” was deleted.`];
+      const notes: string[] = [`“${summary.name}” was deleted. ${ACCOUNT_UNAFFECTED}`];
       if (r.orphans.length > 0 || r.listingFailed) {
         notes.push(
           r.capacity
@@ -170,11 +176,9 @@ function DeleteConfirm({
   return (
     <div role="group" aria-label={`Delete ${summary.name}`} className="space-y-2 pt-2">
       <p className="text-sm">
-        Delete &ldquo;{summary.name}&rdquo;? This deletes the world, its saved scenarios and its
-        saved layout
-        {cloudFiles ? ', and any original CSV files kept for it' : ''}. {eventText} Events stay in
-        your account and are listed with no world. If an event was anchored on the chain, the anchor
-        stays on the chain. This cannot be undone.
+        {deleteWorldText(summary.name, cloudFiles !== undefined)} {eventText} Events stay in your
+        account and are listed with no world. {ON_CHAIN_NOTICE} This cannot be undone.{' '}
+        {ACCOUNT_UNAFFECTED}
       </p>
       {error ? (
         <p role="alert" className="text-sm font-medium">

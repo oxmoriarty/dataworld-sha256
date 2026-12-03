@@ -14,12 +14,13 @@ import { createScenarioRepository } from './cloudScenarioRepository';
 import { createReportRepository, createScenarioResultRepository } from './cloudRecordRepositories';
 import { createWorldRepository, type CloudWorldRepository } from './cloudWorldRepository';
 import { createSourceFileStore } from './cloudSourceFileStore';
+import { createUserFilesCleanup } from './cloudUserFiles';
 import {
   createStoredFilesGateway,
   createFilesCtx,
   type CloudFilesOptions,
 } from './cloudStoredFiles';
-import type { SourceFileStore } from '../../services/storage/types';
+import type { SourceFileStore, UserFilesCleanup } from '../../services/storage/types';
 import {
   createStoredFilesChecker,
   type StoredFilesChecker,
@@ -46,6 +47,8 @@ export interface CloudFiles {
   readonly sourceFiles: SourceFileStore;
   /** "Check stored files" (design 5.11 B). */
   readonly storedFiles: StoredFilesChecker;
+  /** Removal of all the user's stored files, for "Delete all my data". */
+  readonly userFiles: UserFilesCleanup;
 }
 
 /** File storage services of one signed-in user. Needs a Storage client as well as the table client. */
@@ -53,5 +56,6 @@ export function createCloudFiles(options: CloudFilesOptions): CloudFiles {
   return {
     sourceFiles: createSourceFileStore(options),
     storedFiles: createStoredFilesChecker(createStoredFilesGateway(createFilesCtx(options))),
+    userFiles: createUserFilesCleanup(options),
   };
 }

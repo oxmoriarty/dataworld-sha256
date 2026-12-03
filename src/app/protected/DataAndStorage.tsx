@@ -16,6 +16,9 @@ import {
   useOptionalSessionStore,
   useResetProtectedStores,
 } from '../../state';
+import { ACCOUNT_UNAFFECTED } from '../../services/storage/deletionWording';
+import { DeleteAllMyData } from './DeleteAllMyData';
+import { KeptFiles } from './KeptFiles';
 import { StoredFilesCheck } from './StoredFilesCheck';
 import type {
   LocalDataStatus,
@@ -70,7 +73,11 @@ function ForeignDataNotice({ userId }: { userId: string }) {
   const remove = async () => {
     const result = await localData.deleteForeignData(userId);
     setAsking(false);
-    setMessage(result.ok ? 'The data from another account was deleted.' : refusalText(result));
+    setMessage(
+      result.ok
+        ? `The stored data of the other account was removed from this device. ${ACCOUNT_UNAFFECTED}`
+        : refusalText(result),
+    );
     refresh();
   };
 
@@ -81,7 +88,9 @@ function ForeignDataNotice({ userId }: { userId: string }) {
           <p>Data from another account is stored on this device.</p>
           {asking ? (
             <div role="group" aria-label="Confirm deleting data from another account">
-              <p className="text-sm">Delete it from this device? This cannot be undone.</p>
+              <p className="text-sm">
+                Delete it from this device? This cannot be undone. {ACCOUNT_UNAFFECTED}
+              </p>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -203,7 +212,7 @@ function ClearLocalData({ userId }: { userId: string }) {
           </h3>
           <p>
             This removes the data cached on this device for your account. It does not change your
-            cloud data.
+            cloud data. {ACCOUNT_UNAFFECTED}
           </p>
           <LocalDataWarnings status={status} />
           {unreachable ? (
@@ -295,10 +304,12 @@ function StorageSection() {
   );
 }
 
-/** Local parts of "Data and Storage". Cloud deletion is added by P16.14. */
+/** "Data and Storage": device cache, stored files, and deletion of application data. */
 export function DataAndStoragePanel() {
   const session = useOptionalSessionStore();
-  const cloud = useOptionalProtectedStores()?.cloud ?? null;
+  const stores = useOptionalProtectedStores();
+  const resetStores = useResetProtectedStores();
+  const cloud = stores?.cloud ?? null;
   const userId = session ? sessionUserId(session.getState()) : null;
   return (
     <div className="space-y-4">
@@ -309,6 +320,12 @@ export function DataAndStoragePanel() {
       </p>
       <StorageSection />
       {cloud ? <StoredFilesCheck checker={cloud.storedFiles} /> : null}
+      {stores && cloud ? (
+        <>
+          <KeptFiles stores={stores} />
+          <DeleteAllMyData stores={stores} onDeleted={resetStores} />
+        </>
+      ) : null}
       {userId !== null ? (
         <>
           <ClearLocalData userId={userId} />

@@ -84,6 +84,12 @@ export interface CloudWorldRepository extends WorldRepository {
    * work. Returns the ids removed. A world that completed in the meantime is never deleted.
    */
   removeStaleUploads(options: StaleUploadOptions): Promise<Result<readonly string[]>>;
+  /**
+   * The ids of every world of the caller, in any import state, without reading the world rows
+   * themselves. "Delete all my data" uses it so an unfinished upload, or a row that fails
+   * validation and so is missing from `listWorlds`, is still deleted.
+   */
+  listAllWorldIds(): Promise<Result<readonly string[]>>;
 }
 
 const byKey = (a: unknown, b: unknown): number => {
@@ -331,6 +337,19 @@ export function createWorldRepository(ctx: Ctx): CloudWorldRepository {
         out.push(s.value);
       }
       return ok(out);
+    },
+
+    async listAllWorldIds() {
+      const rows = await fetchAll(ctx, (from, to) =>
+        worlds().select('id').eq('user_id', ctx.userId).order('id').range(from, to),
+      );
+      if (!rows.ok) return rows;
+      const ids: string[] = [];
+      for (const row of rows.value) {
+        const id = field(row, 'id');
+        if (isUuid(id)) ids.push(id);
+      }
+      return ok(ids);
     },
 
     async removeStaleUploads(options) {

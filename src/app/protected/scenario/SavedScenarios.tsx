@@ -17,6 +17,9 @@ import {
   type ActiveScenarioRun,
 } from '../../../state';
 import { secondaryButtonClass } from '../../public/FormField';
+import { ACCOUNT_UNAFFECTED, deleteScenarioText } from '../../../services/storage/deletionWording';
+import { ConfirmDelete } from '../../worlds/ConfirmDelete';
+import { failedDeletionText } from '../../worlds/deletionFailure';
 import {
   SAVED_WHERE,
   saveFailureMessage,
@@ -208,6 +211,23 @@ export function SavedScenariosList({
     );
   };
 
+  const removeScenario = async (scenario: Scenario): Promise<string | null> => {
+    const out = await stores.repositories.scenarios.deleteScenario(scenario.id);
+    if (!out.ok && out.error.kind !== 'not_found') {
+      return failedDeletionText(stores, `“${scenario.name}”`);
+    }
+    // The scenario and the results and reports under it are gone. If it is the one on screen,
+    // drop the saved marker so it can be saved again.
+    const saved = stores.scenario.getState().saved;
+    if (saved?.scenarioId === scenario.id) scenarioActions.setSaved(stores.scenario, null);
+    setItems((list) => list?.filter((x) => x.id !== scenario.id) ?? null);
+    setStatus({
+      kind: 'ok',
+      text: `“${scenario.name}” was deleted with its stored results and reports. ${ACCOUNT_UNAFFECTED}`,
+    });
+    return null;
+  };
+
   return (
     <section
       aria-labelledby="saved-scenarios-title"
@@ -240,6 +260,11 @@ export function SavedScenariosList({
               >
                 Open
               </button>
+              <ConfirmDelete
+                subject={`scenario ${s.name}`}
+                text={deleteScenarioText(s.name)}
+                onConfirm={() => removeScenario(s)}
+              />
             </li>
           ))}
         </ul>

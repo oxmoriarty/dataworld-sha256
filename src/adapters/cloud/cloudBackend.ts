@@ -56,6 +56,8 @@ export function createCloudBackend(options: CloudBackendOptions): CloudBackend {
           worlds: repositories.worlds,
           sourceFiles: files.sourceFiles,
           storedFiles: files.storedFiles,
+          userFiles: files.userFiles,
+          listAllWorldIds: () => repositories.worlds.listAllWorldIds(),
           notices: createNoticeSource(shared),
         },
       };

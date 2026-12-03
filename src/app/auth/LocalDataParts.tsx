@@ -13,7 +13,7 @@ export const BLOCKED_TEXT =
   'Another tab is still using this data. It will be cleared when that tab closes.';
 
 export const CLEARED_TEXT =
-  'Local data on this device was cleared. Your cloud data was not changed.';
+  'Local data on this device was cleared. Your cloud data was not changed. Your account is unaffected.';
 
 /** This browser has no way to list databases (`indexedDB.databases()`), so other accounts are unknown. */
 export const FOREIGN_UNLISTABLE_TEXT =

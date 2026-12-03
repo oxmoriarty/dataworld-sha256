@@ -21,7 +21,10 @@ import {
   saveFailureMessage,
   unreadableReportsText,
 } from '../../services/scenarios/savedText';
+import { ACCOUNT_UNAFFECTED, DELETE_REPORT_TEXT } from '../../services/storage/deletionWording';
 import { secondaryButtonClass } from '../public/FormField';
+import { ConfirmDelete } from '../worlds/ConfirmDelete';
+import { failedDeletionText } from '../worlds/deletionFailure';
 import { Link } from '../router/Link';
 import { GlossaryTerm } from '../worlds/GlossaryTerm';
 import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
@@ -487,6 +490,7 @@ function SavedReports({
   const [items, setItems] = useState<readonly StoredReport[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [unreadable, setUnreadable] = useState(0);
+  const [deleted, setDeleted] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void stores.repositories.reports.listReports(world.id).then((list) => {
@@ -501,6 +505,16 @@ function SavedReports({
       live = false;
     };
   }, [stores, world.id, reloadKey]);
+  const removeReport = async (report: StoredReport): Promise<string | null> => {
+    const out = await stores.repositories.reports.deleteReport(report.id);
+    if (!out.ok && out.error.kind !== 'not_found') {
+      return failedDeletionText(stores, 'The report');
+    }
+    setItems((list) => list?.filter((x) => x.id !== report.id) ?? null);
+    setDeleted(`The report was deleted. ${ACCOUNT_UNAFFECTED}`);
+    return null;
+  };
+
   return (
     <section
       aria-labelledby="saved-reports-title"
@@ -537,10 +551,16 @@ function SavedReports({
               >
                 Open
               </button>
+              <ConfirmDelete
+                subject={`report saved ${formatTime(r.createdAt)}`}
+                text={DELETE_REPORT_TEXT}
+                onConfirm={() => removeReport(r)}
+              />
             </li>
           ))}
         </ul>
       )}
+      <div role="status">{deleted ? <p data-testid="report-deleted">{deleted}</p> : null}</div>
     </section>
   );
 }

@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { NewWorld } from '../../core/model/types';
 import { canonicalize } from '../../core/events';
 import { SAMPLE_SOURCE_LABEL } from '../../services/importer/loadSample';
+import { ACCOUNT_UNAFFECTED, ON_CHAIN_NOTICE } from '../../services/storage/deletionWording';
 import {
   ProtectedStoresGate,
   ProtectedStoresProvider,
@@ -339,7 +340,8 @@ describe('delete', () => {
     const group = await screen.findByRole('group', { name: /^Delete / });
     expect(group.textContent).toMatch(/1 provenance event recorded for this world is kept/);
     expect(group.textContent).toMatch(/listed with no world/);
-    expect(group.textContent).toMatch(/anchor stays on the chain/);
+    expect(group.textContent).toContain(ON_CHAIN_NOTICE);
+    expect(group.textContent).toContain(ACCOUNT_UNAFFECTED);
 
     // cancel leaves the world
     await user.click(within(group).getByRole('button', { name: 'Cancel' }));
