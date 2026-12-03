@@ -2,7 +2,8 @@
  * Public-shell selection for the service worker precache (design 5.7, R-16.1 AC1).
  *
  * The shell is the HTML entry, the entry chunk and everything it imports statically, plus the
- * chunks of the public pages (`src/app/public/**`) and what those import statically. Lazy
+ * chunks of the public pages (`src/app/public/**`), the cloud backend builder, and what those
+ * import statically. Lazy
  * protected chunks, and any other emitted file, are left out. The build fails if a protected
  * module would end up in the shell.
  */
@@ -21,8 +22,12 @@ export interface ChunkInfo {
 }
 
 export interface ShellConfig {
-  /** Path fragments (posix) of modules whose chunks form the public pages. */
-  publicFragment: string;
+  /**
+   * Path fragments (posix) of modules whose lazy chunks belong to the shell: the public pages, and
+   * the cloud backend builder the entry always loads at start (cloud mode is always on, so without
+   * it in the precache the shell could not start offline). Both hold code only, no user data.
+   */
+  publicFragments: readonly string[];
   /** Path fragments (posix) that must never be in the shell. */
   protectedFragments: readonly string[];
   /** Emitted files other than chunks that belong to the shell. */
@@ -30,7 +35,7 @@ export interface ShellConfig {
 }
 
 export const DEFAULT_SHELL_CONFIG: ShellConfig = {
-  publicFragment: '/src/app/public/',
+  publicFragments: ['/src/app/public/', '/src/app/auth/buildAppCloud.ts'],
   protectedFragments: ['/src/app/protected/', '/src/testing/', '/samples/'],
   extraFiles: ['index.html'],
 };
@@ -56,7 +61,10 @@ export function selectPublicShell(
 
   for (const chunk of chunks) {
     const facade = toPosix(chunk.facadeModuleId ?? '');
-    if (chunk.isEntry || (chunk.isDynamicEntry && facade.includes(config.publicFragment))) {
+    if (
+      chunk.isEntry ||
+      (chunk.isDynamicEntry && config.publicFragments.some((f) => facade.includes(f)))
+    ) {
       visit(chunk);
     }
   }

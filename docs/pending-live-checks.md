@@ -70,9 +70,9 @@ project. Items 11.3 and 11.4 exist to record them.
 
 ## P16.12 World switcher with cloud worlds
 
-These need a build with `VITE_CLOUD_WORLDS=on` (see [cloud-mode.md](cloud-mode.md)) and the project's
-URL and publishable key in the build environment, signed in as a namespaced test account. The e2e build
-never sets the switch.
+These need a production build (see [cloud-mode.md](cloud-mode.md); cloud mode is always on) with the
+project's URL and publishable key in the build environment, signed in as a namespaced test account. The
+e2e build does not talk to Supabase: it uses the in-repo fake backend.
 
 | #    | What to run                                                                                                                                                                 | Passes when                                                                                                                                                                                                                                                                                                        | Covers                |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- |

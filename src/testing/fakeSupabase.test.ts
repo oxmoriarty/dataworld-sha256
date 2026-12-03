@@ -659,3 +659,24 @@ describe('upload test support', () => {
     expect(fake.calls).toHaveLength(0);
   });
 });
+
+describe('fake PostgREST: exportState and restore', () => {
+  it('a restored fake holds the same rows (bigint timestamps included) and keeps its counters', async () => {
+    const { fake, db } = setup();
+    await ok(db.from('worlds').insert(world(W1)));
+    await ok(db.from('worlds').insert(world(W2, { name: 'Second' })));
+    const text = fake.exportState();
+
+    const again = createFakeSupabase({ now: () => Date.UTC(2026, 0, 1), restore: text });
+    expect(again.rows('worlds')).toEqual(fake.rows('worlds'));
+    const client = again.client(U1);
+    const listed = await ok(client.from('worlds').select('id,name,created_at').order('name'));
+    expect((listed.data as { id: string }[]).map((r) => r.id)).toEqual([W2, W1]);
+    // A new row after the restore is later than the restored ones and does not clash.
+    await ok(client.from('worlds').insert(world(E1, { name: 'Third' })));
+    expect(again.rows('worlds')).toHaveLength(3);
+    const restored = fake.rows('worlds').map((r) => r.created_at as bigint);
+    const added = again.rows('worlds').find((r) => r.id === E1)?.created_at as bigint;
+    for (const t of restored) expect(added).toBeGreaterThan(t);
+  });
+});

@@ -8,6 +8,7 @@ import { createAppSession } from '../../app/auth/appSession';
 import { mountApp } from '../../app/bootstrap';
 import { installE2eCsv } from './csvHook';
 import { installE2eAuth } from './e2eAuth';
+import { installE2eCloud } from './e2eCloud';
 import { installE2eExplorer } from './explorerFixtureHook';
 import { installE2eGraph } from './graphBenchHook';
 
@@ -17,4 +18,5 @@ hook.attach(session.controller, session.store, session.logout, session.localData
 installE2eCsv(window);
 installE2eGraph(window);
 installE2eExplorer(window);
-mountApp(session);
+// Cloud mode is always on: the e2e build uses the in-repo fake project instead of Supabase.
+mountApp(session, installE2eCloud(window));

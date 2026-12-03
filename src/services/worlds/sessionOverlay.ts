@@ -1,5 +1,5 @@
 /**
- * Repositories for the app when cloud worlds are on (stage 2, design 5.12).
+ * Repositories for the app in cloud mode, which is always on in real builds (stage 2, design 5.12).
  *
  * The bundled sample is not saved anywhere until the user asks ("Save a copy to my account",
  * R-2.7 AC8), so it lives in a session-only set. Every other world is written through to the

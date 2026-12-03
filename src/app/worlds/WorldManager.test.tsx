@@ -279,6 +279,25 @@ describe('rename', () => {
     await screen.findByText(/could not be saved\. Nothing was changed/);
   });
 
+  it('shows the fixed "could not be saved" text, not the raw error, when the repository throws', async () => {
+    const { user } = await setup({ cloudWorlds: [bigWorld(3, 0, W1)] });
+    await waitFor(() => {
+      expect(current().world.getState().worlds).toHaveLength(1);
+    });
+    await openManager(user);
+    await user.click(screen.getByRole('button', { name: /^Rename /, hidden: false }));
+    const spy = vi
+      .spyOn(current().repositories.worlds, 'updateWorldMetadata')
+      .mockRejectedValue(new Error('secret-internal-detail'));
+    await user.click(screen.getByRole('button', { name: 'Save name' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('The name could not be saved. Nothing was changed. Try again.');
+    expect(document.body.textContent).not.toContain('secret-internal-detail');
+    // The form is usable again: the busy state was cleared.
+    expect(screen.getByRole('button', { name: 'Save name' }).hasAttribute('disabled')).toBe(false);
+    spy.mockRestore();
+  });
+
   it('renames the session sample without touching the cloud', async () => {
     const { user, fake } = await setup();
     await addSample();

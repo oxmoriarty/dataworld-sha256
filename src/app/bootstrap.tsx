@@ -4,12 +4,17 @@ import { App } from '../App';
 import type { CloudBackend } from '../services/cloud/CloudBackend';
 import { logError } from '../adapters/log/logger';
 import { installGlobalErrorLogging } from './globalErrorLogging';
+import type { CloudUnavailableReason } from './auth/createAppCloud';
 import { registerServiceWorker } from './pwa';
 import { startAppSession, type AppSession } from './auth/appSession';
 import '../index.css';
 
 /** Mounts the app on the page root and starts the session. Shared by every entry point. */
-export function mountApp(session: AppSession, cloud: CloudBackend | null = null): void {
+export function mountApp(
+  session: AppSession,
+  cloud: CloudBackend | null = null,
+  cloudUnavailable?: CloudUnavailableReason,
+): void {
   const root = document.getElementById('root');
   if (!root) {
     throw new Error('Root element not found');
@@ -34,6 +39,7 @@ export function mountApp(session: AppSession, cloud: CloudBackend | null = null)
         completeReset={session.completeReset}
         localData={session.localData}
         {...(cloud ? { cloud } : {})}
+        {...(cloudUnavailable ? { cloudUnavailable } : {})}
       />
     </StrictMode>,
   );

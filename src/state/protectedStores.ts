@@ -33,11 +33,11 @@ export interface ProtectedStores {
   readonly repositories: RepositorySet;
   /** Where `repositories.provenance` keeps records. */
   readonly provenanceStorage: ProvenanceStorage;
-  /** Cloud file services. `null` unless the app runs with cloud storage switched on. */
+  /** Cloud file services. `null` only without a cloud backend (unit tests). */
   readonly cloud: CloudServices | null;
-  /** Lists the cloud worlds again into the world store. `null` unless cloud worlds are on. */
+  /** Lists the cloud worlds again into the world store. `null` only without a cloud backend (unit tests). */
   readonly reloadCloudWorlds: (() => Promise<boolean>) | null;
-  /** Whether the shared platform refused a write as full or restricted (R-14.7). Inert unless cloud worlds are on. */
+  /** Whether the shared platform refused a write as full or restricted (R-14.7). Inert without a cloud backend (unit tests). */
   readonly capacity: Store<CapacityState>;
   readonly world: ReturnType<typeof createWorldStore>;
   readonly scenario: ReturnType<typeof createScenarioStore>;

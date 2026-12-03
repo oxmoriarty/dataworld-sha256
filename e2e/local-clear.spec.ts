@@ -2,11 +2,16 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { E2E_DIST, copyBuild, startSite, type TestSite } from './support/server';
 
 /**
- * P17.4 follow-up. Clear local data with real tabs, the CSV-imported draft deletion flow, and the
- * discovery fallback for a browser without `indexedDB.databases()`.
+ * P17.4 follow-up. Clear local data with real tabs, and the discovery fallback for a browser
+ * without `indexedDB.databases()`.
  *
- * Runs against the e2e build (a FakeAuthService replaces Supabase). Pages of one BrowserContext
- * share the storage of one browser profile, so two pages are two tabs of the same browser.
+ * Cloud mode is always on (design 16, item 1): worlds and layouts are saved to the cloud, so the
+ * only data the app keeps in the user's database on this device is the import in progress. These
+ * tests use that import draft as the local data to clear, and check that Clear local data never
+ * touches the account (the cloud world stays). Runs against the e2e build (a FakeAuthService
+ * replaces Supabase, a fake project replaces the cloud). Pages of one BrowserContext share the
+ * storage of one browser profile, so two pages are two tabs of the same browser. Each tab has its
+ * own fake cloud project.
  */
 test.use({ serviceWorkers: 'block' });
 
@@ -20,7 +25,8 @@ test.afterEach(async () => {
 
 const ENTITIES = 'id,type,name\na,Supplier,Alpha\nb,Factory,Beta\n';
 const RELATIONSHIPS = 'source id,destination id,relationship type\na,b,supplies\n';
-const DRAFT_BADGE = 'Local draft: on this device, not in the cloud';
+const CLOUD_BADGE = 'Cloud: synced';
+const RESTORED = /Your import in progress was restored/;
 const BLOCKED = 'Another tab is still using this data. It will be cleared when that tab closes.';
 const CLEARED = 'Local data on this device was cleared. Your cloud data was not changed.';
 const dbName = (userId: string) => `dataworld:${userId}`;
@@ -107,6 +113,14 @@ async function importWorld(page: Page, userId: string, name: string) {
   await expect(page.getByRole('heading', { name: 'World created' })).toBeVisible();
 }
 
+/** Chooses the two files in the Import UI. The import in progress is saved in the user's database. */
+async function startImportDraft(page: Page, userId: string, name: string) {
+  await signedIn(page, userId, '/app/import');
+  await chooseFiles(page);
+  await page.getByLabel('World name').fill(name);
+  await expect.poll(async () => (await storeCounts(page, dbName(userId)))?.importDraft).toBe(1);
+}
+
 async function openAccount(page: Page) {
   await page
     .getByRole('navigation', { name: 'Application' })
@@ -179,42 +193,41 @@ const releaseConnection = (page: Page) =>
     ((window as unknown as Record<string, unknown>).__held as IDBDatabase).close();
   });
 
-/** Starts user B in its own page (same browser profile), saves a draft, and closes that page. */
+/** Starts user B in its own page (same browser profile), leaves an import in progress, and closes that page. */
 async function prepareUserB(context: BrowserContext) {
   const pageB = await context.newPage();
-  await importWorld(pageB, 'user-b', 'B draft');
+  await startImportDraft(pageB, 'user-b', 'B draft');
   await expect.poll(() => databases(pageB)).toEqual([dbName('user-b')]);
   await pageB.close();
 }
 
-test('Clear local data removes a CSV-imported draft, its layout and the import in progress, and leaves user B alone', async ({
+test('Clear local data removes the import in progress, keeps the cloud world and layout, and leaves user B alone', async ({
   page,
   context,
 }) => {
   await prepareUserB(context);
   await page.goto(`${site.origin}/login`);
   const bBefore = await storeCounts(page, dbName('user-b'));
-  expect(bBefore?.worlds).toBe(1);
+  expect(bBefore?.importDraft).toBe(1);
 
-  // User A imports a world through the real UI and moves a node.
-  await importWorld(page, 'user-a', 'A draft');
+  // User A imports a world through the real UI (saved to the cloud) and moves a node.
+  await importWorld(page, 'user-a', 'A world');
   await moveANode(page);
   // An import in progress is left behind: pick files again and do not confirm.
   await page.getByRole('link', { name: 'Import', exact: true }).click();
   await chooseFiles(page);
   await expect.poll(async () => (await storeCounts(page, dbName('user-a')))?.importDraft).toBe(1);
-  await expect
-    .poll(async () => (await storeCounts(page, dbName('user-a')))?.layouts)
-    .toBeGreaterThan(0);
   const before = await storeCounts(page, dbName('user-a'));
-  expect(before?.worlds).toBe(1);
-  expect(before?.entities).toBe(2);
-  expect(before?.relationships).toBe(1);
-  // Scenarios are not stored locally by the UI yet: the repository exists, nothing writes to it.
+  // The world, its entities and its layout are in the cloud, not in the database of this device.
+  expect(before?.worlds).toBe(0);
+  expect(before?.entities).toBe(0);
+  expect(before?.relationships).toBe(0);
+  expect(before?.layouts).toBe(0);
   expect(before?.scenarios).toBe(0);
   expect(await databases(page)).toEqual([dbName('user-a'), dbName('user-b')]);
   await page.getByRole('button', { name: /^World:/ }).click();
-  await expect(page.getByRole('list', { name: 'Worlds' })).toContainText(DRAFT_BADGE);
+  await expect(page.getByRole('list', { name: 'Worlds' })).toContainText('A world');
+  await expect(page.getByRole('list', { name: 'Worlds' })).toContainText(CLOUD_BADGE);
   await page.keyboard.press('Escape');
 
   await openAccount(page);
@@ -228,22 +241,28 @@ test('Clear local data removes a CSV-imported draft, its layout and the import i
   expect(await storeCounts(page, dbName('user-a'))).toBeNull();
   expect(await storeCounts(page, dbName('user-b'))).toEqual(bBefore);
 
-  // After a reload no draft, layout or import in progress comes back for A.
+  // After a reload no import in progress comes back for A, but the cloud world is still listed,
+  // with its saved layout: Clear local data says the cloud was not changed.
   await page.reload();
   await expect(page.getByRole('button', { name: 'Clear local data' })).toBeVisible();
   expect(await databases(page)).toEqual([dbName('user-b')]);
   await page.getByRole('link', { name: 'Import', exact: true }).click();
-  await expect(page.getByText(/Your import in progress was restored/)).toHaveCount(0);
-  // No world is left to choose from: the switcher has nothing to open.
-  await expect(page.getByRole('button', { name: /^World: none selected/ })).toBeDisabled();
+  await expect(page.getByText(RESTORED)).toHaveCount(0);
+  await page.getByRole('button', { name: /^World:/ }).click();
+  await expect(page.getByRole('list', { name: 'Worlds' })).toContainText('A world');
+  await page
+    .getByRole('list', { name: 'Worlds' })
+    .getByRole('button', { name: /A world/ })
+    .click();
+  await page.getByRole('link', { name: 'Explorer', exact: true }).click();
+  await expect(page.getByTestId('explorer-canvas')).toHaveAttribute('data-moved-nodes', '1');
   expect(await databases(page)).toEqual([dbName('user-b')]);
 
-  // User B signs in again in a new page and still has the draft.
+  // User B signs in again in a new page and still has the import in progress.
   const pageB = await context.newPage();
   await signedIn(pageB, 'user-b', '/app/import');
-  await pageB.getByRole('button', { name: /^World:/ }).click();
-  await expect(pageB.getByRole('list', { name: 'Worlds' })).toContainText('B draft');
-  await expect(pageB.getByRole('list', { name: 'Worlds' })).toContainText(DRAFT_BADGE);
+  await expect(pageB.getByText(RESTORED)).toBeVisible();
+  await expect(pageB.getByLabel('World name')).toHaveValue('B draft');
   expect(await storeCounts(pageB, dbName('user-b'))).toEqual(bBefore);
 });
 
@@ -251,13 +270,12 @@ test('a second app tab never blocks Clear local data: it closes its connection w
   page,
   context,
 }) => {
-  // Tab A and tab B are both the same signed-in user, and tab B has the database open.
-  await importWorld(page, 'user-a', 'Shared draft');
+  // Tab A and tab B are both the same signed-in user, and tab B has the database open (it reads
+  // the import in progress that tab A saved).
+  await startImportDraft(page, 'user-a', 'Shared draft');
   const tabB = await context.newPage();
   await signedIn(tabB, 'user-a', '/app/import');
-  await tabB.getByRole('button', { name: /^World:/ }).click();
-  await expect(tabB.getByRole('list', { name: 'Worlds' })).toContainText('Shared draft');
-  await tabB.keyboard.press('Escape');
+  await expect(tabB.getByText(RESTORED)).toBeVisible();
 
   await openAccount(page);
   await clearLocalData(page);
@@ -277,17 +295,16 @@ test('another tab clearing the local data resets this tab, says so, and leaves n
   context,
 }) => {
   const NOTICE = 'Local data on this device was cleared in another tab.';
-  // Tab A creates the draft. Tab B (same user) selects it and shows it in the Explorer.
-  await importWorld(page, 'user-a', 'Shared draft');
+  // Tab A leaves an import in progress. Tab B (same user) restores it, loads the sample (session
+  // only) and shows it in the Explorer.
+  await startImportDraft(page, 'user-a', 'Shared draft');
   const tabB = await context.newPage();
   await signedIn(tabB, 'user-a', '/app/import');
-  await tabB.getByRole('button', { name: /^World:/ }).click();
-  await tabB
-    .getByRole('list', { name: 'Worlds' })
-    .getByRole('button', { name: /Shared draft/ })
-    .click();
+  await expect(tabB.getByText(RESTORED)).toBeVisible();
+  await tabB.getByRole('button', { name: /Load sample/ }).click();
+  await expect(tabB.getByRole('button', { name: /World: .*Synthetic data/ })).toBeVisible();
   await tabB.getByRole('link', { name: 'Explorer', exact: true }).click();
-  await expect(tabB.getByTestId('explorer-canvas').locator('.react-flow__node')).toHaveCount(2);
+  await expect(tabB.getByTestId('explorer-canvas').locator('.react-flow__node')).toHaveCount(45);
   await expect(tabB.getByText(NOTICE)).toHaveCount(0);
 
   // Tab A clears. It is the tab that cleared, so it never shows the "another tab" notice.
@@ -297,22 +314,24 @@ test('another tab clearing the local data resets this tab, says so, and leaves n
   await expect.poll(() => databases(page)).toEqual([]);
   await expect(page.getByText(NOTICE)).toHaveCount(0);
 
-  // Tab B says so, on a protected page, and has dropped the draft.
+  // Tab B says so, on a protected page, and has dropped everything held in memory, the sample
+  // included.
   await expect(status(tabB).filter({ hasText: NOTICE })).toBeVisible();
   await expect(tabB.getByTestId('explorer-canvas')).toHaveCount(0);
   await expect(tabB.getByText(/No world selected/)).toBeVisible();
   await expect(tabB.getByRole('button', { name: /^World: none selected/ })).toBeDisabled();
-  // No node is left to move, so no layout can be written for the deleted world.
+  // No node is left to move, so no layout can be written for the dropped world.
   expect(await tabB.locator('.react-flow__node').count()).toBe(0);
   await tabB.waitForTimeout(500);
   expect(await databases(tabB)).toEqual([]);
   expect(await storeCounts(tabB, dbName('user-a'))).toBeNull();
 
-  // The notice can be dismissed, and a reload shows no draft.
+  // The notice can be dismissed, and a reload shows no import in progress.
   await tabB.getByRole('button', { name: 'Dismiss' }).click();
   await expect(tabB.getByText(NOTICE)).toHaveCount(0);
   await tabB.reload();
   await expect(tabB.getByRole('button', { name: /^World: none selected/ })).toBeDisabled();
+  await expect(tabB.getByText(RESTORED)).toHaveCount(0);
   expect(await databases(tabB)).toEqual([]);
 });
 
@@ -329,7 +348,7 @@ test('a holder that does not close blocks the delete: the UI says so, never clai
       return open(name, version);
     };
   });
-  await importWorld(page, 'user-a', 'Held draft');
+  await startImportDraft(page, 'user-a', 'Held draft');
   const holder = await context.newPage();
   await holder.goto(`${site.origin}/login`);
   await holdConnection(holder, dbName('user-a'));
@@ -378,18 +397,17 @@ test.describe('discovery without indexedDB.databases() (simulated older browser)
     });
   }
 
-  test('a draft survives a reload, and viewing creates no database', async ({ page }) => {
+  test('an import in progress survives a reload, and viewing creates no database', async ({
+    page,
+  }) => {
     await withoutDatabases(page);
-    await importWorld(page, 'user-a', 'Fallback draft');
+    await startImportDraft(page, 'user-a', 'Fallback draft');
     expect(await page.evaluate(() => typeof indexedDB.databases)).toBe('undefined');
     expect(await databases(page)).toEqual([dbName('user-a')]);
 
     await page.reload();
-    await page.getByRole('button', { name: /^World:/ }).click();
-    const list = page.getByRole('list', { name: 'Worlds' });
-    await expect(list).toContainText('Fallback draft');
-    await expect(list).toContainText(DRAFT_BADGE);
-    await page.keyboard.press('Escape');
+    await expect(page.getByText(RESTORED)).toBeVisible();
+    await expect(page.getByLabel('World name')).toHaveValue('Fallback draft');
 
     // The account page says what this browser cannot do, and the own data can still be cleared.
     await openAccount(page);

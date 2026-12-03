@@ -11,6 +11,8 @@ type Action =
   | { readonly kind: 'rename'; readonly id: string }
   | { readonly kind: 'delete'; readonly id: string; readonly events: number | null };
 
+const RENAME_FAILED = 'The name could not be saved. Nothing was changed. Try again.';
+
 /** Whether a world's rows (and kept files) are in the cloud, as the location says. */
 const inCloud = (location: string): boolean =>
   location === 'cloud-synced' || location === 'cloud-pending';
@@ -51,8 +53,11 @@ function RenameForm({
       } else if (result.error.kind === 'validation') {
         setError('Enter a name of 1 to 120 characters.');
       } else {
-        setError('The name could not be saved. Nothing was changed. Try again.');
+        setError(RENAME_FAILED);
       }
+    } catch {
+      // A repository that throws instead of returning an error. No raw message is shown.
+      setError(RENAME_FAILED);
     } finally {
       setBusy(false);
     }

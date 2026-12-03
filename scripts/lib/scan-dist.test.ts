@@ -30,13 +30,12 @@ describe('clean output', () => {
     expect(r.filesScanned).toBe(2);
   });
 
-  it('accepts all five approved VITE_ names', () => {
+  it('accepts all four approved VITE_ names', () => {
     const text = [
       'VITE_SUPABASE_URL',
       'VITE_SUPABASE_PUBLISHABLE_KEY',
       'VITE_REGISTRY_ADDRESS',
       'VITE_BASE_RPC_URL',
-      'VITE_CLOUD_WORLDS',
     ].join(';');
     expect(rules({ ...CLEAN, 'assets/c.js': text })).toEqual([]);
   });
@@ -70,6 +69,12 @@ describe('each prohibited category is detected on its own', () => {
     ],
     ['private key block', { 'assets/a.js': `var k="${OPENSSH}";` }, 'private-key-block'],
     ['unapproved VITE_ name', { 'assets/a.js': 'var a="VITE_SOMETHING_ELSE";' }, 'vite-name'],
+    [
+      'the removed VITE_CLOUD_WORLDS switch',
+      { 'assets/a.js': 'var a="VITE_CLOUD_WORLDS";' },
+      'vite-name',
+    ],
+    ['the e2e cloud hook', { 'assets/a.js': 'window.__DW_E2E_CLOUD__=1' }, 'e2e-hook'],
     ['secret-looking VITE_ name', { 'assets/a.js': `var a="${SECRET_VITE}";` }, 'vite-name'],
     ['src/testing file', { 'src/testing/helper.js': 'x' }, 'testing-path'],
     [

@@ -846,6 +846,8 @@ export interface FakeSupabaseOptions {
    * request-too-large path of the chunked upload testable. Default: no limit.
    */
   readonly maxRequestBytes?: number;
+  /** State from `exportState()` of an earlier fake, so a page reload can keep its project. */
+  readonly restore?: string;
 }
 
 export interface FailureSpec {
@@ -898,6 +900,12 @@ export interface FakeSupabase {
    * API role can write.
    */
   seed(table: string, values: Record<string, unknown>): void;
+  /**
+   * The stored rows as text (JSON, bigint as tagged strings), for `FakeSupabaseOptions.restore`.
+   * Pending failures and recorded calls are not part of it. The e2e build uses it to keep the
+   * fake project across a page reload.
+   */
+  exportState(): string;
   readonly calls: readonly FakeCall[];
   /** Forgets the recorded calls (stored rows and pending failures stay). */
   clearCalls(): void;
@@ -952,6 +960,18 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
   };
 
   let uuidCounter = 0;
+  if (options.restore !== undefined) {
+    const saved = JSON.parse(options.restore, (_k, v: unknown) =>
+      typeof v === 'object' && v !== null && '$bigint' in v
+        ? BigInt((v as { $bigint: string }).$bigint)
+        : v,
+    ) as { tables: Record<string, [string, Row][]>; lastMicros: string; uuidCounter: number };
+    store = new Map(
+      TABLES.map((t) => [t.name, new Map<string, Row>(saved.tables[t.name] ?? [])] as const),
+    );
+    lastMicros = BigInt(saved.lastMicros);
+    uuidCounter = saved.uuidCounter;
+  }
   /** gen_random_uuid() stand-in: unique and deterministic per fake. */
   const nextUuid = (): string => {
     uuidCounter += 1;
@@ -1680,6 +1700,15 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
       checkRow(def, row, 'insert');
       tableRows(table).set(keyOf(row, def.pk) ?? '', row);
     },
+    exportState: () =>
+      JSON.stringify(
+        {
+          tables: Object.fromEntries([...store].map(([name, rows]) => [name, [...rows]])),
+          lastMicros: lastMicros.toString(),
+          uuidCounter,
+        },
+        (_k, v: unknown) => (typeof v === 'bigint' ? { $bigint: v.toString() } : v),
+      ),
     calls,
     clearCalls: () => {
       calls.length = 0;

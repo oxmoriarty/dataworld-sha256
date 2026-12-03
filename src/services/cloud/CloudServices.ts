@@ -1,6 +1,6 @@
 /**
  * The cloud-backed services of one signed-in user, beyond the repositories. Present only when the
- * app runs with cloud worlds switched on; absent otherwise, and every view that needs it renders
+ * app runs with a cloud backend (every real build); absent only in unit tests that mount without one, and every view that needs it renders
  * its non-cloud behaviour when it is `null`.
  */
 import type { WorldRepository } from '../repositories';

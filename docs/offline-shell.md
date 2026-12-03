@@ -38,8 +38,11 @@ applied in `vite.config.ts` through `manifestTransforms`:
 - `index.html`
 - the entry chunk, its stylesheet and everything it imports statically
 - the chunks of `src/app/public/**` pages and what they import statically
+- the cloud backend builder chunk (`src/app/auth/buildAppCloud.ts`) and what it imports statically
+  (the Keccak library chunk). Cloud mode is always on, so the entry loads it at start; without it in
+  the precache the shell could not start offline. It holds code only, no user data.
 
-Current list (11 files): `index.html`, `assets/index-*.js`, `assets/index-*.css`,
+The list below was written before the builder chunk (about 53 kB) and the Keccak library chunk it imports (about 287 kB, viem) joined it, so the real count is higher. Earlier list: `index.html`, `assets/index-*.js`, `assets/index-*.css`,
 `assets/ViewStub-*.js` (shared stub layout), and the seven public pages (`Landing`, `Login`,
 `Register`, `VerifyEmail`, `ForgotPassword`, `ResetPassword`, `Privacy`).
 

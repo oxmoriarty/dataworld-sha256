@@ -121,7 +121,7 @@ function AppNoticesBanner({ stores }: { stores: ProtectedStores }) {
   );
 }
 
-/** Capacity notice and administrator notices. Renders nothing unless cloud worlds are on. */
+/** Capacity notice and administrator notices. Renders nothing without a cloud bundle (unit tests of other views). */
 export function CloudNotices() {
   const stores = useOptionalProtectedStores();
   if (!stores?.cloud) return null;

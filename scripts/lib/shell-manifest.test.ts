@@ -45,6 +45,23 @@ describe('selectPublicShell', () => {
     ]);
   });
 
+  it('includes the cloud backend builder chunk and what it imports statically', () => {
+    const cloud = chunk({
+      fileName: 'assets/buildAppCloud-a.js',
+      isDynamicEntry: true,
+      facadeModuleId: '/r/src/app/auth/buildAppCloud.ts',
+      moduleIds: ['/r/src/app/auth/buildAppCloud.ts'],
+      imports: ['assets/index-a.js', 'assets/chain-lib-a.js'],
+    });
+    const lib = chunk({
+      fileName: 'assets/chain-lib-a.js',
+      moduleIds: ['/r/node_modules/viem/x.js'],
+    });
+    const shell = selectPublicShell([entry, shared, cloud, lib, dashboard]);
+    expect(shell).toContain('assets/buildAppCloud-a.js');
+    expect(shell).toContain('assets/chain-lib-a.js');
+  });
+
   it('excludes lazy protected chunks and chunks only they import', () => {
     const shell = selectPublicShell([entry, shared, landing, dashboard, viewStub]);
     expect(shell).not.toContain('assets/Dashboard-a.js');

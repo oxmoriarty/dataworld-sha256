@@ -1,8 +1,8 @@
 /**
  * What the app needs from a cloud backend for one signed-in user: the repository set and the
  * file services. `adapters/cloud/cloudBackend.ts` builds it from a Supabase client; tests build it
- * from the in-repo fakes. The app receives a `CloudBackend` only when cloud worlds are switched
- * on (`docs/cloud-mode.md`).
+ * from the in-repo fakes. Every real build gives the app a `CloudBackend`
+ * (`docs/cloud-mode.md`).
  */
 import type { CapacityKind } from '../capacity/capacityMessage';
 import type { RepositorySet } from '../repositories';

@@ -7,6 +7,8 @@ import {
 import { LocalDataProvider } from './app/auth/LocalDataContext';
 import { AuthServiceProvider } from './app/auth/AuthServiceContext';
 import { AuthGate } from './app/AuthGate';
+import type { CloudUnavailableReason } from './app/auth/createAppCloud';
+import { CloudUnavailableNotice } from './app/shell/CloudUnavailableNotice';
 import { ErrorBoundary } from './app/ErrorBoundary';
 import { routes } from './app/routes';
 import { ServiceWorkerUi } from './app/pwa/ServiceWorkerUi';
@@ -32,14 +34,17 @@ export function App({
   completeReset,
   localData,
   cloud,
+  cloudUnavailable,
 }: {
   session?: Store<SessionState>;
   auth?: AuthService;
   logout?: LogoutAction;
   completeReset?: CompleteResetAction;
   localData?: LocalDataService;
-  /** Present only when cloud worlds are switched on (`docs/cloud-mode.md`). */
+  /** The cloud backend. Real builds always have one or `cloudUnavailable` (`docs/cloud-mode.md`). */
   cloud?: CloudBackend;
+  /** Set when the app started without a cloud backend: a notice is shown and sign-in is off. */
+  cloudUnavailable?: CloudUnavailableReason;
 }) {
   return (
     <ErrorBoundary level="app">
@@ -49,6 +54,7 @@ export function App({
           {...(cloud ? { cloud } : {})}
         >
           <ServiceWorkerUi />
+          {cloudUnavailable ? <CloudUnavailableNotice reason={cloudUnavailable} /> : null}
           <AuthServiceProvider auth={auth}>
             <LogoutProvider logout={logout}>
               <CompleteResetProvider completeReset={completeReset}>
