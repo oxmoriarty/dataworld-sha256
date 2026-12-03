@@ -15,6 +15,7 @@ import { createSyncRunner, type SyncRunner } from '../services/sync/runner';
 import { createSessionStore, sessionActions, type SessionState } from '../state/session';
 import type { Store } from '../state/store';
 import { TEST_USER } from './fakeCloud';
+import { createFakeStorage, type FakeStorage } from './fakeStorage';
 import { createFakeSupabase, type FakeSupabase } from './fakeSupabase';
 
 export interface SyncDevice {
@@ -27,11 +28,14 @@ export interface SyncDevice {
   readonly cloud: CloudPush;
   readonly runner: SyncRunner;
   readonly factory: IDBFactory;
+  readonly backend: FakeSupabase;
+  readonly storage: FakeStorage;
   readonly online: { value: boolean };
 }
 
 export interface SyncDeviceOptions {
   readonly backend?: FakeSupabase;
+  readonly storage?: FakeStorage;
   readonly userId?: string;
   readonly factory?: IDBFactory;
   readonly now?: () => number;
@@ -52,8 +56,10 @@ export async function createSyncDevice(options: SyncDeviceOptions = {}): Promise
   });
   if (opened.kind !== 'indexeddb') throw new Error('expected a persistent database');
   const online = { value: true };
+  const storage = options.storage ?? createFakeStorage(backend);
   const cloud = createCloudPush({
     client: backend.client(userId),
+    storage: storage.storage(userId),
     userId,
     keccak256: viemKeccak256,
     isOnline: () => online.value,
@@ -75,6 +81,8 @@ export async function createSyncDevice(options: SyncDeviceOptions = {}): Promise
     cloud,
     runner,
     factory,
+    backend,
+    storage,
     online,
   };
 }

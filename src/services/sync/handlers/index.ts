@@ -5,6 +5,26 @@ import type { OperationKind, OperationPayloads, OutboxOperation } from '../opera
 import type { PushOutcome } from '../outcome';
 import type { PushContext } from './context';
 import {
+  pushBackupDelete,
+  pushBackupMark,
+  pushBackupReserve,
+  pushFileDelete,
+  pushFileMark,
+  pushFileReserve,
+} from './files';
+import { pushLayoutApply, pushLayoutReset, pushLayoutRestore } from './layout';
+import {
+  pushEventDelete,
+  pushEventInsert,
+  pushReportInsert,
+  pushResultInsert,
+  pushScenarioDelete,
+  pushScenarioUpsert,
+  pushTxInsert,
+  pushTxReceipt,
+  pushVerificationInsert,
+} from './records';
+import {
   pushUploadEntities,
   pushUploadRelationships,
   pushWorldComplete,
@@ -27,6 +47,24 @@ const HANDLERS: Handlers = {
   'world.complete': pushWorldComplete,
   'world.update_meta': pushWorldUpdateMeta,
   'world.delete': pushWorldDelete,
+  'layout.apply': pushLayoutApply,
+  'layout.reset': pushLayoutReset,
+  'layout.restore_previous': pushLayoutRestore,
+  'scenario.upsert': pushScenarioUpsert,
+  'scenario.delete': pushScenarioDelete,
+  'result.insert': pushResultInsert,
+  'report.insert': pushReportInsert,
+  'event.insert': pushEventInsert,
+  'event.delete': pushEventDelete,
+  'tx.insert': pushTxInsert,
+  'tx.update_receipt': pushTxReceipt,
+  'verification.insert': pushVerificationInsert,
+  'file.reserve': pushFileReserve,
+  'file.mark_uploaded': pushFileMark,
+  'file.delete': pushFileDelete,
+  'backup.reserve': pushBackupReserve,
+  'backup.mark_uploaded': pushBackupMark,
+  'backup.delete': pushBackupDelete,
 };
 
 /** Kinds that have a push handler. */

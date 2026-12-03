@@ -11,6 +11,7 @@ import type { CloudClient } from './cloudClient';
 import type { CloudStorage } from './cloudStorage';
 import type { CloudErrorClassification } from './classifyCloudError';
 import { createCloudFiles, createCloudRepositories, createCloudUploads } from './cloudRepositories';
+import { createFileOps } from './cloudFileOps';
 
 export interface CloudBackendOptions {
   readonly client: CloudClient;
@@ -45,15 +46,16 @@ export function createCloudBackend(options: CloudBackendOptions): CloudBackend {
       };
       const repositories = createCloudRepositories({ ...shared, keccak256: options.keccak256 });
       const uploads = createCloudUploads({ ...shared, keccak256: options.keccak256 });
-      const files = createCloudFiles({
+      const fileOptions = {
         ...shared,
         storage: options.storage,
         ...(options.sha256 ? { sha256: options.sha256 } : {}),
         ...(options.newId ? { newId: options.newId } : {}),
-      });
+      };
+      const files = createCloudFiles(fileOptions);
       return {
         repositories,
-        push: { repositories, uploads },
+        push: { repositories, uploads, files: createFileOps(fileOptions) },
         services: {
           worlds: repositories.worlds,
           sourceFiles: files.sourceFiles,

@@ -67,6 +67,7 @@ import {
   type NewOperation,
   type WorldHeader,
 } from '../../services/sync/operations';
+import { dependenciesOf, malformed } from '../../services/sync/registry';
 import { enqueueIn, readOutboxIn, type OutboxContext } from './outbox';
 import { STORE, type LocalMeta, type StoreName } from './schema';
 
@@ -335,6 +336,41 @@ export function createLocalRepositories(
     return !neverSent || inFlight;
   }
 
+  /**
+   * Removes the queued operations on `primary` and on the `related` subjects (what is deleted
+   * with it), so nothing is sent for a record that is going away. Returns whether the cloud may
+   * know the record, which means a delete has to be sent: false when its first operation (the one
+   * that creates it) is still queued and was never attempted.
+   */
+  async function dropOperations(
+    tx: Tx,
+    primary: string,
+    related: ReadonlySet<string> = new Set(),
+  ): Promise<boolean> {
+    if (!outboxCtx) return false;
+    const store = tx.objectStore(STORE.outbox);
+    const mine = (await readOutboxIn(tx)).filter((o) => {
+      if (malformed(o) !== null) return false;
+      const subject = dependenciesOf(o).subject;
+      return subject === primary || related.has(subject);
+    });
+    const creates = (o: (typeof mine)[number]): boolean =>
+      o.kind === 'event.insert' ||
+      o.kind === 'report.insert' ||
+      o.kind === 'result.insert' ||
+      (o.kind === 'scenario.upsert' && (o.payload as { mode: string }).mode === 'create');
+    const neverSent = mine.some(
+      (o) =>
+        creates(o) &&
+        dependenciesOf(o).subject === primary &&
+        o.state === 'queued' &&
+        o.attempts === 0,
+    );
+    const inFlight = mine.some((o) => o.state === 'in_progress');
+    for (const o of mine) if (o.state !== 'in_progress') await store.delete(o.seq);
+    return !neverSent || inFlight;
+  }
+
   const worlds: RepositorySet['worlds'] = {
     createWorld: async (input) => {
       const v = validateNewWorld(input);
@@ -462,6 +498,13 @@ export function createLocalRepositories(
         const sc = frozenCopy<Scenario>({ ...s, revision: 1 });
         const seq = await nextSeq(tx, 'scenarios');
         await tx.objectStore(STORE.scenarios).put({ ...sc, seq, ...DRAFT });
+        await enqueue(tx, [
+          {
+            kind: 'scenario.upsert',
+            worldId: s.worldId,
+            payload: { mode: 'create', scenario: s },
+          },
+        ]);
         return ok(sc);
       });
     },
@@ -503,23 +546,38 @@ export function createLocalRepositories(
           ...DRAFT,
         };
         await tx.objectStore(STORE.scenarios).put(frozenCopy(next));
+        await enqueue(tx, [
+          {
+            kind: 'scenario.upsert',
+            worldId: rec.worldId,
+            payload: { mode: 'update', id, patch: p },
+            baseRevision: rec.revision,
+          },
+        ]);
         return ok(frozenCopy<Scenario>(without(next, SEQ_KEYS)));
       });
     },
     deleteScenario: (id) =>
       run(SCENARIO_DELETE_STORES, async (tx) => {
-        if ((await getOne(tx, STORE.scenarios, id)) === undefined) {
-          return err(notFound('scenario', id));
-        }
+        const scenario = await getOne<ScenarioRecord>(tx, STORE.scenarios, id);
+        if (scenario === undefined) return err(notFound('scenario', id));
         await tx.objectStore(STORE.scenarios).delete(id);
         // Results of the scenario and the reports built on them go with it (on delete cascade).
         const results = (await tx.objectStore(STORE.scenarioResults).getAll()) as ResultRecord[];
+        const related = new Set<string>();
         for (const r of results.filter((x) => x.scenarioId === id)) {
+          related.add(`result:${r.id}`);
           await tx.objectStore(STORE.scenarioResults).delete(r.id);
           const reports = await getByWorld<ReportRecord>(tx, STORE.reports, r.worldId);
           for (const rep of reports.filter((x) => x.scenarioResultId === r.id)) {
+            related.add(`report:${rep.id}`);
             await tx.objectStore(STORE.reports).delete(rep.id);
           }
+        }
+        if (await dropOperations(tx, `scenario:${id}`, related)) {
+          await enqueue(tx, [
+            { kind: 'scenario.delete', worldId: scenario.worldId, payload: { id } },
+          ]);
         }
         return ok(undefined);
       }),
@@ -547,6 +605,9 @@ export function createLocalRepositories(
         }
         const stored = frozenCopy<StoredScenarioResult>(rec);
         await tx.objectStore(STORE.scenarioResults).put({ ...stored, ...DRAFT });
+        await enqueue(tx, [
+          { kind: 'result.insert', worldId: rec.worldId, payload: { record: rec } },
+        ]);
         return ok(stored);
       });
     },
@@ -593,6 +654,9 @@ export function createLocalRepositories(
         }
         const stored = frozenCopy<StoredReport>(rec);
         await tx.objectStore(STORE.reports).put({ ...stored, ...DRAFT });
+        await enqueue(tx, [
+          { kind: 'report.insert', worldId: rec.worldId, payload: { record: rec } },
+        ]);
         return ok(stored);
       });
     },
@@ -609,6 +673,10 @@ export function createLocalRepositories(
           return err(notFound('impact_report', id));
         }
         await tx.objectStore(STORE.reports).delete(id);
+        // There is no queued report deletion (design 5.2). A report that never left the device
+        // just loses its queued insert; one that reached the cloud is deleted there by the
+        // caller (`services/sync`), which needs a connection.
+        await dropOperations(tx, `report:${id}`);
         return ok(undefined);
       }),
     listReports: (worldId) =>
@@ -678,7 +746,11 @@ export function createLocalRepositories(
         if (issues.length > 0) return err(validation(issues));
         const cur = await readLayout(tx, worldId);
         if (cur.revision !== expectedRevision) return err(conflict('layout', 'revision_mismatch'));
-        return ok(await writeLayout(tx, cur, mergeMoves(cur.positions, v.value)));
+        const written = await writeLayout(tx, cur, mergeMoves(cur.positions, v.value));
+        await enqueue(tx, [
+          { kind: 'layout.apply', worldId, payload: { worldId, localMoves: v.value } },
+        ]);
+        return ok(written);
       });
     },
     resetLayout: (worldId, expectedRevision) =>
@@ -688,7 +760,9 @@ export function createLocalRepositories(
         }
         const cur = await readLayout(tx, worldId);
         if (cur.revision !== expectedRevision) return err(conflict('layout', 'revision_mismatch'));
-        return ok(await writeLayout(tx, cur, {}));
+        const written = await writeLayout(tx, cur, {});
+        await enqueue(tx, [{ kind: 'layout.reset', worldId, payload: { worldId } }]);
+        return ok(written);
       }),
     restorePreviousLayout: (worldId, expectedRevision) =>
       run(LAYOUT_STORES, async (tx) => {
@@ -698,7 +772,15 @@ export function createLocalRepositories(
         const cur = await readLayout(tx, worldId);
         if (cur.revision !== expectedRevision) return err(conflict('layout', 'revision_mismatch'));
         if (!cur.previous) return err(conflict('layout', 'invalid_transition'));
-        return ok(await writeLayout(tx, cur, cur.previous.positions));
+        const written = await writeLayout(tx, cur, cur.previous.positions);
+        await enqueue(tx, [
+          {
+            kind: 'layout.restore_previous',
+            worldId,
+            payload: { worldId, positions: cur.previous.positions },
+          },
+        ]);
+        return ok(written);
       }),
   };
 
@@ -769,6 +851,7 @@ export function createLocalRepositories(
           ...DRAFT,
         };
         await tx.objectStore(STORE.events).put(frozenCopy(rec));
+        await enqueue(tx, [{ kind: 'event.insert', worldId: e.worldId, payload: { event: e } }]);
         return ok(await mustReadEvent(tx, e.id));
       });
     },
@@ -803,9 +886,16 @@ export function createLocalRepositories(
           return err(notFound('provenance_event', id));
         }
         await tx.objectStore(STORE.events).delete(id);
+        const related = new Set<string>();
         for (const store of [STORE.transactions, STORE.verifications] as const) {
           const keys = await tx.objectStore(store).index('byEvent').getAllKeys(id);
-          for (const k of keys) await tx.objectStore(store).delete(k);
+          for (const k of keys) {
+            related.add(`${store === STORE.transactions ? 'tx' : 'verification'}:${k as string}`);
+            await tx.objectStore(store).delete(k);
+          }
+        }
+        if (await dropOperations(tx, `event:${id}`, related)) {
+          await enqueue(tx, [{ kind: 'event.delete', worldId: null, payload: { id } }]);
         }
         return ok(undefined);
       }),
@@ -831,6 +921,9 @@ export function createLocalRepositories(
         const stored = frozenCopy(t);
         const seq = await nextSeq(tx, 'transactions');
         await tx.objectStore(STORE.transactions).put({ ...stored, eventId, seq, ...DRAFT });
+        await enqueue(tx, [
+          { kind: 'tx.insert', worldId: null, payload: { eventId, transaction: t } },
+        ]);
         return ok(stored);
       });
     },
@@ -853,6 +946,9 @@ export function createLocalRepositories(
           ...DRAFT,
         };
         await tx.objectStore(STORE.transactions).put(frozenCopy(next));
+        await enqueue(tx, [
+          { kind: 'tx.update_receipt', worldId: null, payload: { transactionId, update: u } },
+        ]);
         return ok(stripTx(next));
       });
     },
@@ -875,6 +971,9 @@ export function createLocalRepositories(
         const stored = frozenCopy(c);
         const seq = await nextSeq(tx, 'verifications');
         await tx.objectStore(STORE.verifications).put({ ...stored, eventId, seq, ...DRAFT });
+        await enqueue(tx, [
+          { kind: 'verification.insert', worldId: null, payload: { eventId, check: c } },
+        ]);
         return ok(stored);
       });
     },

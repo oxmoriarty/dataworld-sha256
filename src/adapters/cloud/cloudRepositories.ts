@@ -14,6 +14,7 @@ import { createScenarioRepository } from './cloudScenarioRepository';
 import { createReportRepository, createScenarioResultRepository } from './cloudRecordRepositories';
 import { createWorldRepository, type CloudWorldRepository } from './cloudWorldRepository';
 import { createWorldUploads } from './cloudWorldUploads';
+import { createFileOps } from './cloudFileOps';
 import type { CloudPush, WorldUploads } from '../../services/sync/ports';
 import { createSourceFileStore } from './cloudSourceFileStore';
 import { createUserFilesCleanup } from './cloudUserFiles';
@@ -50,12 +51,13 @@ export function createCloudUploads(options: CloudRepositoryOptions): WorldUpload
 }
 
 /** What the sync runner pushes through: the repositories and the upload steps. */
-export function createCloudPush(options: CloudRepositoryOptions): CloudPush & {
+export function createCloudPush(options: CloudFilesOptions & CloudRepositoryOptions): CloudPush & {
   readonly repositories: CloudRepositorySet;
 } {
   return {
     repositories: createCloudRepositories(options),
     uploads: createCloudUploads(options),
+    files: createFileOps(options),
   };
 }
 

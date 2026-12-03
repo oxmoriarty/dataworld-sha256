@@ -4,10 +4,17 @@
  * over IndexedDB, the cloud side in `adapters/cloud` over the narrow Supabase client. Neither side
  * leaks a database handle or an SDK type into the service.
  */
-import type { Entity, Relationship, WorldSummary } from '../../core/model/types';
+import type { Entity, Relationship, StoredLayout, WorldSummary } from '../../core/model/types';
 import type { Result } from '../../core/result';
 import type { RepositorySet } from '../repositories';
-import type { OperationState, OutboxOperation, WorldHeader } from './operations';
+import type { StoredFileKind } from '../storage/types';
+import type {
+  OperationState,
+  OutboxOperation,
+  ReserveBackupPayload,
+  ReserveFilePayload,
+  WorldHeader,
+} from './operations';
 
 /** The fields of an operation the runner changes. `null` removes `blockReason`. */
 export interface OutboxUpdate {
@@ -40,7 +47,21 @@ export interface LocalSyncStore {
   markWorldUploaded(worldId: string): Promise<void>;
   /** Stores the revision and server fields of a world that the cloud confirmed. */
   applyWorldSummary(summary: WorldSummary): Promise<void>;
+  /**
+   * The cloud confirmed a record: it is no longer a draft. A record whose `revision` differs from
+   * the confirmed one has newer local edits and keeps its flags.
+   */
+  markSynced(store: SyncedStore, id: string, revision?: number): Promise<void>;
+  /**
+   * The cloud confirmed this layout. It replaces the local one unless `hasMorePending` (newer
+   * local moves are still queued), in which case the local layout is left alone.
+   */
+  settleLayout(layout: StoredLayout, hasMorePending: boolean): Promise<void>;
 }
+
+/** The cached stores whose records are confirmed one by one after a push. */
+export type SyncedStore =
+  'scenarios' | 'scenarioResults' | 'reports' | 'events' | 'transactions' | 'verifications';
 
 export interface WorldUploads {
   /**
@@ -58,8 +79,25 @@ export interface WorldUploads {
   ): Promise<Result<void>>;
 }
 
-/** The cloud side of a push: the repositories (idempotent per design 5.2) and the upload steps. */
+/** The metadata-row steps of stored files (`file.*` on `source_files`, `backup.*` on `world_backups`). */
+export interface FileOps {
+  /** Reserves the row. The same row again (same id, hash and path) is accepted. */
+  reserve(
+    kind: StoredFileKind,
+    payload: ReserveFilePayload | ReserveBackupPayload,
+  ): Promise<Result<void>>;
+  /**
+   * Marks the row uploaded after the object was seen in Storage. Resolves `false` when the object
+   * is not there (the row stays reserved). A row that is uploaded already is accepted.
+   */
+  markUploaded(kind: StoredFileKind, id: string): Promise<Result<boolean>>;
+  /** Removes the object, then the row. A row that is gone already is accepted. */
+  remove(kind: StoredFileKind, id: string): Promise<Result<void>>;
+}
+
+/** The cloud side of a push: the repositories (idempotent per design 5.2), the upload steps and the file steps. */
 export interface CloudPush {
   readonly repositories: RepositorySet;
   readonly uploads: WorldUploads;
+  readonly files: FileOps;
 }

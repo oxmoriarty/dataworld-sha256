@@ -4,7 +4,7 @@
  * only code besides the repositories that writes the cached stores.
  */
 import type { IDBPDatabase } from 'idb';
-import type { Entity, Relationship, WorldSummary } from '../../core/model/types';
+import type { Entity, Relationship, StoredLayout, WorldSummary } from '../../core/model/types';
 import type { LocalSyncStore } from '../../services/sync/ports';
 import { toItem, type ItemRecord } from './localRepositories';
 import { createOutboxStore } from './outbox';
@@ -57,6 +57,25 @@ export function createLocalSyncStore(db: IDBPDatabase): LocalSyncStore {
             cursor = await cursor.continue();
           }
         }
+      }
+      await tx.done;
+    },
+
+    async markSynced(store, id, revision) {
+      const tx = db.transaction(STORE[store], 'readwrite');
+      const record = (await tx.store.get(id)) as Record<string, unknown> | undefined;
+      if (record && (revision === undefined || record.revision === revision)) {
+        await tx.store.put({ ...record, ...CLEAN });
+      }
+      await tx.done;
+    },
+
+    async settleLayout(layout: StoredLayout, hasMorePending: boolean) {
+      if (hasMorePending) return;
+      const tx = db.transaction(STORE.layouts, 'readwrite');
+      // The layout of a world that is gone from the device is not brought back.
+      if ((await tx.store.get(layout.worldId)) !== undefined) {
+        await tx.store.put({ ...layout, ...CLEAN });
       }
       await tx.done;
     },
