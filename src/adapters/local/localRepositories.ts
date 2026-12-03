@@ -10,6 +10,7 @@
  * `unavailable` error result. Returned values are deep-frozen copies.
  */
 import type { IDBPDatabase, IDBPTransaction } from 'idb';
+import { hashCanonicalJson, type Keccak256 } from '../../core/events';
 import { deepEqual, frozenCopy } from '../../core/model/immutable';
 import type {
   AnchorTx,
@@ -46,11 +47,14 @@ import {
   type Result,
 } from '../../core/result';
 import type { RepositorySet } from '../../services/repositories';
+import { viemKeccak256 } from '../chain/keccak';
 import { STORE, type LocalMeta, type StoreName } from './schema';
 
 export interface LocalRepositoryOptions {
   /** Clock for server-assigned `createdAt`. Defaults to `Date.now`. */
   readonly now?: () => number;
+  /** Keccak-256 used to check `eventHash` on write. Defaults to the production implementation. */
+  readonly keccak256?: Keccak256;
 }
 
 type Tx = IDBPTransaction<unknown, string[], 'readwrite'>;
@@ -161,6 +165,7 @@ export function createLocalRepositories(
   options: LocalRepositoryOptions = {},
 ): RepositorySet {
   const now = options.now ?? (() => Date.now());
+  const keccak256 = options.keccak256 ?? viemKeccak256;
 
   /** One transaction. A thrown error aborts it; a storage failure becomes `unavailable`. */
   async function run<T>(
@@ -445,6 +450,11 @@ export function createLocalRepositories(
       const v = validateNewProvenanceEvent(input);
       if (!v.ok) return Promise.resolve(v);
       const e = v.value;
+      // The event hash must be keccak256 of the canonical JSON (same rule as the cloud adapter).
+      const computed = hashCanonicalJson(e.canonicalJson, keccak256);
+      if (!computed.ok || computed.value !== e.eventHash) {
+        return Promise.resolve(err(validation([{ field: 'eventHash', issue: 'mismatch' }])));
+      }
       return run(EVENT_STORES, async (tx) => {
         const existing = await getOne<EventRecord>(tx, STORE.events, e.id);
         if (existing) {

@@ -361,6 +361,18 @@ export function runProvenanceRepositoryContract(name: string, create: Repository
       expect(value(await provenance.getEvent('event-1'))).toEqual(first);
     });
 
+    it('rejects an event whose hash is not keccak256 of its canonical JSON, and stores nothing', async () => {
+      const { worlds, provenance } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      const wrong = makeEvent('1', { eventHash: eventHashOf('{"other":true}') });
+      expect(error(await provenance.appendEvent(wrong))).toMatchObject({
+        kind: 'validation',
+        issues: [{ field: 'eventHash', issue: 'mismatch' }],
+      });
+      expect(error(await provenance.getEvent('event-1')).kind).toBe('not_found');
+      expect(value(await provenance.listEvents())).toHaveLength(0);
+    });
+
     it('rejects a different id with the same event hash', async () => {
       const { worlds, provenance } = await create();
       value(await worlds.createWorld(makeWorld()));

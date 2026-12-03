@@ -7,6 +7,7 @@
  * Each call creates isolated state (no module-level mutable state). Stored values are deep-frozen
  * copies, so callers can neither mutate stored data nor be affected by later changes to inputs.
  */
+import { hashCanonicalJson, type Keccak256 } from '../../core/events';
 import { deepEqual, frozenCopy } from '../../core/model/immutable';
 import type {
   AnchorTx,
@@ -29,6 +30,7 @@ import {
   validateWorldMetadataPatch,
 } from '../../core/model/validate';
 import { conflict, err, integrity, notFound, ok, validation } from '../../core/result';
+import { viemKeccak256 } from '../chain/keccak';
 import type {
   LayoutRepository,
   ProvenanceRepository,
@@ -40,10 +42,13 @@ import type {
 export interface InMemoryOptions {
   /** Clock for server-assigned `createdAt`. Defaults to `Date.now`. */
   readonly now?: () => number;
+  /** Keccak-256 used to check `eventHash` on write. Defaults to the production implementation. */
+  readonly keccak256?: Keccak256;
 }
 
 interface State {
   readonly now: () => number;
+  readonly keccak256: Keccak256;
   readonly worlds: Map<string, World>;
   readonly scenarios: Map<string, Scenario>;
   readonly events: Map<string, ProvenanceEvent>;
@@ -251,6 +256,11 @@ function provenanceRepository(s: State): ProvenanceRepository {
     appendEvent: (input) => {
       const v = validateNewProvenanceEvent(input);
       if (!v.ok) return Promise.resolve(v);
+      // The event hash must be keccak256 of the canonical JSON (same rule as the cloud adapter).
+      const computed = hashCanonicalJson(v.value.canonicalJson, s.keccak256);
+      if (!computed.ok || computed.value !== v.value.eventHash) {
+        return Promise.resolve(err(validation([{ field: 'eventHash', issue: 'mismatch' }])));
+      }
       const existing = s.events.get(v.value.id);
       if (existing) {
         return Promise.resolve(
@@ -363,6 +373,7 @@ function provenanceRepository(s: State): ProvenanceRepository {
 export function createInMemoryRepositories(options: InMemoryOptions = {}): RepositorySet {
   const state: State = {
     now: options.now ?? (() => Date.now()),
+    keccak256: options.keccak256 ?? viemKeccak256,
     worlds: new Map(),
     scenarios: new Map(),
     events: new Map(),
