@@ -237,7 +237,7 @@ describe('Restore from a backup', () => {
     );
   });
 
-  it('warns when the recorded dataset hash does not match, and marks the records for the old data', async () => {
+  it('warns when the recorded dataset hash does not match, and says the records describe the old data', async () => {
     const user = userEvent.setup();
     setup();
     await screen.findByTestId('restore-notice');
@@ -253,6 +253,12 @@ describe('Restore from a backup', () => {
     expect(warning.textContent).toContain('do not match the dataset hash recorded in it');
     expect(within(warning).getByTestId('dataset-mismatch-events').textContent).toContain(
       '2 provenance records name a different dataset hash',
+    );
+    expect(within(warning).getByTestId('dataset-mismatch-events').textContent).toContain(
+      'do not vouch for the restored data',
+    );
+    expect(within(warning).getByTestId('dataset-mismatch-events').textContent).not.toMatch(
+      /marked/,
     );
     // A warning, not a block: the restore is still possible.
     expect(

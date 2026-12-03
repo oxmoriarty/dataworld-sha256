@@ -60,8 +60,8 @@ export const DATASET_MISMATCH_TEXT =
 
 export function datasetMismatchEventsText(count: number): string {
   return count === 1
-    ? '1 provenance record names a different dataset hash than the restored data. It is marked as not matching.'
-    : `${String(count)} provenance records name a different dataset hash than the restored data. They are marked as not matching.`;
+    ? '1 provenance record names a different dataset hash than the restored data. It is restored unchanged, but it describes the data before the edit, so it does not vouch for the restored data.'
+    : `${String(count)} provenance records name a different dataset hash than the restored data. They are restored unchanged, but they describe the data before the edit, so they do not vouch for the restored data.`;
 }
 
 export function badEventsText(count: number): string {
