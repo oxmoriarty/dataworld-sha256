@@ -296,6 +296,9 @@ export function validateVerificationCheck(
   pattern(i, input, 'blockNumber', DIGITS, 'invalid_number');
   oneOf(i, input, 'result', CHECK_RESULTS);
   pattern(i, input, 'onchainTimestamp', DIGITS, 'invalid_number', true);
+  if (input.restored !== undefined && typeof input.restored !== 'boolean') {
+    i.add('restored', 'must_be_boolean');
+  }
   return i.result(input);
 }
 

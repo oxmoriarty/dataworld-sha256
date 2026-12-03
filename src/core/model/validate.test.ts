@@ -181,6 +181,8 @@ describe('validateVerificationCheck and validateReceiptUpdate', () => {
     expect(validateVerificationCheck(makeVerification('1', { onchainTimestamp: '99' })).ok).toBe(
       true,
     );
+    expect(validateVerificationCheck(makeVerification('1', { restored: true })).ok).toBe(true);
+    expect(validateVerificationCheck(makeVerification('1', { restored: false })).ok).toBe(true);
     expect(validateReceiptUpdate({ receipt: 'success', blockNumber: '5' }).ok).toBe(true);
     expect(validateReceiptUpdate({ receipt: 'dropped' }).ok).toBe(true);
   });
@@ -198,6 +200,12 @@ describe('validateVerificationCheck and validateReceiptUpdate', () => {
     expect(
       fields(validateVerificationCheck(makeVerification('1', { onchainTimestamp: 'x' }))),
     ).toContain('onchainTimestamp');
+    expect(
+      fields(validateVerificationCheck(makeVerification('1', { restored: 'yes' as never }))),
+    ).toContain('restored');
+    expect(
+      fields(validateVerificationCheck(makeVerification('1', { restored: 0 as never }))),
+    ).toContain('restored');
     expect(validateReceiptUpdate({ receipt: 'pending' }).ok).toBe(false);
     expect(validateReceiptUpdate({ receipt: 'success', blockNumber: 'x' }).ok).toBe(false);
     expect(validateReceiptUpdate(null).ok).toBe(false);

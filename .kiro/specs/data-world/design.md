@@ -390,7 +390,7 @@ interface ProvenanceEvent { id: string; type: 'scenario_report'|'entity_state_ch
   schemaVersion: 1; canonicalJson: string; salt: Hex; eventHash: Hex; createdAt: number;
   transactions: AnchorTx[]; verifications: VerificationCheck[]; }
 interface AnchorTx { id: string; txHash: Hex; chainId: 84532; contract: Address; submitter: Address; submittedAt: number; receipt: 'pending'|'success'|'reverted'|'dropped'; blockNumber?: string; restored?: boolean; }
-interface VerificationCheck { id: string; checkedAt: number; chainId: 84532; contract: Address; submitter: Address; blockNumber: string; result: 'match'|'mismatch'|'not_found'; onchainTimestamp?: string; }
+interface VerificationCheck { id: string; checkedAt: number; chainId: 84532; contract: Address; submitter: Address; blockNumber: string; result: 'match'|'mismatch'|'not_found'; onchainTimestamp?: string; restored?: boolean; /* absent = false */ }
 ```
 
 The World never holds scenario state. Entity operational state in a scenario is `operational` (baseline), `offline` (disrupted, scenario only) or derived `affected`/`retains path`. Keys are strings from the source data. Attribute maps are created with null prototypes. `AnchorTx.submitter` is evidence of who signed. It is not an account attribute (R-9.5 AC4).
@@ -433,7 +433,7 @@ The database cannot recompute Keccak-256, so the client verifies `event_hash = k
 
 **anchor_transactions**: `id uuid pk`, `event_id` (FK cascade), `user_id`, `chain_id int check (chain_id = 84532)`, `contract_address text`, `submitter_address text`, `tx_hash text`, `submitted_at`, `receipt text` (`pending` | `success` | `reverted` | `dropped`), `block_number bigint null`, `confirmed_at null`. `unique (chain_id, tx_hash, user_id)`. A trigger allows UPDATE only while `receipt = 'pending'` and only to a terminal value, and only the receipt columns.
 
-**verification_checks**: `id uuid pk`, `event_id` (FK cascade), `user_id`, `checked_at`, `chain_id`, `contract_address`, `submitter_address`, `block_number bigint`, `result text` (`match` | `mismatch` | `not_found`), `onchain_timestamp bigint null`. Insert-only.
+**verification_checks**: `id uuid pk`, `event_id` (FK cascade), `user_id`, `checked_at`, `chain_id`, `contract_address`, `submitter_address`, `block_number bigint`, `result text` (`match` | `mismatch` | `not_found`), `onchain_timestamp bigint null`, `restored boolean not null default false`. Insert-only (no UPDATE grant, so `restored` is immutable without a trigger). `false` is the default for a check made in this environment. `true` marks a historical record imported by a restore. A restored check is never equivalent to a fresh, independently confirmed verification, and restoring it does not re-verify its transaction against Base Sepolia.
 
 **source_files**: `id uuid pk`, `world_id` (FK cascade), `user_id`, `role` (`entities` | `relationships` | `edge_list`), `original_name text`, `size_bytes int`, `sha256 text`, `storage_path text unique`, `upload_state text` (`reserved` | `uploaded`, default `reserved`), `created_at`. Unique `(world_id, sha256)` to prevent duplicates. A trigger allows UPDATE only of `upload_state` from `reserved` to `uploaded`.
 
@@ -602,6 +602,7 @@ deriveStatus(event):
   else                                                    -> 'local'
 Restored transactions (restored = true) cap at 'submitted' until a receipt read in this environment (R-18.4).
 A verification check marked restored is shown as historical and never as 'verified'.
+P11.3 requirement: `latestCheck` and the `'verified'` rule above consider only checks with `restored !== true` (absent means false). A restored check never produces `'verified'`, never satisfies a condition that needs current independent on-chain verification, and is displayed only as history with its original time and result. Restoring does not re-verify anything on Base Sepolia. The TypeScript field is `VerificationCheck.restored?: boolean`.
 ```
 `verified` is created only by `verifyEvent()` returning `match` (R-8.7). `checkedAt` here is the server-assigned order or the stored sequence, and is used only for display ordering of one user's own checks.
 
@@ -867,7 +868,7 @@ Optionally gzipped through the browser's `CompressionStream`. SHA-256 is for cor
 3. Preview with counts and issues.
 4. Assign new UUIDs to the world, scenarios, results, reports and events. Keep keys, payloads, salts and hashes unchanged. Because payloads do not contain world ids (R-8.2), verification stays valid.
 5. Save as a local draft in the user's database; it syncs like an import.
-6. Mark every restored transaction `restored: true` (receipt shown as "restored, not yet checked"); previous verification checks are kept as historical records. The app then reads receipts via RPC when online.
+6. Mark every restored transaction `restored: true` (receipt shown as "restored, not yet checked"); previous verification checks are kept as historical records and inserted with `restored: true` (never `false`, and never re-verified: restoring does not re-check anything against Base Sepolia). The app then reads receipts via RPC when online.
 7. Show the "nothing is restored on-chain" notice (R-18.4 AC4).
 
 ## 12. Security design

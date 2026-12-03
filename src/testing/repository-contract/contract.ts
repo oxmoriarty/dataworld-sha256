@@ -475,6 +475,43 @@ export function runProvenanceRepositoryContract(name: string, create: Repository
       expect(value(await provenance.getEvent('event-1')).verifications).toHaveLength(1);
     });
 
+    it('stores verification checks as fresh unless restored, and keeps restored immutable', async () => {
+      const { provenance } = await create();
+      value(await provenance.appendEvent(makeEvent('1', { worldId: null })));
+      const fresh = value(await provenance.addVerification('event-1', makeVerification('1')));
+      expect(fresh.restored).toBe(false);
+      const restored = value(
+        await provenance.addVerification('event-1', makeVerification('2', { restored: true })),
+      );
+      expect(restored.restored).toBe(true);
+      expect(
+        error(
+          await provenance.addVerification('event-1', makeVerification('2', { restored: false })),
+        ).kind,
+      ).toBe('integrity');
+      expect(
+        error(
+          await provenance.addVerification('event-1', makeVerification('1', { restored: true })),
+        ).kind,
+      ).toBe('integrity');
+      expect(
+        error(
+          await provenance.addVerification(
+            'event-1',
+            makeVerification('3', { restored: 'true' as never }),
+          ),
+        ).kind,
+      ).toBe('validation');
+      const stored = value(await provenance.getEvent('event-1')).verifications;
+      expect(stored.map((c) => [c.id, c.restored])).toEqual([
+        ['check-1', false],
+        ['check-2', true],
+      ]);
+      expect(value(await provenance.addVerification('event-1', makeVerification('1')))).toEqual(
+        fresh,
+      );
+    });
+
     it('moves receipts from pending to a terminal value only', async () => {
       const { provenance } = await create();
       value(await provenance.appendEvent(makeEvent('1', { worldId: null })));

@@ -61,6 +61,11 @@ Deviations from the illustrative text in design 4.3 (all tighten it, none widens
 - `anchor_transactions.restored` (default false) is set only at insert, by a restore. It is not in the
   UPDATE grant and `anchor_tx_guard` rejects a change. A restored row still has to insert with
   `receipt = 'pending'`, so it is treated as pending until verified on Base Sepolia (R-18.4).
+- `verification_checks.restored` (default false) marks a historical check imported by a restore (R-18.4).
+  `false` is the default for a normal check. `true` marks an imported record. The table has no UPDATE
+  grant, so `restored` is immutable and no trigger is needed. A restored check is never equivalent to
+  a fresh, independently confirmed verification, and restoring it does not re-verify its transaction
+  against Base Sepolia.
 - INSERT is table-wide, so a client can set server-managed columns (`revision`, `previous_*`,
   timestamps) on its own new rows. This is accepted: it affects only the caller's own data.
 - Every trigger function uses `set search_path = ''`, and EXECUTE on them is revoked from

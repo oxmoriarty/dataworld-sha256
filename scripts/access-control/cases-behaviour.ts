@@ -334,6 +334,74 @@ const triggerCases: AccessCase[] = [
     },
   },
   {
+    id: 'verification.restored_flag',
+    area: 'verification_checks',
+    description:
+      "A restore can insert a verification check with restored = true and it reads back true; a plain insert reads back false. User B can neither read it nor insert one under A's event. restored cannot be updated: verification_checks has no UPDATE grant, so the refusal is permission denied (42501), not a check failure. The table stays insert-only",
+    requirements: ['R-18.3', 'R-18.4', 'R-8.7'],
+    run: async (ctx) => {
+      const a = ctx.a;
+      const row = (extra: Record<string, unknown>): Record<string, unknown> => ({
+        id: ctx.uuid(),
+        event_id: a.seed.eventId,
+        contract_address: `0x${ctx.hex(20)}`,
+        submitter_address: `0x${ctx.hex(20)}`,
+        block_number: 1,
+        result: 'match',
+        ...extra,
+      });
+      const restored = row({ restored: true });
+      await ok(a.client.from('verification_checks').insert(restored), 'insert restored check');
+      const stored = await one(a, 'verification_checks', { id: restored.id }, 'restored check');
+      check(stored.restored === true, 'a restored check must read back restored = true');
+      const plain = row({});
+      await ok(a.client.from('verification_checks').insert(plain), 'insert plain check');
+      const def = await one(a, 'verification_checks', { id: plain.id }, 'plain check');
+      check(def.restored === false, 'restored must default to false');
+
+      check(
+        (await count(
+          ctx.b,
+          'verification_checks',
+          { id: restored.id },
+          'B reads restored check',
+        )) === 0,
+        "B can read A's restored check",
+      );
+      await rejected(
+        ctx.b.client
+          .from('verification_checks')
+          .insert({ ...row({ restored: true }), user_id: ctx.b.id }),
+        "B inserts a restored check under A's event",
+      );
+      await rejected(
+        ctx.b.client
+          .from('verification_checks')
+          .insert({ ...row({ restored: true }), user_id: a.id }),
+        'B inserts a restored check as A',
+      );
+
+      for (const [what, patch] of [
+        ['restored true to false', { restored: false }],
+        ['restored false to true', { restored: true }],
+        ['another column', { result: 'mismatch' }],
+      ] as const) {
+        const target = what === 'restored true to false' ? restored.id : plain.id;
+        const res = await a.client
+          .from('verification_checks')
+          .update(patch)
+          .eq('id', target)
+          .select();
+        check(
+          res.error?.code === '42501',
+          `update (${what}) must be refused with permission denied (42501), got ${res.error?.code ?? 'no error'}`,
+        );
+      }
+      const after = await one(a, 'verification_checks', { id: restored.id }, 'restored after');
+      check(after.restored === true && after.result === 'match', 'the restored check changed');
+    },
+  },
+  {
     id: 'trigger.file_state_guard',
     area: 'source_files',
     description:

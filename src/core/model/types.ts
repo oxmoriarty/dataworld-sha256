@@ -78,6 +78,12 @@ export interface VerificationCheck {
   readonly blockNumber: string;
   readonly result: 'match' | 'mismatch' | 'not_found';
   readonly onchainTimestamp?: string;
+  /**
+   * true only for a historical check imported by a restore (R-18.4). Absent means false (a check
+   * made in this environment). A restored check is history: it is never a fresh, independently
+   * confirmed verification, and restoring it does not re-verify anything on Base Sepolia.
+   */
+  readonly restored?: boolean;
 }
 
 export interface ProvenanceEvent {

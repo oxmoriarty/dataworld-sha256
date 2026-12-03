@@ -338,8 +338,10 @@ function provenanceRepository(s: State): ProvenanceRepository {
       return Promise.resolve(ok(next));
     },
     addVerification: (eventId, check) => {
-      const v = validateVerificationCheck(check);
-      if (!v.ok) return Promise.resolve(v);
+      const checked = validateVerificationCheck(check);
+      if (!checked.ok) return Promise.resolve(checked);
+      // A stored check always carries an explicit restored flag: absent means false (made here).
+      const v = { value: { ...checked.value, restored: checked.value.restored ?? false } };
       const event = s.events.get(eventId);
       if (!event) return Promise.resolve(err(notFound('provenance_event', eventId)));
       for (const e of s.events.values()) {

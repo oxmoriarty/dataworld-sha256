@@ -176,3 +176,24 @@ describe('access matrix (design 4.3)', () => {
     }
   });
 });
+
+describe('verification_checks.restored', () => {
+  const create = statements.find((s) =>
+    /create table if not exists public\.verification_checks\b/i.test(s),
+  );
+
+  it('is a boolean, not null, default false column of the table', () => {
+    expect(create).toBeDefined();
+    expect(create).toMatch(/\brestored\s+boolean\s+not\s+null\s+default\s+false\b/i);
+  });
+
+  it('stays immutable: the table is insert-only, with no UPDATE grant and no trigger', () => {
+    const grants = statements.filter((s) => /^grant\b.*public\.verification_checks\b/is.test(s));
+    expect(grants.length).toBeGreaterThan(0);
+    for (const g of grants) expect(g).not.toMatch(/\bupdate\b|\ball\b/i);
+    expect(rawSql).not.toMatch(
+      /create policy \w+ on public\.verification_checks for (update|all)/i,
+    );
+    expect(rawSql).not.toMatch(/on public\.verification_checks\s+for each/i);
+  });
+});

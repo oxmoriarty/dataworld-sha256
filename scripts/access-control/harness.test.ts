@@ -203,6 +203,7 @@ describe('dry run', () => {
     expect(areas.has('backups')).toBe(true);
     // Every table gets the four generated families that apply to it.
     const ids = new Set(allCases().map((c) => c.id));
+    expect(ids.has('verification.restored_flag')).toBe(true);
     for (const t of tables) {
       expect(ids.has(`anon.${t}.denied`)).toBe(true);
       expect(ids.has(t === 'app_notices' ? `cross.${t}.read_only` : `cross.${t}.isolation`)).toBe(

@@ -82,6 +82,9 @@ create table if not exists public.verification_checks (
   block_number bigint not null,
   result text not null,
   onchain_timestamp bigint,
+  -- true for a historical check imported by a restore (R-18.4). It is not a fresh verification, and
+  -- restoring it does not re-verify anything on Base Sepolia. Immutable: the table has no UPDATE grant.
+  restored boolean not null default false,
   constraint verification_checks_event_owner_fkey foreign key (event_id, user_id)
     references public.provenance_events (id, user_id) on delete cascade,
   constraint verification_checks_chain check (chain_id = 84532),
