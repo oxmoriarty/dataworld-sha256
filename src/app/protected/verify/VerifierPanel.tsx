@@ -132,6 +132,7 @@ export function VerifierPanel({ unavailableReason, online, verify }: VerifierPan
   const [loaded, setLoaded] = useState<Loaded>({ status: 'empty' });
   const [result, setResult] = useState<VerifyResult | null>(null);
   const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
   // Each file and each check gets a number, so a late answer for an older one is dropped.
   const run = useRef(0);
 
@@ -140,6 +141,7 @@ export function VerifierPanel({ unavailableReason, online, verify }: VerifierPan
     run.current += 1;
     const mine = run.current;
     setResult(null);
+    setFailed(false);
     setPending(false);
     if (!file) {
       setLoaded({ status: 'empty' });
@@ -176,13 +178,17 @@ export function VerifierPanel({ unavailableReason, online, verify }: VerifierPan
     const mine = run.current;
     setPending(true);
     setResult(null);
-    let next: VerifyResult;
+    setFailed(false);
     try {
-      next = await verify(toInput(loaded.bundle));
+      const next = await verify(toInput(loaded.bundle));
+      if (mine === run.current) setResult(next);
+    } catch {
+      // `verify` reports expected failures as results. Anything thrown is unexpected; the
+      // user sees a fixed message and no error text.
+      if (mine === run.current) setFailed(true);
     } finally {
       if (mine === run.current) setPending(false);
     }
-    if (mine === run.current) setResult(next);
   };
 
   const blocked =
@@ -267,6 +273,11 @@ export function VerifierPanel({ unavailableReason, online, verify }: VerifierPan
       ) : null}
 
       {pending ? <p role="status">Reading the blockchain…</p> : null}
+      {failed ? (
+        <p role="alert" className="rounded-md border-2 border-fg p-3">
+          The check could not be completed. Try again in a moment.
+        </p>
+      ) : null}
       {result ? <ResultView result={result} /> : null}
     </section>
   );

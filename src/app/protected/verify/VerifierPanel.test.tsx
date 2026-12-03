@@ -242,4 +242,19 @@ describe('VerifierPanel', () => {
     await Promise.resolve();
     expect(screen.queryByRole('heading', { name: /Result/ })).toBeNull();
   });
+
+  it('an unexpected rejection shows a fixed message, not the error text', async () => {
+    const verify = vi.fn(() => Promise.reject(new Error('secret-internal-detail')));
+    const { upload, check } = renderPanel({ verify });
+    await upload(bundleFile());
+    await screen.findByText('Bundle loaded');
+    await check();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('The check could not be completed. Try again in a moment.');
+    expect(document.body.textContent).not.toContain('secret-internal-detail');
+    expect(screen.queryByRole('heading', { name: /Result/ })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Check on Base Sepolia' }).hasAttribute('disabled'),
+    ).toBe(false);
+  });
 });
