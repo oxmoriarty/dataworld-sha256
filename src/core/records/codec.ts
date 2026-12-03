@@ -206,8 +206,11 @@ function walkStrings(v: JsonValue, depth: number): void {
   }
 }
 
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/** No NUL and no lone surrogate: what a `jsonb` column can hold. */
 function storable(s: string): boolean {
-  return !s.includes('\u0000') && s.isWellFormed();
+  return !s.includes('\u0000') && !LONE_SURROGATE.test(s);
 }
 
 // ---------------------------------------------------------------------------------------------
