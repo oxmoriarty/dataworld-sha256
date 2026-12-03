@@ -58,6 +58,9 @@ Deviations from the illustrative text in design 4.3 (all tighten it, none widens
   `world_backups` through. Without this the guard would block deleting a world that has a backup.
 - INSERT policies on `source_files`, `world_backups` (`upload_state = 'reserved'`) and
   `anchor_transactions` (`receipt = 'pending'`) pin the start state, like `worlds` does.
+- `anchor_transactions.restored` (default false) is set only at insert, by a restore. It is not in the
+  UPDATE grant and `anchor_tx_guard` rejects a change. A restored row still has to insert with
+  `receipt = 'pending'`, so it is treated as pending until verified on Base Sepolia (R-18.4).
 - INSERT is table-wide, so a client can set server-managed columns (`revision`, `previous_*`,
   timestamps) on its own new rows. This is accepted: it affects only the caller's own data.
 - Every trigger function uses `set search_path = ''`, and EXECUTE on them is revoked from
@@ -76,7 +79,7 @@ project.
 ## Storage (0006, design 4.4)
 
 Buckets: `source-csv` (private, 10 MiB, `text/csv`, `text/plain`, `application/vnd.ms-excel`) and
-`backups` (private, 50 MiB, `application/json`, `application/gzip`). Policies on `storage.objects`
+`backups` (private, 50,000,000 bytes, `application/json`, `application/gzip`). Policies on `storage.objects`
 are `TO authenticated` only: select and delete in the caller's own folder
 (`(storage.foldername(name))[1] = (select auth.uid())::text`), and insert only in the own folder
 when a `source_files` (bucket `source-csv`) or `world_backups` (bucket `backups`) row for exactly

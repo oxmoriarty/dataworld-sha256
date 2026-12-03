@@ -290,6 +290,50 @@ const triggerCases: AccessCase[] = [
     },
   },
   {
+    id: 'anchor_tx.restored_flag',
+    area: 'anchor_transactions',
+    description:
+      'A restore can insert a transaction with restored = true, but only as pending: the insert policy still refuses any final receipt, even with restored = true. restored is not in the UPDATE grant, so it cannot be changed afterwards',
+    requirements: ['R-18.3', 'R-18.4', 'R-14.3 AC3'],
+    run: async (ctx) => {
+      const a = ctx.a;
+      const row = (extra: Record<string, unknown>): Record<string, unknown> => ({
+        id: ctx.uuid(),
+        event_id: a.seed.eventId,
+        contract_address: `0x${ctx.hex(20)}`,
+        submitter_address: `0x${ctx.hex(20)}`,
+        tx_hash: `0x${ctx.hex(32)}`,
+        ...extra,
+      });
+      const restored = row({ restored: true, receipt: 'pending' });
+      await ok(a.client.from('anchor_transactions').insert(restored), 'insert restored pending');
+      const stored = await one(a, 'anchor_transactions', { id: restored.id }, 'restored row');
+      check(
+        stored.restored === true && stored.receipt === 'pending',
+        'restored row must be stored as pending',
+      );
+      await rejected(
+        a.client.from('anchor_transactions').insert(
+          row({
+            restored: true,
+            receipt: 'success',
+            block_number: 5,
+            confirmed_at: new Date().toISOString(),
+          }),
+        ),
+        'insert restored with a confirmed receipt',
+      );
+      const plain = row({});
+      await ok(a.client.from('anchor_transactions').insert(plain), 'insert without restored');
+      const def = await one(a, 'anchor_transactions', { id: plain.id }, 'default row');
+      check(def.restored === false, 'restored must default to false');
+      await rejected(
+        a.client.from('anchor_transactions').update({ restored: true }).eq('id', plain.id),
+        'change restored (column grant)',
+      );
+    },
+  },
+  {
     id: 'trigger.file_state_guard',
     area: 'source_files',
     description:

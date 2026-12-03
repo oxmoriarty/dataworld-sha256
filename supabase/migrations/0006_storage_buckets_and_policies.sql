@@ -35,8 +35,9 @@
 --       Storage API use and custom indexes; the bucket insert is the documented SQL way.
 --   * https://supabase.com/docs/guides/storage/uploads/file-limits
 --       CONFIRMED: the global file size limit cannot exceed 50 MB on the Free plan, and a bucket
---       limit cannot exceed the global limit. The `backups` limit equals the 50 MB maximum, so
---       the owner must keep the Global file size limit at 50 MB (the Free plan maximum).
+--       limit cannot exceed the global limit. The `backups` limit is 50,000,000 bytes, which
+--       stays within the Free plan maximum whether "50 MB" means 50,000,000 or 52,428,800 bytes
+--       (unconfirmed). Keep the Global file size limit at 50 MB (the Free plan maximum).
 --   UNCONFIRMED: whether `on conflict (id) do update` on storage.buckets is supported for every
 --   Storage release, and whether the SQL editor role may insert into storage.buckets. Both are
 --   checked by the owner in P16.5. Note the Storage API checks the declared MIME type of the
@@ -50,7 +51,7 @@
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values
   ('source-csv', 'source-csv', false, 10485760, array['text/csv', 'text/plain', 'application/vnd.ms-excel']),
-  ('backups', 'backups', false, 52428800, array['application/json', 'application/gzip'])
+  ('backups', 'backups', false, 50000000, array['application/json', 'application/gzip'])
 on conflict (id) do update
   set public = false,
       file_size_limit = excluded.file_size_limit,

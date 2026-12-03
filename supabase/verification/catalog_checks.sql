@@ -131,7 +131,7 @@ order by 1;
 
 -- 13. Storage buckets are private, with the limits and MIME types of 0006.
 -- Expected: 2 rows. source-csv: public = false, file_size_limit 10485760, text/csv,
--- text/plain, application/vnd.ms-excel. backups: public = false, file_size_limit 52428800,
+-- text/plain, application/vnd.ms-excel. backups: public = false, file_size_limit 50000000,
 -- application/json, application/gzip. No other bucket is public.
 select id, public, file_size_limit, allowed_mime_types
 from storage.buckets

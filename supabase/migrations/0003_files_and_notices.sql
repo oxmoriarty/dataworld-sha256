@@ -56,7 +56,7 @@ create table if not exists public.world_backups (
     references public.worlds (id, user_id) on delete set null (world_id),
   constraint world_backups_name_length check (char_length(world_name) between 1 and 120),
   -- 50 MB is the free-plan file maximum (design 4.4); the bucket enforces the platform limit.
-  constraint world_backups_size check (size_bytes between 1 and 52428800),
+  constraint world_backups_size check (size_bytes between 1 and 50000000),
   constraint world_backups_sha256_format check (sha256 ~ '^[0-9a-f]{64}$'),
   -- Path rule: <user_id>/<backup_id>.dataworld.json or .dataworld.json.gz (design 4.4).
   constraint world_backups_path_format check (

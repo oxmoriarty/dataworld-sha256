@@ -428,7 +428,7 @@ Details of the expected results:
   `worlds_import_guard`.
 - **Query 13.** Two rows. `source-csv`: `public = false`, `file_size_limit = 10485760`,
   `text/csv`, `text/plain`, `application/vnd.ms-excel`. `backups`: `public = false`,
-  `file_size_limit = 52428800`, `application/json`, `application/gzip`. No other bucket is public.
+  `file_size_limit = 50000000`, `application/json`, `application/gzip`. No other bucket is public.
 - **Query 14.** Three policies on `storage.objects`, all `roles = {authenticated}`: "own files
   read" (select), "own files insert" (insert), "own files delete" (delete). No update policy.
 - **Query 15.** `rls_enabled = true`. The 0006 header says it is **not stated** on the Storage page
@@ -494,8 +494,8 @@ where c.oid = 'storage.objects'::regclass;
 - **Global upload size limit.** Dashboard, Storage, Settings, "Global file size limit". On the Free
   plan it cannot exceed 50 MB; a per-bucket limit cannot exceed the global one ([Storage upload
   limits](https://supabase.com/docs/guides/storage/uploads/file-limits)). The `backups` bucket
-  asks for 52428800 bytes (50 MiB). **Whether the Dashboard's "50 MB" means 50,000,000 or
-  52,428,800 bytes is unconfirmed.** Read the value shown, then read query 13's `file_size_limit`
+  asks for 50000000 bytes, which stays within the limit under either reading. **Whether the
+  Dashboard's "50 MB" means 50,000,000 or 52,428,800 bytes is unconfirmed.** Read the value shown, then read query 13's `file_size_limit`
   for `backups` and note any difference (for example if the platform clamps or rejects the value).
   Record both numbers.
 - The suite checks Storage with the publishable key and two test users only (section 9). Query 16

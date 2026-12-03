@@ -50,6 +50,9 @@ create table if not exists public.anchor_transactions (
   tx_hash text not null,
   submitted_at timestamptz not null default now(),
   receipt text not null default 'pending',
+  -- true for a transaction imported by a restore (R-18.4). Insert-only: not in the UPDATE grant,
+  -- and anchor_tx_guard rejects any change to it. The insert policy still requires receipt = 'pending'.
+  restored boolean not null default false,
   block_number bigint,
   confirmed_at timestamptz,
   constraint anchor_transactions_chain_tx_user_key unique (chain_id, tx_hash, user_id),

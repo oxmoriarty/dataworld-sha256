@@ -56,7 +56,7 @@ describe('0006 buckets', () => {
       mime: ['text/csv', 'text/plain', 'application/vnd.ms-excel'],
     });
     expect(rows.backups).toEqual({
-      size: 50 * 1024 * 1024,
+      size: 50_000_000,
       mime: ['application/json', 'application/gzip'],
     });
   });

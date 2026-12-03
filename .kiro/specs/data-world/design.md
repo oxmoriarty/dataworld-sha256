@@ -497,7 +497,7 @@ There is **no** counting trigger, per-user limit, or quota function (R-14.5 AC1)
 | Bucket | public | file_size_limit | allowed_mime_types | Path |
 |---|---|---|---|---|
 | `source-csv` | false | 10 MB (matches the import safeguard) | `text/csv`, `text/plain`, `application/vnd.ms-excel` | `<user_id>/<world_id>/<file_id>.csv` |
-| `backups` | false | platform maximum for the plan (50 MB on the free plan) | `application/json`, `application/gzip` | `<user_id>/<backup_id>.dataworld.json[.gz]` |
+| `backups` | false | 50,000,000 bytes, within the 50 MB free-plan maximum under either reading of "MB" | `application/json`, `application/gzip` | `<user_id>/<backup_id>.dataworld.json[.gz]` |
 
 Policies on `storage.objects` (illustrative):
 
