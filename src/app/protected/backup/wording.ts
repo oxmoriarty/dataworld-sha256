@@ -47,3 +47,53 @@ export const SESSION_ONLY_NOTE =
 
 export const RESTORE_RESTRICTION =
   'A backup larger than 50 MiB as plain text cannot be restored in this app.';
+
+/** R-18.4 AC4. Shown before and after a restore. */
+export const RESTORE_NOTICE =
+  'Restoring a backup does not restore anything on-chain. Verify each record against Base Sepolia.';
+
+export const RESTORE_NEW_WORLD_NOTE =
+  'Restore creates a new world with new ids. It never changes or replaces a world you already have. Restored transactions are marked as restored and not yet checked, and earlier checks are kept as history only.';
+
+export const DATASET_MISMATCH_TEXT =
+  'The entities and relationships in this file do not match the dataset hash recorded in it. The file may have been edited or damaged. The world is restored as the file holds it, and its dataset hash is recomputed.';
+
+export function datasetMismatchEventsText(count: number): string {
+  return count === 1
+    ? '1 provenance record names a different dataset hash than the restored data. It is marked as not matching.'
+    : `${String(count)} provenance records name a different dataset hash than the restored data. They are marked as not matching.`;
+}
+
+export function badEventsText(count: number): string {
+  return count === 1
+    ? '1 provenance record failed its integrity check (its hash is not the hash of its content) and will not be restored.'
+    : `${String(count)} provenance records failed their integrity check (their hash is not the hash of their content) and will not be restored.`;
+}
+
+export function duplicateEventsText(count: number): string {
+  return count === 1
+    ? '1 provenance record already exists in your account (same hash) and will not be copied again.'
+    : `${String(count)} provenance records already exist in your account (same hash) and will not be copied again.`;
+}
+
+export const SKIP_REASON_TEXT: Readonly<Record<'hash_mismatch' | 'already_in_account', string>> = {
+  hash_mismatch: 'failed its integrity check, not restored',
+  already_in_account: 'already in your account, not copied again',
+};
+
+export const RESTORE_STAGE_TEXT: Readonly<Record<string, string>> = {
+  world: 'the world',
+  scenarios: 'the scenarios',
+  results: 'the saved results',
+  reports: 'the reports',
+  layout: 'the layout',
+  events: 'the provenance records',
+};
+
+/**
+ * Warning before exporting verification bundles. Same message as on a single record
+ * (`provenance/wording.ts`), kept here so the Backup and Provenance views share no protected chunk
+ * (the chunk check requires every protected chunk to be reached by its own dynamic import).
+ */
+export const BUNDLES_WARNING =
+  'A bundle contains the private salt and the full payload of its record, including the entity keys and counts in it. Anyone who has the file can read them and check the record. Share it deliberately. It contains no account details, world id or names.';

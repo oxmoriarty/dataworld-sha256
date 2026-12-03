@@ -2,6 +2,13 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ProtectedStoresGate,
+  ProtectedStoresProvider,
+  SessionStoreProvider,
+  createSessionStore,
+  sessionActions,
+} from '../../state';
 import { routes } from '../routes';
 import { navigate } from './history';
 import type { RouteDef, RouteGuard } from './match';
@@ -91,9 +98,18 @@ describe('Router', () => {
     });
   });
 
-  it('resolves protected views to the right stub with an allow guard', async () => {
+  it('resolves protected views to the right view with an allow guard', async () => {
     window.history.replaceState(null, '', '/app/backup');
-    render(<Router routes={routes} guard={allow} />);
+    // The Backup view reads the signed-in user's stores, so it needs a session to mount.
+    render(
+      <SessionStoreProvider store={createSessionStore(sessionActions.authenticated('u1'))}>
+        <ProtectedStoresProvider>
+          <ProtectedStoresGate>
+            <Router routes={routes} guard={allow} />
+          </ProtectedStoresGate>
+        </ProtectedStoresProvider>
+      </SessionStoreProvider>,
+    );
     expect(await screen.findByRole('heading', { level: 1, name: 'Backup & Data' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Application' })).toBeTruthy();
   });

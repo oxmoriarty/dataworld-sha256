@@ -3,8 +3,7 @@ import { collectAllProvenance, type AllProvenanceExport } from '../../../service
 import { useProtectedStores } from '../../../state';
 import { buttonClass, secondaryButtonClass } from '../../public/FormField';
 import { downloadTextFile } from '../../worlds/downloadFile';
-import { BUNDLE_WARNING } from '../provenance/wording';
-import { KIND_LABEL, REASON_TEXT, leftOutSummary } from './wording';
+import { BUNDLES_WARNING, KIND_LABEL, REASON_TEXT, leftOutSummary } from './wording';
 
 type State =
   | { readonly status: 'idle' }
@@ -77,7 +76,7 @@ export function AllProvenancePanel() {
             </div>
           ) : null}
           <p role="note" data-testid="all-warning">
-            <strong>Before you export.</strong> {BUNDLE_WARNING} Your browser may ask whether to
+            <strong>Before you export.</strong> {BUNDLES_WARNING} Your browser may ask whether to
             allow several downloads.
           </p>
           <div className="flex flex-wrap gap-2">
