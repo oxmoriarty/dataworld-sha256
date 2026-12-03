@@ -209,7 +209,7 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
   - Deps: P17.1, P15.6. Req: R-13.3, R-16.5 (including AC5), R-16.6, R-16.7. Done when: tests for purge, keep, purge refused by default while the cloud is unreachable, sealed-on-expiry, same-user resume, user B never reads user A's data or outbox, no database exists before a session, exporting a backup is offered when the outbox is non-empty.
 - [x] P17.3 Local drafts and import-in-progress in the user's database; import commit saves a local draft; layouts persist locally; compute (explore, simulate, report) works on local drafts offline.
   - Deps: P17.1, P3.5, P5.6. Req: R-2.6 AC4 and AC6, R-16.3, R-1.1. Done when: reload during mapping restores the parsed file; a local draft survives reload; offline Playwright test explores and simulates a draft with no network requests.
-- [ ] P17.4 **[GATE]** Stage 1 acceptance: R-16.2, R-16.5, R-16.7 tests all pass; review with you.
+- [x] P17.4 **[GATE]** Stage 1 acceptance: R-16.2, R-16.5, R-16.7 tests all pass; review with you.
   - Deps: P17.2, P17.3. Req: R-17.8.
 
 ### Stage 3: outbox and idempotent synchronization (after the stage 2 gate P16.15)
