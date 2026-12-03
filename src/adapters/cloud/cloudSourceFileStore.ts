@@ -45,24 +45,35 @@ import {
   type CloudFilesOptions,
   type FilesCtx,
 } from './cloudStoredFiles';
+import type { CapacityKind } from './capacitySignals';
 import { str } from './rowCodec';
 import { RowValidationError, writeSink } from './rowErrors';
 import { assertOwnPath, sourceCsvPath } from './storagePaths';
 
 const CSV_CONTENT_TYPE = 'text/csv';
 
-/** A copy of the context that also remembers whether any call was answered as `capacity`. */
-function tracked(ctx: FilesCtx): { readonly ctx: FilesCtx; readonly capacity: () => boolean } {
-  let capacity = false;
+/**
+ * A copy of the context that also remembers whether any call was answered as `capacity`, and of
+ * which kind. A `space` answer outranks `service` (as in the capacity store); a capacity answer
+ * without a kind counts as `service`.
+ */
+function tracked(ctx: FilesCtx): {
+  readonly ctx: FilesCtx;
+  readonly capacity: () => boolean;
+  readonly capacityKind: () => CapacityKind | undefined;
+} {
+  let kind: CapacityKind | undefined;
   return {
     ctx: {
       ...ctx,
       onCloudError: (c) => {
-        if (c.class === 'capacity') capacity = true;
+        if (c.class === 'capacity')
+          kind = kind === 'space' ? 'space' : (c.capacityKind ?? 'service');
         ctx.onCloudError?.(c);
       },
     },
-    capacity: () => capacity,
+    capacity: () => kind !== undefined,
+    capacityKind: () => kind,
   };
 }
 
@@ -245,9 +256,10 @@ export function createSourceFileStore(options: CloudFilesOptions): SourceFileSto
     },
 
     async remove(fileId) {
-      const refusal = (error: AppError, capacity = false): FileFailure => ({
+      const refusal = (error: AppError, capacityKind?: CapacityKind): FileFailure => ({
         error,
-        capacity,
+        capacity: capacityKind !== undefined,
+        ...(capacityKind === undefined ? {} : { capacityKind }),
         tooLarge: false,
       });
       if (!isUuid(fileId)) return err(refusal(notFound('stored_file', fileId)));
@@ -257,7 +269,7 @@ export function createSourceFileStore(options: CloudFilesOptions): SourceFileSto
       // Object first. If it cannot be removed the row stays, so nothing is orphaned silently.
       const t = tracked(ctx);
       const removed = await removeOwnObject(t.ctx, 'source_csv', row.value.storagePath);
-      if (!removed.ok) return err(refusal(removed.error, t.capacity()));
+      if (!removed.ok) return err(refusal(removed.error, t.capacityKind()));
       if (!removed.value) return err(refusal(unavailable()));
       const gone = await deleteOwnRow(ctx, 'source_csv', fileId, null);
       if (!gone.ok) return err(refusal(gone.error));
@@ -282,7 +294,14 @@ export function createSourceFileStore(options: CloudFilesOptions): SourceFileSto
         if (r.ok && r.value) removed += 1;
         else orphans.push(path);
       }
-      return ok({ removed, orphans, listingFailed, capacity: t.capacity() });
+      const capacityKind = t.capacityKind();
+      return ok({
+        removed,
+        orphans,
+        listingFailed,
+        capacity: capacityKind !== undefined,
+        ...(capacityKind === undefined ? {} : { capacityKind }),
+      });
     },
   };
 }

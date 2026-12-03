@@ -27,6 +27,14 @@ const READ_ONLY = {
   },
 } as const;
 
+const STORAGE_402_EGRESS = {
+  name: 'StorageApiError',
+  message:
+    'Service for this project is restricted due to the following violations: exceed_egress_quota.',
+  status: 402,
+  statusCode: '402',
+} as const;
+
 const STORAGE_402 = {
   name: 'StorageApiError',
   message:
@@ -234,11 +242,36 @@ describe('a deletion refused for capacity', () => {
       ),
     );
     expect(report.capacity).toBe(true);
+    expect(report.capacityKind).toBe('space');
     expect(report.orphans).toHaveLength(1);
-    capacityActions.report(s.stores.capacity, 'space', { deletion: true });
+    capacityActions.report(s.stores.capacity, report.capacityKind ?? 'service', { deletion: true });
     expect(blockedMessage(s)?.text).toMatch(/project administrator/);
     expect(blockedMessage(s)?.text).not.toMatch(PER_USER_WORDING);
     expect(s.storage.objects()).toHaveLength(1);
     expect(s.backend.rows('worlds')).toHaveLength(0);
+  });
+
+  it('reports a service restriction during deletion as service, not as full storage', async () => {
+    const s = setup();
+    value(await s.stores.repositories.worlds.createWorld(bigWorld(3, 0, W1)));
+    await s.cloud.sourceFiles.retain(W1, [
+      { role: 'entities', name: 'e.csv', file: new Blob(['a,b\n1,2\n'], { type: 'text/csv' }) },
+    ]);
+    s.storage.failNext({ operation: 'remove', times: 3, error: STORAGE_402_EGRESS });
+    const report = value(
+      await deleteWorldWithFiles(
+        { worlds: s.stores.repositories.worlds, files: s.cloud.sourceFiles },
+        W1,
+      ),
+    );
+    expect(report.capacity).toBe(true);
+    expect(report.capacityKind).toBe('service');
+    capacityActions.report(s.stores.capacity, report.capacityKind ?? 'service', { deletion: true });
+    expect(s.stores.capacity.getState().blocked).toEqual({
+      kind: 'service',
+      deletionRefused: true,
+    });
+    expect(blockedMessage(s)?.text).not.toContain('storage for this app is full');
+    expect(blockedMessage(s)?.text).not.toMatch(PER_USER_WORDING);
   });
 });

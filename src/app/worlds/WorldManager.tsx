@@ -137,13 +137,17 @@ function DeleteConfirm({
       }
       worldActions.removeWorld(stores.world, summary.id);
       const r = result.value;
-      // A removal the platform refused because it is full is reported, so the banner says why.
-      if (r.capacity) capacityActions.report(stores.capacity, 'space', { deletion: true });
+      // A removal the platform refused at its limit is reported with the kind it gave, so the
+      // banner says why. A refusal without a kind counts as `service`, as elsewhere.
+      const capacityKind = r.capacityKind ?? 'service';
+      if (r.capacity) capacityActions.report(stores.capacity, capacityKind, { deletion: true });
       const notes: string[] = [`“${summary.name}” was deleted.`];
       if (r.orphans.length > 0 || r.listingFailed) {
         notes.push(
           r.capacity
-            ? 'Some stored files could not be removed because the cloud storage is full. The project administrator has to free space. They stay until you run Check stored files in Account.'
+            ? capacityKind === 'space'
+              ? 'Some stored files could not be removed because the cloud storage is full. The project administrator has to free space. They stay until you run Check stored files in Account.'
+              : 'Some stored files could not be removed because the cloud service is restricted. The project administrator has to resolve it. They stay until you run Check stored files in Account.'
             : `Some stored files could not be removed (${String(r.orphans.length)} known). Run Check stored files in Account to clean them up.`,
         );
       }

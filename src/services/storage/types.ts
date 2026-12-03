@@ -70,8 +70,10 @@ export interface WorldFilesRemoval {
   readonly orphans: readonly string[];
   /** The folder could not be listed, so objects without a row may remain. */
   readonly listingFailed: boolean;
-  /** At least one failure was a capacity answer, so the administrator has to free space. */
+  /** At least one failure was a capacity answer, so the administrator has to act. */
   readonly capacity: boolean;
+  /** Set with `capacity`: `space` if any refusal was for space, else `service`. */
+  readonly capacityKind?: 'space' | 'service';
 }
 
 /** Original CSV retention for the signed-in user (design 4.4). Never throws. */

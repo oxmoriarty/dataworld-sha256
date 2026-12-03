@@ -20,6 +20,8 @@ export interface WorldDeletionReport {
   readonly listingFailed: boolean;
   /** A removal was refused because the platform is at its limit: the administrator has to act. */
   readonly capacity: boolean;
+  /** Set with `capacity`: the kind the platform reported (`space` outranks `service`). */
+  readonly capacityKind?: 'space' | 'service';
 }
 
 export interface WorldDeletionFailure {
@@ -49,6 +51,9 @@ export async function deleteWorldWithFiles(
       orphans: removal.value.orphans,
       listingFailed: removal.value.listingFailed,
       capacity: removal.value.capacity,
+      ...(removal.value.capacityKind === undefined
+        ? {}
+        : { capacityKind: removal.value.capacityKind }),
     };
   }
   const deleted = await deps.worlds.deleteWorld(worldId);
