@@ -1,0 +1,569 @@
+/**
+ * IndexedDB implementations of the repository interfaces for ONE user's database (the owner is
+ * bound by `openUserDatabase`). They follow the same rules as the in-memory reference
+ * implementation and run the shared contract suite. Every operation is one IndexedDB transaction,
+ * so a failed write leaves nothing behind and two tabs cannot interleave a compare-and-set.
+ *
+ * Records written here are local: `dirty: true`, `location: 'draft'` (design 5.1). Those fields
+ * and the ordering counters are stripped on read. Pulling cloud data into the cache (clean
+ * records) and the outbox runner come later. Storage failures (quota, a closed database) become an
+ * `unavailable` error result. Returned values are deep-frozen copies.
+ */
+import type { IDBPDatabase, IDBPTransaction } from 'idb';
+import { deepEqual, frozenCopy } from '../../core/model/immutable';
+import type {
+  AnchorTx,
+  Attributes,
+  Entity,
+  ProvenanceEvent,
+  Relationship,
+  Scenario,
+  ScenarioChange,
+  StoredLayout,
+  VerificationCheck,
+  World,
+  WorldSummary,
+} from '../../core/model/types';
+import {
+  validateAnchorTx,
+  validateLayoutMoves,
+  validateNewProvenanceEvent,
+  validateNewScenario,
+  validateNewWorld,
+  validateReceiptUpdate,
+  validateScenarioPatch,
+  validateVerificationCheck,
+  validateWorldMetadataPatch,
+} from '../../core/model/validate';
+import {
+  conflict,
+  err,
+  integrity,
+  notFound,
+  ok,
+  unavailable,
+  validation,
+  type Result,
+} from '../../core/result';
+import type { RepositorySet } from '../../services/repositories';
+import { STORE, type LocalMeta, type StoreName } from './schema';
+
+export interface LocalRepositoryOptions {
+  /** Clock for server-assigned `createdAt`. Defaults to `Date.now`. */
+  readonly now?: () => number;
+}
+
+type Tx = IDBPTransaction<unknown, string[], 'readwrite'>;
+
+const DRAFT: LocalMeta = { dirty: true, location: 'draft' };
+
+const WORLD_STORES: StoreName[] = [
+  STORE.worlds,
+  STORE.entities,
+  STORE.relationships,
+  STORE.layouts,
+  STORE.scenarios,
+  STORE.events,
+  STORE.meta,
+];
+const SCENARIO_STORES: StoreName[] = [STORE.worlds, STORE.entities, STORE.scenarios, STORE.meta];
+const LAYOUT_STORES: StoreName[] = [STORE.worlds, STORE.entities, STORE.layouts];
+const EVENT_STORES: StoreName[] = [
+  STORE.worlds,
+  STORE.events,
+  STORE.transactions,
+  STORE.verifications,
+  STORE.meta,
+];
+
+type WorldRecord = WorldSummary & LocalMeta & { readonly seq: number };
+type ScenarioRecord = Scenario & LocalMeta & { readonly seq: number };
+type EventRecord = Omit<ProvenanceEvent, 'transactions' | 'verifications'> &
+  LocalMeta & { readonly seq: number };
+type TxRecord = AnchorTx & LocalMeta & { readonly eventId: string; readonly seq: number };
+type VerificationRecord = VerificationCheck &
+  LocalMeta & { readonly eventId: string; readonly seq: number };
+type ItemRecord<T> = T & LocalMeta & { readonly worldId: string; readonly index: number };
+type LayoutRecord = StoredLayout & LocalMeta;
+
+function without<T extends object>(value: T, keys: readonly string[]): T {
+  const out = { ...value } as Record<string, unknown>;
+  for (const k of keys) Reflect.deleteProperty(out, k);
+  return out as T;
+}
+
+const META_KEYS = ['dirty', 'location'] as const;
+const SEQ_KEYS = ['seq', 'dirty', 'location'] as const;
+
+/** Structured clone drops the null prototype, so attribute maps are rebuilt as data-only maps. */
+function dataMap(source: Attributes): Attributes {
+  const out = Object.create(null) as Record<string, string>;
+  for (const key of Object.keys(source)) {
+    Object.defineProperty(out, key, {
+      value: source[key],
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return out;
+}
+
+function toItem<T extends Entity | Relationship>(rec: ItemRecord<T>): T {
+  return {
+    ...without(rec, ['worldId', 'index', ...META_KEYS]),
+    attributes: dataMap(rec.attributes),
+  };
+}
+
+async function getOne<T>(tx: Tx, store: StoreName, key: IDBValidKey): Promise<T | undefined> {
+  return (await tx.objectStore(store).get(key)) as T | undefined;
+}
+
+async function getByWorld<T>(tx: Tx, store: StoreName, worldId: string): Promise<T[]> {
+  return (await tx.objectStore(store).index('byWorld').getAll(worldId)) as T[];
+}
+
+async function nextSeq(tx: Tx, counter: string): Promise<number> {
+  const meta = tx.objectStore(STORE.meta);
+  const rec = (await meta.get(`seq:${counter}`)) as { value: number } | undefined;
+  const value = (rec?.value ?? 0) + 1;
+  await meta.put({ key: `seq:${counter}`, value });
+  return value;
+}
+
+function summarize(rec: WorldRecord): WorldSummary {
+  return frozenCopy(without(rec, SEQ_KEYS));
+}
+
+async function entityKeys(tx: Tx, worldId: string): Promise<Set<string>> {
+  const keys = (await tx
+    .objectStore(STORE.entities)
+    .index('byWorld')
+    .getAllKeys(worldId)) as unknown as [string, string][];
+  return new Set(keys.map((k) => k[1]));
+}
+
+function unknownEntities(known: ReadonlySet<string>, changes: readonly ScenarioChange[]) {
+  return changes.flatMap((c, i) =>
+    known.has(c.entityKey)
+      ? []
+      : [{ field: `changes[${String(i)}].entityKey`, issue: 'unknown_entity' }],
+  );
+}
+
+function bySeq<T extends { seq: number }>(list: T[]): T[] {
+  return list.sort((a, b) => a.seq - b.seq);
+}
+
+export function createLocalRepositories(
+  db: IDBPDatabase,
+  options: LocalRepositoryOptions = {},
+): RepositorySet {
+  const now = options.now ?? (() => Date.now());
+
+  /** One transaction. A thrown error aborts it; a storage failure becomes `unavailable`. */
+  async function run<T>(
+    stores: StoreName[],
+    fn: (tx: Tx) => Promise<Result<T>>,
+  ): Promise<Result<T>> {
+    let tx: Tx | undefined;
+    try {
+      tx = db.transaction(stores, 'readwrite');
+      const result = await fn(tx);
+      await tx.done;
+      return result;
+    } catch {
+      try {
+        tx?.abort();
+      } catch {
+        // The transaction already finished or aborted.
+      }
+      return err(unavailable());
+    }
+  }
+
+  async function readWorld(tx: Tx, rec: WorldRecord): Promise<World> {
+    const [entities, relationships] = await Promise.all([
+      getByWorld<ItemRecord<Entity>>(tx, STORE.entities, rec.id),
+      getByWorld<ItemRecord<Relationship>>(tx, STORE.relationships, rec.id),
+    ]);
+    const rest: Omit<WorldSummary, 'entityCount' | 'relationshipCount'> = without(summarize(rec), [
+      'entityCount',
+      'relationshipCount',
+    ]);
+    return frozenCopy<World>({
+      ...rest,
+      entities: entities.sort((a, b) => a.index - b.index).map(toItem),
+      relationships: relationships.sort((a, b) => a.index - b.index).map(toItem),
+    });
+  }
+
+  const worlds: RepositorySet['worlds'] = {
+    createWorld: (input) => {
+      const v = validateNewWorld(input);
+      if (!v.ok) return Promise.resolve(v);
+      const w = v.value;
+      return run(WORLD_STORES, async (tx) => {
+        if ((await getOne(tx, STORE.worlds, w.id)) !== undefined) {
+          return err(conflict('world', 'already_exists'));
+        }
+        const { entities, relationships, ...rest } = w;
+        const rec: WorldRecord = {
+          ...rest,
+          revision: 1,
+          createdAt: now(),
+          entityCount: entities.length,
+          relationshipCount: relationships.length,
+          seq: await nextSeq(tx, 'worlds'),
+          ...DRAFT,
+        };
+        await tx.objectStore(STORE.worlds).put(frozenCopy(rec));
+        const entityStore = tx.objectStore(STORE.entities);
+        const relStore = tx.objectStore(STORE.relationships);
+        await Promise.all([
+          ...entities.map((e, index) => entityStore.put({ ...e, worldId: w.id, index, ...DRAFT })),
+          ...relationships.map((r, index) =>
+            relStore.put({ ...r, worldId: w.id, index, ...DRAFT }),
+          ),
+        ]);
+        return ok(await readWorld(tx, rec));
+      });
+    },
+    getWorld: (id) =>
+      run([STORE.worlds, STORE.entities, STORE.relationships], async (tx) => {
+        const rec = await getOne<WorldRecord>(tx, STORE.worlds, id);
+        return rec ? ok(await readWorld(tx, rec)) : err(notFound('world', id));
+      }),
+    listWorlds: () =>
+      run([STORE.worlds], async (tx) => {
+        const all = (await tx.objectStore(STORE.worlds).getAll()) as WorldRecord[];
+        return ok(bySeq(all).map(summarize));
+      }),
+    updateWorldMetadata: (id, patch, expectedRevision) => {
+      const v = validateWorldMetadataPatch(patch);
+      if (!v.ok) return Promise.resolve(v);
+      const p = v.value;
+      return run([STORE.worlds], async (tx) => {
+        const w = await getOne<WorldRecord>(tx, STORE.worlds, id);
+        if (!w) return err(notFound('world', id));
+        if (w.revision !== expectedRevision) return err(conflict('world', 'revision_mismatch'));
+        const description =
+          p.description === undefined ? w.description : (p.description ?? undefined);
+        const next: WorldRecord = {
+          ...without(w, ['description']),
+          ...(description === undefined ? {} : { description }),
+          name: p.name ?? w.name,
+          flowTypes: p.flowTypes ?? w.flowTypes,
+          revision: w.revision + 1,
+          ...DRAFT,
+        };
+        await tx.objectStore(STORE.worlds).put(frozenCopy(next));
+        return ok(summarize(next));
+      });
+    },
+    deleteWorld: (id) =>
+      run(WORLD_STORES, async (tx) => {
+        if ((await getOne(tx, STORE.worlds, id)) === undefined) return err(notFound('world', id));
+        await tx.objectStore(STORE.worlds).delete(id);
+        await tx.objectStore(STORE.layouts).delete(id);
+        for (const store of [STORE.entities, STORE.relationships, STORE.scenarios] as const) {
+          const keys = await tx.objectStore(store).index('byWorld').getAllKeys(id);
+          for (const k of keys) await tx.objectStore(store).delete(k);
+        }
+        for (const e of await getByWorld<EventRecord>(tx, STORE.events, id)) {
+          await tx.objectStore(STORE.events).put({ ...e, worldId: null, ...DRAFT });
+        }
+        return ok(undefined);
+      }),
+  };
+
+  const scenarios: RepositorySet['scenarios'] = {
+    createScenario: (input) => {
+      const v = validateNewScenario(input);
+      if (!v.ok) return Promise.resolve(v);
+      const s = v.value;
+      return run(SCENARIO_STORES, async (tx) => {
+        if ((await getOne(tx, STORE.worlds, s.worldId)) === undefined) {
+          return err(notFound('world', s.worldId));
+        }
+        const issues = unknownEntities(await entityKeys(tx, s.worldId), s.changes);
+        if (issues.length > 0) return err(validation(issues));
+        if ((await getOne(tx, STORE.scenarios, s.id)) !== undefined) {
+          return err(conflict('scenario', 'already_exists'));
+        }
+        const sc = frozenCopy<Scenario>({ ...s, revision: 1 });
+        const seq = await nextSeq(tx, 'scenarios');
+        await tx.objectStore(STORE.scenarios).put({ ...sc, seq, ...DRAFT });
+        return ok(sc);
+      });
+    },
+    getScenario: (id) =>
+      run([STORE.scenarios], async (tx) => {
+        const rec = await getOne<ScenarioRecord>(tx, STORE.scenarios, id);
+        return rec
+          ? ok(frozenCopy<Scenario>(without(rec, SEQ_KEYS)))
+          : err(notFound('scenario', id));
+      }),
+    listScenarios: (worldId) =>
+      run([STORE.worlds, STORE.scenarios], async (tx) => {
+        if ((await getOne(tx, STORE.worlds, worldId)) === undefined) {
+          return err(notFound('world', worldId));
+        }
+        const all = await getByWorld<ScenarioRecord>(tx, STORE.scenarios, worldId);
+        return ok(bySeq(all).map((r) => frozenCopy<Scenario>(without(r, SEQ_KEYS))));
+      }),
+    updateScenario: (id, patch, expectedRevision) => {
+      const v = validateScenarioPatch(patch);
+      if (!v.ok) return Promise.resolve(v);
+      const p = v.value;
+      return run(SCENARIO_STORES, async (tx) => {
+        const rec = await getOne<ScenarioRecord>(tx, STORE.scenarios, id);
+        if (!rec) return err(notFound('scenario', id));
+        if (rec.revision !== expectedRevision) {
+          return err(conflict('scenario', 'revision_mismatch'));
+        }
+        if (p.changes && (await getOne(tx, STORE.worlds, rec.worldId)) !== undefined) {
+          const issues = unknownEntities(await entityKeys(tx, rec.worldId), p.changes);
+          if (issues.length > 0) return err(validation(issues));
+        }
+        const next: ScenarioRecord = {
+          ...rec,
+          name: p.name ?? rec.name,
+          changes: p.changes ?? rec.changes,
+          flowTypes: p.flowTypes ?? rec.flowTypes,
+          revision: rec.revision + 1,
+          ...DRAFT,
+        };
+        await tx.objectStore(STORE.scenarios).put(frozenCopy(next));
+        return ok(frozenCopy<Scenario>(without(next, SEQ_KEYS)));
+      });
+    },
+    deleteScenario: (id) =>
+      run([STORE.scenarios], async (tx) => {
+        if ((await getOne(tx, STORE.scenarios, id)) === undefined) {
+          return err(notFound('scenario', id));
+        }
+        await tx.objectStore(STORE.scenarios).delete(id);
+        return ok(undefined);
+      }),
+  };
+
+  const emptyLayout = (worldId: string): StoredLayout => ({ worldId, positions: {}, revision: 0 });
+
+  async function readLayout(tx: Tx, worldId: string): Promise<StoredLayout> {
+    const rec = await getOne<LayoutRecord>(tx, STORE.layouts, worldId);
+    return rec ? without(rec, META_KEYS) : emptyLayout(worldId);
+  }
+
+  /** Writes `positions` as the next revision, keeping the replaced stored layout as `previous`. */
+  async function writeLayout(
+    tx: Tx,
+    cur: StoredLayout,
+    positions: StoredLayout['positions'],
+  ): Promise<StoredLayout> {
+    const next = frozenCopy<StoredLayout>({
+      worldId: cur.worldId,
+      positions,
+      revision: cur.revision + 1,
+      ...(cur.revision > 0
+        ? { previous: { positions: cur.positions, revision: cur.revision } }
+        : {}),
+    });
+    await tx.objectStore(STORE.layouts).put({ ...next, ...DRAFT });
+    return next;
+  }
+
+  const layouts: RepositorySet['layouts'] = {
+    getLayout: (worldId) =>
+      run(LAYOUT_STORES, async (tx) =>
+        (await getOne(tx, STORE.worlds, worldId)) === undefined
+          ? err(notFound('world', worldId))
+          : ok(frozenCopy(await readLayout(tx, worldId))),
+      ),
+    applyLayout: (worldId, localMoves, expectedRevision) => {
+      const v = validateLayoutMoves(localMoves);
+      if (!v.ok) return Promise.resolve(v);
+      return run(LAYOUT_STORES, async (tx) => {
+        if ((await getOne(tx, STORE.worlds, worldId)) === undefined) {
+          return err(notFound('world', worldId));
+        }
+        const known = await entityKeys(tx, worldId);
+        const issues = Object.keys(v.value).flatMap((k, i) =>
+          known.has(k) ? [] : [{ field: `moves[${String(i)}]`, issue: 'unknown_entity' }],
+        );
+        if (issues.length > 0) return err(validation(issues));
+        const cur = await readLayout(tx, worldId);
+        if (cur.revision !== expectedRevision) return err(conflict('layout', 'revision_mismatch'));
+        return ok(await writeLayout(tx, cur, { ...cur.positions, ...v.value }));
+      });
+    },
+    resetLayout: (worldId, expectedRevision) =>
+      run(LAYOUT_STORES, async (tx) => {
+        if ((await getOne(tx, STORE.worlds, worldId)) === undefined) {
+          return err(notFound('world', worldId));
+        }
+        const cur = await readLayout(tx, worldId);
+        if (cur.revision !== expectedRevision) return err(conflict('layout', 'revision_mismatch'));
+        return ok(await writeLayout(tx, cur, {}));
+      }),
+  };
+
+  async function readEvents(tx: Tx, recs: EventRecord[]): Promise<ProvenanceEvent[]> {
+    const [txs, checks] = (await Promise.all([
+      tx.objectStore(STORE.transactions).getAll(),
+      tx.objectStore(STORE.verifications).getAll(),
+    ])) as [TxRecord[], VerificationRecord[]];
+    return bySeq(recs).map((rec) =>
+      frozenCopy<ProvenanceEvent>({
+        ...without(rec, SEQ_KEYS),
+        transactions: bySeq(txs.filter((t) => t.eventId === rec.id)).map((t) =>
+          without(t, ['eventId', ...SEQ_KEYS]),
+        ),
+        verifications: bySeq(checks.filter((c) => c.eventId === rec.id)).map((c) =>
+          without(c, ['eventId', ...SEQ_KEYS]),
+        ),
+      }),
+    );
+  }
+
+  async function readEvent(tx: Tx, id: string): Promise<ProvenanceEvent | undefined> {
+    const rec = await getOne<EventRecord>(tx, STORE.events, id);
+    return rec ? (await readEvents(tx, [rec]))[0] : undefined;
+  }
+
+  async function mustReadEvent(tx: Tx, id: string): Promise<ProvenanceEvent> {
+    const e = await readEvent(tx, id);
+    if (!e) throw new Error('event vanished inside its transaction');
+    return e;
+  }
+
+  const stripTx = (t: TxRecord): AnchorTx => frozenCopy(without(t, ['eventId', ...SEQ_KEYS]));
+
+  const provenance: RepositorySet['provenance'] = {
+    appendEvent: (input) => {
+      const v = validateNewProvenanceEvent(input);
+      if (!v.ok) return Promise.resolve(v);
+      const e = v.value;
+      return run(EVENT_STORES, async (tx) => {
+        const existing = await getOne<EventRecord>(tx, STORE.events, e.id);
+        if (existing) {
+          return deepEqual(without(existing, [...SEQ_KEYS, 'createdAt']), e)
+            ? ok(await mustReadEvent(tx, e.id))
+            : err(integrity('provenance_event', e.id));
+        }
+        if (e.worldId !== null && (await getOne(tx, STORE.worlds, e.worldId)) === undefined) {
+          return err(notFound('world', e.worldId));
+        }
+        const sameHash: unknown = await tx
+          .objectStore(STORE.events)
+          .index('byEventHash')
+          .get(e.eventHash);
+        if (sameHash !== undefined) return err(conflict('provenance_event', 'already_exists'));
+        const rec: EventRecord = {
+          ...e,
+          createdAt: now(),
+          seq: await nextSeq(tx, 'events'),
+          ...DRAFT,
+        };
+        await tx.objectStore(STORE.events).put(frozenCopy(rec));
+        return ok(await mustReadEvent(tx, e.id));
+      });
+    },
+    getEvent: (id) =>
+      run(EVENT_STORES, async (tx) => {
+        const e = await readEvent(tx, id);
+        return e ? ok(e) : err(notFound('provenance_event', id));
+      }),
+    listEvents: (filter) =>
+      run(EVENT_STORES, async (tx) => {
+        const all = (await tx.objectStore(STORE.events).getAll()) as EventRecord[];
+        const worldId = filter?.worldId;
+        const picked = worldId === undefined ? all : all.filter((e) => e.worldId === worldId);
+        return ok(await readEvents(tx, picked));
+      }),
+    deleteEvent: (id) =>
+      run(EVENT_STORES, async (tx) => {
+        if ((await getOne(tx, STORE.events, id)) === undefined) {
+          return err(notFound('provenance_event', id));
+        }
+        await tx.objectStore(STORE.events).delete(id);
+        for (const store of [STORE.transactions, STORE.verifications] as const) {
+          const keys = await tx.objectStore(store).index('byEvent').getAllKeys(id);
+          for (const k of keys) await tx.objectStore(store).delete(k);
+        }
+        return ok(undefined);
+      }),
+    addTransaction: (eventId, transaction) => {
+      const v = validateAnchorTx(transaction);
+      if (!v.ok) return Promise.resolve(v);
+      const t = v.value;
+      return run(EVENT_STORES, async (tx) => {
+        if ((await getOne(tx, STORE.events, eventId)) === undefined) {
+          return err(notFound('provenance_event', eventId));
+        }
+        const found = await getOne<TxRecord>(tx, STORE.transactions, t.id);
+        if (found) {
+          return found.eventId === eventId && deepEqual(stripTx(found), t)
+            ? ok(stripTx(found))
+            : err(integrity('anchor_transaction', t.id));
+        }
+        if (
+          (await tx.objectStore(STORE.transactions).index('byTxHash').get(t.txHash)) !== undefined
+        ) {
+          return err(conflict('anchor_transaction', 'already_exists'));
+        }
+        const stored = frozenCopy(t);
+        const seq = await nextSeq(tx, 'transactions');
+        await tx.objectStore(STORE.transactions).put({ ...stored, eventId, seq, ...DRAFT });
+        return ok(stored);
+      });
+    },
+    updateTransactionReceipt: (transactionId, update) => {
+      const v = validateReceiptUpdate(update);
+      if (!v.ok) return Promise.resolve(v);
+      const u = v.value;
+      return run(EVENT_STORES, async (tx) => {
+        const rec = await getOne<TxRecord>(tx, STORE.transactions, transactionId);
+        if (!rec) return err(notFound('anchor_transaction', transactionId));
+        if (rec.receipt !== 'pending') {
+          return rec.receipt === u.receipt && rec.blockNumber === u.blockNumber
+            ? ok(stripTx(rec))
+            : err(conflict('anchor_transaction', 'invalid_transition'));
+        }
+        const next: TxRecord = {
+          ...without(rec, ['blockNumber']),
+          receipt: u.receipt,
+          ...(u.blockNumber === undefined ? {} : { blockNumber: u.blockNumber }),
+          ...DRAFT,
+        };
+        await tx.objectStore(STORE.transactions).put(frozenCopy(next));
+        return ok(stripTx(next));
+      });
+    },
+    addVerification: (eventId, check) => {
+      const checked = validateVerificationCheck(check);
+      if (!checked.ok) return Promise.resolve(checked);
+      // A stored check always carries an explicit restored flag: absent means false (made here).
+      const c: VerificationCheck = { ...checked.value, restored: checked.value.restored ?? false };
+      return run(EVENT_STORES, async (tx) => {
+        if ((await getOne(tx, STORE.events, eventId)) === undefined) {
+          return err(notFound('provenance_event', eventId));
+        }
+        const prior = await getOne<VerificationRecord>(tx, STORE.verifications, c.id);
+        if (prior) {
+          const stripped = without(prior, ['eventId', ...SEQ_KEYS]);
+          return prior.eventId === eventId && deepEqual(stripped, c)
+            ? ok(frozenCopy<VerificationCheck>(stripped))
+            : err(integrity('verification_check', c.id));
+        }
+        const stored = frozenCopy(c);
+        const seq = await nextSeq(tx, 'verifications');
+        await tx.objectStore(STORE.verifications).put({ ...stored, eventId, seq, ...DRAFT });
+        return ok(stored);
+      });
+    },
+  };
+
+  return { worlds, scenarios, layouts, provenance };
+}

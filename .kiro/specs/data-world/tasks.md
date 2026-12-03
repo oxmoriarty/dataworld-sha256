@@ -203,7 +203,7 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 
 ### Stage 1: authenticated local persistence and cache ownership
 
-- [ ] P17.1 IndexedDB layer: `openUserDatabase(userId)` gated by the session store, per-user databases, stores, schema version guard, memory-only fallback, local repositories passing the shared contract tests.
+- [x] P17.1 IndexedDB layer: `openUserDatabase(userId)` gated by the session store, per-user databases, stores, schema version guard, memory-only fallback, local repositories passing the shared contract tests.
   - Deps: P1.4, P15.3. Req: R-1.2 AC3 and AC4, R-16.2. Done when: fake-indexeddb tests; contract tests pass against the local implementation; opening a database without a matching session throws; a different user's id cannot open another user's database.
 - [ ] P17.2 Cache ownership: logout purge by default and "keep" option (sealing), with the default switching to keep-sealed and an explicit confirmation to purge while the cloud is unreachable (R-16.5 AC5), outbox warning dialog, expiry lock, account switching, foreign-database neutral notice, "Clear local data", persistent-storage request and usage display, wallet-state reset hook.
   - Deps: P17.1, P15.6. Req: R-13.3, R-16.5 (including AC5), R-16.6, R-16.7. Done when: tests for purge, keep, purge refused by default while the cloud is unreachable, sealed-on-expiry, same-user resume, user B never reads user A's data or outbox, no database exists before a session, exporting a backup is offered when the outbox is non-empty.

@@ -51,6 +51,8 @@ export interface BoundaryConfig {
   testingDir: string;
   /** The single module allowed to use IndexedDB or the `idb` package (P15.4). */
   indexedDbModule: string;
+  /** The only directory allowed to import the `idb` package. It gets its handle from the guarded module. */
+  idbDir: string;
   srcDir: string;
   /** HTML entry file; its module scripts are the production entry points. */
   htmlEntry: string;
@@ -74,6 +76,7 @@ export const DEFAULT_CONFIG: BoundaryConfig = {
   forbiddenVerifierPackagePrefixes: ['@supabase/'],
   testingDir: 'src/testing',
   indexedDbModule: 'src/adapters/storage/guardedIndexedDb.ts',
+  idbDir: 'src/adapters/local',
   srcDir: 'src',
   htmlEntry: 'index.html',
   extraEntries: [],
@@ -316,7 +319,8 @@ export function checkBoundaries(
     for (const ref of graph.info(file).refs) if (ref.unresolved) reportUnresolved(file, chain, ref);
   }
 
-  // 6. IndexedDB is reachable only through the guarded opener, which refuses without a session.
+  // 6. Raw IndexedDB is reachable only through the guarded opener, which refuses without a session.
+  //    The idb package is also allowed under cfg.idbDir, which receives its handle from that opener.
   for (const file of graph.filesUnder(cfg.srcDir)) {
     // Files that core reaches are already covered by the purity rules above.
     if (rel(file) === cfg.indexedDbModule || coreReach.has(file)) continue;
@@ -335,7 +339,7 @@ export function checkBoundaries(
       });
     }
     for (const ref of info.refs) {
-      if (ref.external !== 'idb') continue;
+      if (ref.external !== 'idb' || under(rel(file), cfg.idbDir + '/')) continue;
       add({
         rule: 'indexeddb-direct-use',
         file: rel(file),
@@ -344,7 +348,8 @@ export function checkBoundaries(
         chain: [rel(file)],
         message:
           `${rel(file)}:${String(ref.line)} imports "${ref.specifier}". ` +
-          `Boundary violated: IndexedDB is only available through ${cfg.indexedDbModule}.`,
+          `Boundary violated: the idb package is only available under ${cfg.idbDir}/, ` +
+          `and raw IndexedDB only through ${cfg.indexedDbModule}.`,
       });
     }
   }

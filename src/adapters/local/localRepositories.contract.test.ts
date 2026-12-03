@@ -1,0 +1,66 @@
+// idb needs the IDB constructors as globals. Each test still injects its own IDBFactory.
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { describe, expect, it } from 'vitest';
+import { makeEvent, makeWorld, runRepositoryContracts } from '../../testing/repository-contract';
+import { createSessionStore, sessionActions } from '../../state/session';
+import { openUserDatabase } from './openUserDatabase';
+
+async function open(factory = new IDBFactory(), now?: () => number) {
+  const db = await openUserDatabase('user-1', {
+    session: createSessionStore(sessionActions.authenticated('user-1')),
+    factory: () => factory,
+    ...(now ? { now } : {}),
+  });
+  if (db.kind !== 'indexeddb') throw new Error('expected a persistent database');
+  return db;
+}
+
+runRepositoryContracts('local IndexedDB', async () => (await open()).repositories);
+
+describe('local IndexedDB specifics', () => {
+  it('persists across a close and reopen of the same database', async () => {
+    const factory = new IDBFactory();
+    const first = await open(factory);
+    await first.repositories.worlds.createWorld(makeWorld());
+    await first.repositories.layouts.applyLayout('world-1', { a: [1, 2] }, 0);
+    await first.repositories.provenance.appendEvent(makeEvent('1'));
+    first.close();
+    const second = await open(factory);
+    const got = await second.repositories.worlds.getWorld('world-1');
+    expect(got.ok && got.value.entities).toHaveLength(3);
+    const layout = await second.repositories.layouts.getLayout('world-1');
+    expect(layout.ok && layout.value.positions).toEqual({ a: [1, 2] });
+    const events = await second.repositories.provenance.listEvents();
+    expect(events.ok && events.value).toHaveLength(1);
+  });
+
+  it('marks locally written records as dirty drafts without leaking the fields', async () => {
+    const { db, repositories } = await open();
+    const created = await repositories.worlds.createWorld(makeWorld());
+    expect(created.ok && Object.keys(created.value)).not.toContain('dirty');
+    const raw = (await db.get('worlds', 'world-1')) as Record<string, unknown>;
+    expect(raw).toMatchObject({ dirty: true, location: 'draft', revision: 1 });
+  });
+
+  it('uses the injected clock for createdAt', async () => {
+    const { repositories } = await open(new IDBFactory(), () => 42);
+    const w = await repositories.worlds.createWorld(makeWorld());
+    expect(w.ok && w.value.createdAt).toBe(42);
+  });
+
+  it('preserves null-prototype attribute maps', async () => {
+    const { repositories } = await open();
+    const created = await repositories.worlds.createWorld(makeWorld());
+    if (!created.ok) throw new Error('create failed');
+    const attributes = created.value.entities[0]?.attributes;
+    expect(attributes && Object.getPrototypeOf(attributes)).toBeNull();
+  });
+
+  it('returns unavailable when storage fails, such as a closed database', async () => {
+    const database = await open();
+    database.close();
+    const r = await database.repositories.worlds.listWorlds();
+    expect(!r.ok && r.error.kind).toBe('unavailable');
+  });
+});

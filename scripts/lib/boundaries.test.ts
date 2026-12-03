@@ -352,6 +352,35 @@ describe('IndexedDB is reachable only through the guarded opener', () => {
     expect(checkBoundaries(root)).toEqual([]);
   });
 
+  it('allows the idb package under src/adapters/local', () => {
+    const root = makeFixture(
+      baseline({
+        'src/adapters/local/db.ts': "import { wrap } from 'idb';\nexport const w = wrap;\n",
+      }),
+    );
+    expect(checkBoundaries(root)).toEqual([]);
+  });
+
+  it('still rejects raw indexedDB under src/adapters/local', () => {
+    const root = makeFixture(
+      baseline({ 'src/adapters/local/db.ts': 'export const o = () => indexedDB.open("x");\n' }),
+    );
+    const v = checkBoundaries(root);
+    expect(rules(v)).toEqual(['indexeddb-direct-use']);
+    expect(v[0]?.dependency).toBe('indexedDB');
+  });
+
+  it.each([
+    ['the app UI', 'src/app/protected/Repo.tsx'],
+    ['the services layer', 'src/services/repo.ts'],
+    ['a sibling adapter directory', 'src/adapters/local-extra/db.ts'],
+  ])('rejects the idb package in %s', (_name, file) => {
+    const root = makeFixture(
+      baseline({ [file]: "import { openDB } from 'idb';\nexport const o = openDB;\n" }),
+    );
+    expect(checkBoundaries(root).map((x) => x.rule)).toContain('indexeddb-direct-use');
+  });
+
   it.each([
     ['a bare global', 'export const o = () => indexedDB.open("x");\n'],
     ['window.indexedDB', 'export const o = () => window.indexedDB.open("x");\n'],

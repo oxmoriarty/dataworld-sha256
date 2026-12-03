@@ -1,8 +1,9 @@
 /**
- * The only module that may touch IndexedDB (R-16.2 AC1, R-19.1 AC6). `npm run check:boundaries`
- * rejects `indexedDB` and `idb` anywhere else under `src/`. Every open and every listing first
+ * The only module that may touch the raw IndexedDB factory (R-16.2 AC1, R-19.1 AC6).
+ * `npm run check:boundaries` rejects `indexedDB` anywhere else under `src/`, and the `idb` package
+ * anywhere outside `src/adapters/local/` (which wraps the handle this module opens). Every open and every listing first
  * checks the session store, so no database is created, opened or enumerated before a session
- * exists. The P1.4 protected stores and the later repositories obtain IndexedDB through here.
+ * exists. The protected stores and the local repositories obtain IndexedDB through here.
  *
  * Sealing and purging databases on logout belong to P17.2 and are not done here.
  */
