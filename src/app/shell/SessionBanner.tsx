@@ -62,8 +62,8 @@ export function SessionBanner() {
       >
         <Icon aria-hidden="true" size={16} />
         {kind === 'cloud'
-          ? 'Cloud unavailable. You stay signed in and keep working with data on this device. Sign-in checks resume when the service is back.'
-          : 'You are offline. You stay signed in and keep working with data on this device. Sign-in checks resume when you are back online.'}
+          ? 'Cloud unavailable. You stay signed in. Saving needs the service, and what is already open stays viewable. Sign-in checks resume when the service is back.'
+          : 'You are offline. You stay signed in. Saving needs a connection, and what is already open stays viewable. Sign-in checks resume when you are back online.'}
       </p>
     </>
   );

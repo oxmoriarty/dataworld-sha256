@@ -118,6 +118,17 @@ describe('AppShell session banner and logout controls', () => {
     expect(screen.queryByText(/Cloud unavailable/)).toBeNull();
   });
 
+  it('says saving needs a connection and promises no copy on this device', () => {
+    for (const cloudDown of [false, true]) {
+      const { unmount } = renderWith(sessionActions.authenticatedOffline('u1', cloudDown));
+      const text = screen.getByText(/You stay signed in/).textContent;
+      expect(text).toMatch(/Saving needs (a connection|the service)/);
+      expect(text).toMatch(/what is already open stays viewable/);
+      expect(text).not.toMatch(/this device|keep working/i);
+      unmount();
+    }
+  });
+
   it('says Cloud unavailable when the Auth endpoint is failing', () => {
     renderWith(sessionActions.authenticatedOffline('u1', true));
     expect(screen.getByText(/Cloud unavailable\. You stay signed in/)).toBeTruthy();
