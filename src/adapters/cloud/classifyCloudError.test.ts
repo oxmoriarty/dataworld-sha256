@@ -780,15 +780,29 @@ describe('classifyCloudError never throws and never echoes', () => {
         }),
         (shape) => {
           const c = classifyCloudError(shape);
-          // Whatever the input said, the result carries no free text.
+          // Whatever the input said, the result carries no free text. The one field it may keep is
+          // an identifier-only `code` (SAFE_CODE), so a free-text field that happens to be part of
+          // that code is not an echo (fast-check found code === details === "uments").
           const text = JSON.stringify(c);
           for (const field of [shape.message, shape.details, shape.hint]) {
-            if (field.length >= 6) expect(text).not.toContain(field);
+            if (field.length >= 6 && !shape.code.includes(field)) expect(text).not.toContain(field);
           }
         },
       ),
       { numRuns: 500 },
     );
+  });
+
+  it('keeps an identifier-only code even when a free-text field repeats it', () => {
+    const c = classifyCloudError({
+      code: 'uments',
+      message: '',
+      details: 'uments',
+      hint: '',
+      status: 0,
+    });
+    expect(c.code).toBe('uments');
+    expect(classifyCloudError({ code: 'has space', details: 'has space' }).code).toBeUndefined();
   });
 
   it('does not copy a server message, a hint, a value or a URL into its result', () => {
