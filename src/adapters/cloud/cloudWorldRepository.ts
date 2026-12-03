@@ -6,7 +6,9 @@
  * resume, no adaptive halving and no request-size handling: P16.7 replaces it with the resumable
  * upload. If a step fails, the half-written world is left in place: it stays `uploading` at
  * revision 1, reads hide it, and a retry with the same id gets `already_exists`. P16.7 resumes
- * such a world or cleans it up.
+ * such a world or cleans it up. The exception is a completion update that committed on the server
+ * while its response was lost: the caller still gets an error, but the world is then `complete`
+ * (revision 1) and visible to reads.
  *
  * Entities and relationships come back ordered by key (code-unit order, sorted here because the
  * database collation differs). Their original import order is not stored in the schema.
