@@ -10,7 +10,7 @@ import { createNoticeSource } from './cloudNoticeSource';
 import type { CloudClient } from './cloudClient';
 import type { CloudStorage } from './cloudStorage';
 import type { CloudErrorClassification } from './classifyCloudError';
-import { createCloudFiles, createCloudRepositories } from './cloudRepositories';
+import { createCloudFiles, createCloudRepositories, createCloudUploads } from './cloudRepositories';
 
 export interface CloudBackendOptions {
   readonly client: CloudClient;
@@ -44,6 +44,7 @@ export function createCloudBackend(options: CloudBackendOptions): CloudBackend {
           : {}),
       };
       const repositories = createCloudRepositories({ ...shared, keccak256: options.keccak256 });
+      const uploads = createCloudUploads({ ...shared, keccak256: options.keccak256 });
       const files = createCloudFiles({
         ...shared,
         storage: options.storage,
@@ -52,6 +53,7 @@ export function createCloudBackend(options: CloudBackendOptions): CloudBackend {
       });
       return {
         repositories,
+        push: { repositories, uploads },
         services: {
           worlds: repositories.worlds,
           sourceFiles: files.sourceFiles,

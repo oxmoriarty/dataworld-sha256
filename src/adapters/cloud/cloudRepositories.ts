@@ -13,6 +13,8 @@ import { createProvenanceRepository } from './cloudProvenanceRepository';
 import { createScenarioRepository } from './cloudScenarioRepository';
 import { createReportRepository, createScenarioResultRepository } from './cloudRecordRepositories';
 import { createWorldRepository, type CloudWorldRepository } from './cloudWorldRepository';
+import { createWorldUploads } from './cloudWorldUploads';
+import type { CloudPush, WorldUploads } from '../../services/sync/ports';
 import { createSourceFileStore } from './cloudSourceFileStore';
 import { createUserFilesCleanup } from './cloudUserFiles';
 import {
@@ -39,6 +41,21 @@ export function createCloudRepositories(options: CloudRepositoryOptions): CloudR
     reports: createReportRepository(ctx),
     layouts: createLayoutRepository(ctx),
     provenance: createProvenanceRepository(ctx),
+  };
+}
+
+/** The single steps of a world upload, for the outbox runner (design 5.2). */
+export function createCloudUploads(options: CloudRepositoryOptions): WorldUploads {
+  return createWorldUploads(createCtx(options));
+}
+
+/** What the sync runner pushes through: the repositories and the upload steps. */
+export function createCloudPush(options: CloudRepositoryOptions): CloudPush & {
+  readonly repositories: CloudRepositorySet;
+} {
+  return {
+    repositories: createCloudRepositories(options),
+    uploads: createCloudUploads(options),
   };
 }
 

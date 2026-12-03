@@ -6,11 +6,14 @@
  */
 import type { CapacityKind } from '../capacity/capacityMessage';
 import type { RepositorySet } from '../repositories';
+import type { CloudPush } from '../sync/ports';
 import type { CloudServices } from './CloudServices';
 
 export interface CloudSession {
   readonly repositories: RepositorySet;
   readonly services: CloudServices;
+  /** What the outbox runner pushes through (design 5.2). The same user, the same client. */
+  readonly push: CloudPush;
 }
 
 /** The part of an error classification the app reads (the adapter's classification fits it). */

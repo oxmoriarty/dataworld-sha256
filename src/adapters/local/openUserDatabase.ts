@@ -18,7 +18,9 @@ import { sessionUserId, type SessionState } from '../../state/session';
 import type { ReadableStore } from '../../state/store';
 import { createInMemoryRepositories } from '../memory/memoryRepositories';
 import { createGuardedIndexedDb } from '../storage/guardedIndexedDb';
+import type { LocalSyncStore } from '../../services/sync/ports';
 import { createLocalRepositories } from './localRepositories';
+import { createLocalSyncStore } from './localSyncStore';
 import { SCHEMA_VERSION, upgradeSchema, userDatabaseName } from './schema';
 
 export class UserDatabaseAccessError extends Error {
@@ -42,6 +44,8 @@ export interface PersistentUserDatabase {
   readonly name: string;
   readonly db: IDBPDatabase;
   readonly repositories: RepositorySet;
+  /** The outbox and cache bookkeeping of this database, for the sync runner. */
+  readonly sync: LocalSyncStore;
   close: () => void;
 }
 
@@ -61,6 +65,11 @@ export interface OpenUserDatabaseOptions {
   readonly factory?: () => IDBFactory;
   /** Clock for server-assigned `createdAt`. */
   readonly now?: () => number;
+  /**
+   * Queue an outbox operation with every write that has to reach the cloud (design 5.2). Off by
+   * default: only a build that also runs the sync runner turns it on, so nothing piles up unsent.
+   */
+  readonly outbox?: boolean;
   /**
    * Called when the browser closed this connection because another tab or this one is deleting or
    * upgrading the database (`versionchange`). The handle is unusable afterwards, so the owner
@@ -121,7 +130,11 @@ export async function openUserDatabase(
     kind: 'indexeddb',
     name,
     db,
-    repositories: createLocalRepositories(db, options.now ? { now: options.now } : {}),
+    repositories: createLocalRepositories(db, {
+      ...(options.now ? { now: options.now } : {}),
+      ...(options.outbox ? { outbox: { userId } } : {}),
+    }),
+    sync: createLocalSyncStore(db),
     close: () => {
       db.close();
     },

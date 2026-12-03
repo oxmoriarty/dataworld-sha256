@@ -10,7 +10,12 @@
  * `unavailable` error result. Returned values are deep-frozen copies.
  */
 import type { IDBPDatabase, IDBPTransaction } from 'idb';
-import { eventHashMatches, hashCanonicalJson, type Keccak256 } from '../../core/events';
+import {
+  computeDatasetHash,
+  eventHashMatches,
+  hashCanonicalJson,
+  type Keccak256,
+} from '../../core/events';
 import { mergeMoves } from '../../core/layout';
 import { deepEqual, frozenCopy } from '../../core/model/immutable';
 import type {
@@ -57,6 +62,12 @@ import type {
   RepositorySet,
 } from '../../services/repositories';
 import { loadKeccak256 } from '../chain/lazyKeccak';
+import {
+  UPLOAD_CHUNK_ROWS,
+  type NewOperation,
+  type WorldHeader,
+} from '../../services/sync/operations';
+import { enqueueIn, readOutboxIn, type OutboxContext } from './outbox';
 import { STORE, type LocalMeta, type StoreName } from './schema';
 
 export interface LocalRepositoryOptions {
@@ -64,6 +75,12 @@ export interface LocalRepositoryOptions {
   readonly now?: () => number;
   /** Keccak-256 used to check `eventHash` on write. Defaults to the production implementation. */
   readonly keccak256?: Keccak256;
+  /**
+   * Queue an outbox operation inside the transaction of every write that has to reach the cloud
+   * (design 5.2). Without it the repositories only store locally (the shared contract suite, and
+   * the memory-only fallback, run that way).
+   */
+  readonly outbox?: { readonly userId: string; readonly newId?: () => string };
 }
 
 type Tx = IDBPTransaction<unknown, string[], 'readwrite'>;
@@ -101,7 +118,7 @@ type EventRecord = Omit<ProvenanceEvent, 'transactions' | 'verifications'> &
 type TxRecord = AnchorTx & LocalMeta & { readonly eventId: string; readonly seq: number };
 type VerificationRecord = VerificationCheck &
   LocalMeta & { readonly eventId: string; readonly seq: number };
-type ItemRecord<T> = T & LocalMeta & { readonly worldId: string; readonly index: number };
+export type ItemRecord<T> = T & LocalMeta & { readonly worldId: string; readonly index: number };
 type LayoutRecord = StoredLayout & LocalMeta;
 type ResultRecord = StoredScenarioResult & LocalMeta;
 type ReportRecord = StoredReport & LocalMeta;
@@ -129,7 +146,7 @@ function dataMap(source: Attributes): Attributes {
   return out;
 }
 
-function toItem<T extends Entity | Relationship>(rec: ItemRecord<T>): T {
+export function toItem<T extends Entity | Relationship>(rec: ItemRecord<T>): T {
   return {
     ...without(rec, ['worldId', 'index', ...META_KEYS]),
     attributes: dataMap(rec.attributes),
@@ -176,6 +193,56 @@ function bySeq<T extends { seq: number }>(list: T[]): T[] {
   return list.sort((a, b) => a.seq - b.seq);
 }
 
+/** The operations that take a new world to the cloud: create, chunked uploads, complete (design 5.2). */
+function worldCreationOperations(
+  world: {
+    readonly id: string;
+    readonly entities: readonly unknown[];
+    readonly relationships: readonly unknown[];
+  } & Omit<WorldHeader, 'entityCount' | 'relationshipCount' | 'datasetHash'>,
+  datasetHash: string,
+): NewOperation[] {
+  const entityCount = world.entities.length;
+  const relationshipCount = world.relationships.length;
+  const header: WorldHeader = {
+    id: world.id,
+    name: world.name,
+    ...(world.description === undefined ? {} : { description: world.description }),
+    sourceLabel: world.sourceLabel,
+    isSynthetic: world.isSynthetic,
+    schemaVersion: 1,
+    flowTypes: world.flowTypes,
+    entityCount,
+    relationshipCount,
+    datasetHash,
+  };
+  const operations: NewOperation[] = [
+    { kind: 'world.create', worldId: world.id, payload: { world: header } },
+  ];
+  const chunks = (kind: 'world.upload_entities' | 'world.upload_relationships', total: number) => {
+    for (let index = 0; index * UPLOAD_CHUNK_ROWS < total; index++) {
+      operations.push({
+        kind,
+        worldId: world.id,
+        payload: {
+          worldId: world.id,
+          index,
+          size: UPLOAD_CHUNK_ROWS,
+          count: Math.min(UPLOAD_CHUNK_ROWS, total - index * UPLOAD_CHUNK_ROWS),
+        },
+      });
+    }
+  };
+  chunks('world.upload_entities', entityCount);
+  chunks('world.upload_relationships', relationshipCount);
+  operations.push({
+    kind: 'world.complete',
+    worldId: world.id,
+    payload: { worldId: world.id, datasetHash, entityCount, relationshipCount },
+  });
+  return operations;
+}
+
 export function createLocalRepositories(
   db: IDBPDatabase,
   options: LocalRepositoryOptions = {},
@@ -184,6 +251,17 @@ export function createLocalRepositories(
   const injected = options.keccak256;
   const keccak256 = (): Promise<Keccak256> =>
     injected ? Promise.resolve(injected) : loadKeccak256();
+  const outboxCtx: OutboxContext | null = options.outbox
+    ? {
+        userId: options.outbox.userId,
+        now,
+        newId: options.outbox.newId ?? ((): string => globalThis.crypto.randomUUID()),
+      }
+    : null;
+  /** Queues operations in the transaction of the write that causes them. No-op without an outbox. */
+  const enqueue = async (tx: Tx, operations: readonly NewOperation[]): Promise<void> => {
+    if (outboxCtx) await enqueueIn(tx, outboxCtx, operations);
+  };
   const loadHasher = async (): Promise<Keccak256 | null> => {
     try {
       return await keccak256();
@@ -199,7 +277,7 @@ export function createLocalRepositories(
   ): Promise<Result<T>> {
     let tx: Tx | undefined;
     try {
-      tx = db.transaction(stores, 'readwrite');
+      tx = db.transaction(outboxCtx ? [...stores, STORE.outbox] : stores, 'readwrite');
       const result = await fn(tx);
       await tx.done;
       return result;
@@ -229,11 +307,52 @@ export function createLocalRepositories(
     });
   }
 
+  /**
+   * Removes the queued operations of a world that is being deleted, so nothing is sent for a world
+   * that is going away. Events outlive their world (the cloud sets their world to null), so the
+   * queued event operations stay and lose the world. Returns whether the cloud may know the world
+   * (a delete has to be sent): false when its creation was never attempted.
+   */
+  async function dropWorldOperations(tx: Tx, worldId: string): Promise<boolean> {
+    if (!outboxCtx) return false;
+    const store = tx.objectStore(STORE.outbox);
+    const mine = (await readOutboxIn(tx)).filter((o) => o.worldId === worldId);
+    const neverSent = mine.some(
+      (o) => o.kind === 'world.create' && o.state === 'queued' && o.attempts === 0,
+    );
+    const inFlight = mine.some((o) => o.state === 'in_progress');
+    for (const o of mine) {
+      if (o.state === 'in_progress') continue;
+      if (o.kind === 'event.insert') {
+        const payload = o.payload as { event: Record<string, unknown> };
+        await store.put({
+          ...o,
+          worldId: null,
+          payload: { ...payload, event: { ...payload.event, worldId: null } },
+        });
+      } else await store.delete(o.seq);
+    }
+    return !neverSent || inFlight;
+  }
+
   const worlds: RepositorySet['worlds'] = {
-    createWorld: (input) => {
+    createWorld: async (input) => {
       const v = validateNewWorld(input);
-      if (!v.ok) return Promise.resolve(v);
+      if (!v.ok) return v;
       const w = v.value;
+      // The dataset hash travels with the upload (design 5.2). It is computed before the
+      // transaction opens, because a transaction does not survive an await on anything else.
+      let datasetHash: string | null = null;
+      if (outboxCtx) {
+        const hasher = await loadHasher();
+        if (!hasher) return err(unavailable());
+        const hash = computeDatasetHash(w, hasher);
+        if (!hash.ok) return hash;
+        if (w.datasetHash !== undefined && w.datasetHash !== hash.value) {
+          return err(validation([{ field: 'datasetHash', issue: 'mismatch' }]));
+        }
+        datasetHash = hash.value;
+      }
       return run(WORLD_STORES, async (tx) => {
         if ((await getOne(tx, STORE.worlds, w.id)) !== undefined) {
           return err(conflict('world', 'already_exists'));
@@ -257,6 +376,7 @@ export function createLocalRepositories(
             relStore.put({ ...r, worldId: w.id, index, ...DRAFT }),
           ),
         ]);
+        if (datasetHash !== null) await enqueue(tx, worldCreationOperations(w, datasetHash));
         return ok(await readWorld(tx, rec));
       });
     },
@@ -289,12 +409,21 @@ export function createLocalRepositories(
           ...DRAFT,
         };
         await tx.objectStore(STORE.worlds).put(frozenCopy(next));
+        await enqueue(tx, [
+          {
+            kind: 'world.update_meta',
+            worldId: id,
+            payload: { worldId: id, patch: p },
+            baseRevision: w.revision,
+          },
+        ]);
         return ok(summarize(next));
       });
     },
     deleteWorld: (id) =>
       run(WORLD_STORES, async (tx) => {
         if ((await getOne(tx, STORE.worlds, id)) === undefined) return err(notFound('world', id));
+        const sent = await dropWorldOperations(tx, id);
         await tx.objectStore(STORE.worlds).delete(id);
         await tx.objectStore(STORE.layouts).delete(id);
         for (const store of [
@@ -310,6 +439,8 @@ export function createLocalRepositories(
         for (const e of await getByWorld<EventRecord>(tx, STORE.events, id)) {
           await tx.objectStore(STORE.events).put({ ...e, worldId: null, ...DRAFT });
         }
+        if (sent)
+          await enqueue(tx, [{ kind: 'world.delete', worldId: id, payload: { worldId: id } }]);
         return ok(undefined);
       }),
   };

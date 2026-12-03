@@ -98,10 +98,10 @@ const byKey = (a: unknown, b: unknown): number => {
   return typeof x === 'string' && typeof y === 'string' ? byCodeUnit(x, y) : 0;
 };
 
-const sameColumns = (row: unknown, expected: object, columns: readonly string[]): boolean =>
+export const sameColumns = (row: unknown, expected: object, columns: readonly string[]): boolean =>
   columns.every((c) => deepEqual(field(row, c), (expected as Record<string, unknown>)[c]));
 
-const WORLD_COLUMNS = [
+export const WORLD_COLUMNS = [
   'name',
   'description',
   'source_label',
@@ -111,8 +111,8 @@ const WORLD_COLUMNS = [
   'entity_count',
   'relationship_count',
 ] as const;
-const ENTITY_COLUMNS = ['type', 'type_label', 'name', 'description', 'attributes'] as const;
-const RELATIONSHIP_COLUMNS = [
+export const ENTITY_COLUMNS = ['type', 'type_label', 'name', 'description', 'attributes'] as const;
+export const RELATIONSHIP_COLUMNS = [
   'source_key',
   'destination_key',
   'type',
@@ -128,6 +128,28 @@ type Existing =
       readonly entities: ReadonlySet<string>;
       readonly relationships: ReadonlySet<string>;
     };
+
+/** Inserts rows in chunks, halving the chunk size (floor 25) when a request is refused as too large. */
+export async function insertChunks(
+  ctx: Ctx,
+  table: 'entities' | 'relationships',
+  rows: readonly object[],
+  state: { size: number },
+): Promise<Result<void>> {
+  let at = 0;
+  while (at < rows.length) {
+    const batch = rows.slice(at, at + state.size);
+    const o = await send(ctx, ctx.client.from(table).insert(batch));
+    if (o.ok) {
+      at += batch.length;
+    } else if (o.classification.class === 'too_large' && state.size > MIN_WRITE_CHUNK) {
+      state.size = Math.max(MIN_WRITE_CHUNK, Math.floor(state.size / 2));
+    } else {
+      return fail(o);
+    }
+  }
+  return ok(undefined);
+}
 
 export function createWorldRepository(ctx: Ctx): CloudWorldRepository {
   const worlds = () => ctx.client.from('worlds');
@@ -227,27 +249,6 @@ export function createWorldRepository(ctx: Ctx): CloudWorldRepository {
     });
   }
 
-  /** Inserts rows in chunks, halving the chunk size (floor 25) when a request is refused as too large. */
-  async function insertChunks(
-    table: 'entities' | 'relationships',
-    rows: readonly object[],
-    state: { size: number },
-  ): Promise<Result<void>> {
-    let at = 0;
-    while (at < rows.length) {
-      const batch = rows.slice(at, at + state.size);
-      const o = await send(ctx, ctx.client.from(table).insert(batch));
-      if (o.ok) {
-        at += batch.length;
-      } else if (o.classification.class === 'too_large' && state.size > MIN_WRITE_CHUNK) {
-        state.size = Math.max(MIN_WRITE_CHUNK, Math.floor(state.size / 2));
-      } else {
-        return fail(o);
-      }
-    }
-    return ok(undefined);
-  }
-
   return {
     async createWorld(input) {
       const v = validateNewWorld(input);
@@ -284,12 +285,14 @@ export function createWorldRepository(ctx: Ctx): CloudWorldRepository {
       // Entities first, then relationships (a relationship needs both endpoints).
       const state = { size: WRITE_CHUNK };
       const entities = await insertChunks(
+        ctx,
         'entities',
         rows.entities.filter((e) => !have.entities.has(e.key)),
         state,
       );
       if (!entities.ok) return entities;
       const relationships = await insertChunks(
+        ctx,
         'relationships',
         rows.relationships.filter((r) => !have.relationships.has(r.key)),
         state,

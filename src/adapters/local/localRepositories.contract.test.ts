@@ -13,11 +13,12 @@ import { createSessionStore, sessionActions } from '../../state/session';
 import { createLocalRepositories } from './localRepositories';
 import { openUserDatabase } from './openUserDatabase';
 
-async function open(factory = new IDBFactory(), now?: () => number) {
+async function open(factory = new IDBFactory(), now?: () => number, outbox = false) {
   const db = await openUserDatabase('user-1', {
     session: createSessionStore(sessionActions.authenticated('user-1')),
     factory: () => factory,
     ...(now ? { now } : {}),
+    ...(outbox ? { outbox: true } : {}),
   });
   if (db.kind !== 'indexeddb') throw new Error('expected a persistent database');
   return db;
@@ -25,8 +26,8 @@ async function open(factory = new IDBFactory(), now?: () => number) {
 
 const databases = new WeakMap<RepositorySet, Awaited<ReturnType<typeof open>>['db']>();
 
-async function make(): Promise<RepositorySet> {
-  const { db, repositories } = await open();
+async function make(outbox = false): Promise<RepositorySet> {
+  const { db, repositories } = await open(new IDBFactory(), undefined, outbox);
   databases.set(repositories, db);
   return repositories;
 }
@@ -50,7 +51,9 @@ const hooks: BadRecordHooks = {
   damageReport: (set, id) => damage(set, 'reports', 'report', id),
 };
 
-runRepositoryContracts('local IndexedDB', make, hooks);
+runRepositoryContracts('local IndexedDB', () => make(), hooks);
+// Queueing operations changes nothing a caller can see (design 5.2).
+runRepositoryContracts('local IndexedDB with the outbox on', () => make(true), hooks);
 
 describe('local IndexedDB specifics', () => {
   it('lists the records that pass the hash check and flags a doctored one', async () => {
