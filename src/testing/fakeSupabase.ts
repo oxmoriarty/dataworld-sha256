@@ -24,7 +24,11 @@
  * - Triggers: bump_revision (worlds only once complete), layout_versioning, block_user_id_change, world_import_guard (rows and
  *   completion counts), anchor_tx_guard.
  * - Each request is atomic: a failing multi-row insert changes nothing.
- * - Fault injection (`failNext`) for network failures, capacity answers and other shapes.
+ * - Fault injection (`failNext`) for network failures, capacity answers and other shapes, including
+ *   a response lost after the write committed (`commit: true`).
+ * - A request-size limit (`maxRequestBytes`) answered with HTTP 413, for the chunked upload.
+ * - Test back doors `tamper` and `remove`, which change stored rows the way an administrator or
+ *   corruption could (bypassing grants, RLS and triggers). The application cannot do this.
  *
  * What it does NOT emulate: auth.users and its cascade; scenario_results, impact_reports,
  * source_files, world_backups, app_notices; Storage; collations (text sorts by UTF-16 code unit);
@@ -702,6 +706,13 @@ export interface FakeSupabaseOptions {
   readonly maxRows?: number;
   /** Order of results that have no `order(...)`. */
   readonly unorderedOrder?: 'insertion' | 'reverse';
+  /**
+   * The largest request body (JSON text, in UTF-16 units) an insert or update may carry. A larger
+   * one is answered with HTTP 413 "Request Entity Too Large" and changes nothing. The real limit is
+   * a platform value in bytes (design 1.3, to be verified); this stand-in only makes the
+   * request-too-large path of the chunked upload testable. Default: no limit.
+   */
+  readonly maxRequestBytes?: number;
 }
 
 export interface FailureSpec {
@@ -711,6 +722,11 @@ export interface FailureSpec {
   readonly times?: number;
   readonly status: number;
   readonly error: CloudError;
+  /**
+   * The request is executed and committed, and only then answered with the failure: a response
+   * lost on the way back (the database changed, the client saw an error). Default false.
+   */
+  readonly commit?: boolean;
 }
 
 export interface FakeCall {
@@ -729,7 +745,21 @@ export interface FakeSupabase {
   rows(table: string): readonly Row[];
   /** Makes the next matching requests fail with the given answer. */
   failNext(spec: FailureSpec): void;
+  /**
+   * Test back door: rewrites the stored rows of `table` that satisfy `where`, bypassing grants,
+   * RLS, triggers and checks, as a database administrator (or corruption) could. Returns the number
+   * of rows changed. Not part of what the application can do.
+   */
+  tamper(
+    table: string,
+    where: (row: Row) => boolean,
+    change: (row: Row) => Record<string, unknown>,
+  ): number;
+  /** Test back door: removes the stored rows of `table` that satisfy `where`, with no cascade. */
+  remove(table: string, where: (row: Row) => boolean): number;
   readonly calls: readonly FakeCall[];
+  /** Forgets the recorded calls (stored rows and pending failures stay). */
+  clearCalls(): void;
   /** The number of rows a read returns at most. */
   readonly maxRows: number;
 }
@@ -760,6 +790,7 @@ function sameJsonValue(a: unknown, b: unknown): boolean {
 export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupabase {
   const clock = options.now ?? (() => Date.now());
   const maxRows = options.maxRows ?? 1000;
+  const maxRequestBytes = options.maxRequestBytes ?? Number.POSITIVE_INFINITY;
   const unordered = options.unorderedOrder ?? 'insertion';
   let store: Store = new Map(TABLES.map((t) => [t.name, new Map<string, Row>()]));
   let lastMicros = 0n;
@@ -1227,8 +1258,37 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
         (f.spec.table === undefined || f.spec.table === plan.def.name) &&
         (f.spec.operation === undefined || f.spec.operation === plan.op),
     );
+    if (
+      plan.body !== undefined &&
+      (plan.op === 'insert' || plan.op === 'update') &&
+      JSON.stringify(plan.body).length > maxRequestBytes
+    ) {
+      calls.push({
+        user: uid,
+        table: plan.def.name,
+        operation: plan.op,
+        rows: rowsSent,
+        failed: true,
+      });
+      return {
+        data: null,
+        error: { code: '', message: 'Request Entity Too Large', details: '', hint: '' },
+        status: 413,
+      };
+    }
     if (injected) {
       injected.left -= 1;
+      if (injected.spec.commit === true && !plan.deferred) {
+        // The write happens; only the answer is lost.
+        const before = store;
+        if (plan.op !== 'select') store = snapshot();
+        try {
+          execute(uid, plan);
+        } catch (e) {
+          store = before;
+          if (!(e instanceof PgError)) throw e;
+        }
+      }
       calls.push({
         user: uid,
         table: plan.def.name,
@@ -1408,7 +1468,30 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
     failNext: (spec) => {
       failures.push({ spec, left: spec.times ?? 1 });
     },
+    tamper: (table, where, change) => {
+      const rows = tableRows(table);
+      let n = 0;
+      for (const [pk, r] of [...rows]) {
+        if (!where(r)) continue;
+        rows.set(pk, { ...r, ...change(r) });
+        n += 1;
+      }
+      return n;
+    },
+    remove: (table, where) => {
+      const rows = tableRows(table);
+      let n = 0;
+      for (const [pk, r] of [...rows]) {
+        if (!where(r)) continue;
+        rows.delete(pk);
+        n += 1;
+      }
+      return n;
+    },
     calls,
+    clearCalls: () => {
+      calls.length = 0;
+    },
     maxRows,
   };
 }

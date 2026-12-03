@@ -8,7 +8,10 @@
  * direct tests (`cloudRepositories.test.ts`) use no wrapper at all.
  */
 import type { CloudErrorClassification } from '../adapters/cloud/classifyCloudError';
-import { createCloudRepositories } from '../adapters/cloud/cloudRepositories';
+import {
+  createCloudRepositories,
+  type CloudRepositorySet,
+} from '../adapters/cloud/cloudRepositories';
 import { viemKeccak256 } from '../adapters/chain/keccak';
 import type { RepositorySet } from '../services/repositories';
 import { createFakeSupabase, type FakeSupabase, type FakeSupabaseOptions } from './fakeSupabase';
@@ -91,7 +94,7 @@ export interface FakeCloudOptions {
 }
 
 export function createFakeCloud(options: FakeCloudOptions = {}): {
-  readonly repos: RepositorySet;
+  readonly repos: CloudRepositorySet;
   readonly backend: FakeSupabase;
 } {
   const backend = options.backend ?? createFakeSupabase(options.fake);

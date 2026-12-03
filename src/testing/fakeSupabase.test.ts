@@ -603,3 +603,59 @@ describe('fake PostgREST: fault injection and call log', () => {
     ]);
   });
 });
+
+describe('upload test support', () => {
+  it('answers an oversized insert with 413 and stores nothing', async () => {
+    const { db, fake } = setup({ maxRequestBytes: 300 });
+    await ok(db.from('worlds').insert(world(W1)));
+    const rows = Array.from({ length: 10 }, (_, i) => entity(W1, `k${String(i)}`));
+    const big = await db.from('entities').insert(rows);
+    expect(big.status).toBe(413);
+    expect(big.error?.message).toBe('Request Entity Too Large');
+    expect(fake.rows('entities')).toHaveLength(0);
+    await ok(db.from('entities').insert(rows.slice(0, 1)));
+    expect(fake.rows('entities')).toHaveLength(1);
+  });
+
+  it('can commit a write and still answer with the injected failure', async () => {
+    const { db, fake } = setup();
+    fake.failNext({
+      table: 'worlds',
+      operation: 'insert',
+      status: 0,
+      error: NETWORK_FAILURE,
+      commit: true,
+    });
+    const lost = await db.from('worlds').insert(world(W1));
+    expect(lost.error?.message).toBe(NETWORK_FAILURE.message);
+    expect(fake.rows('worlds')).toHaveLength(1);
+    // A committed write that the database would have refused still changes nothing.
+    fake.failNext({
+      table: 'worlds',
+      operation: 'insert',
+      status: 0,
+      error: NETWORK_FAILURE,
+      commit: true,
+    });
+    await db.from('worlds').insert(world(W1));
+    expect(fake.rows('worlds')).toHaveLength(1);
+  });
+
+  it('tamper and remove change stored rows without triggers, and clearCalls forgets calls', async () => {
+    const { db, fake } = setup();
+    await ok(db.from('worlds').insert(world(W1)));
+    await ok(db.from('entities').insert(entity(W1, 'a')));
+    expect(
+      fake.tamper(
+        'entities',
+        (r) => r.key === 'a',
+        () => ({ name: 'changed' }),
+      ),
+    ).toBe(1);
+    expect(fake.rows('entities')[0]).toMatchObject({ name: 'changed' });
+    expect(fake.remove('entities', () => true)).toBe(1);
+    expect(fake.rows('entities')).toHaveLength(0);
+    fake.clearCalls();
+    expect(fake.calls).toHaveLength(0);
+  });
+});

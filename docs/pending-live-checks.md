@@ -1,0 +1,31 @@
+# Pending live checks
+
+Every item here is a "Done when" part of a task that needs the real Supabase project. The project
+does not exist yet and the migrations are not applied (P16.5, owner task). The owner approved
+building these tasks against the in-repo fakes (`src/testing/fakeSupabase.ts`, `fakeCloud.ts`) first
+and deferring the live checks. The fake re-states the migrations; passing its tests is not evidence
+that the project behaves the same.
+
+Each item says what to run, what counts as a pass, and which requirement it covers. Run them after
+P16.5 with a namespaced test account that you create and remove (as in
+`docs/access-control-tests.md`). Nothing in this file has been run. Mark an item with the date and
+result when it is.
+
+No repository-level live test harness exists yet. Where an item says "live repository run", write a
+throwaway script or test that builds `createCloudRepositories` with the real client (publishable
+key, signed-in test account) and does what the item describes. The database-level cases already in
+the access-control suite (`npm run test:access-control`, dry run lists them) are named where they
+apply.
+
+## P16.7 Cloud world upload
+
+| #   | What to run                                                                                                                                                                                                                                           | Passes when                                                                                                                                                                                                             | Covers                       |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| 7.1 | Live repository run: `createWorld` with a generated 2,000-entity world (about 2,500 relationships) as the test account. Then `listWorlds` and `getWorld` from a fresh client.                                                                         | The call returns the world with `revision` 1. `getWorld` returns the same entities and relationships (by key) and the same dataset hash. The `worlds` row is `complete` with the declared counts.                       | R-14.4 AC1, AC4; R-17.1 AC3  |
+| 7.2 | Live repository run: start the same upload and abort it after some entity chunks (close the client or block the network in the browser dev tools), then call `createWorld` again with the identical input.                                            | Only missing rows are sent (check the request log or row counts before and after). No duplicate-key errors. The world ends `complete`, `revision` 1, with the same hash as an uninterrupted upload.                     | R-17.1 AC3; R-14.4 AC1       |
+| 7.3 | `npm run test:access-control` live run, cases `import.happy_path`, `import.count_mismatch`, `import.complete_is_final`, `import.world_starts_uploading`. Plus a live repository run that deletes one stored entity just before the completing update. | The database rejects the completion with SQLSTATE 23514 when counts differ or the hash is missing; the repository returns an `integrity` error and leaves the world `uploading`; re-running `createWorld` completes it. | R-14.4 AC2; R-14.3 AC1       |
+| 7.4 | Live repository run: after completion, insert one more entity row and try to change `entity_count` through the client.                                                                                                                                | Both are refused (23514, `world_import_guard`).                                                                                                                                                                         | R-14.3 AC1                   |
+| 7.5 | Find the real request-size answer: upload an oversized chunk (for example 500 entity rows each with 8 KB attributes) and record the HTTP status, body and `code` the gateway returns.                                                                 | The answer classifies as `too_large` in `classifyCloudError` (413 or a recognised message). If it does not, the classifier table needs the observed shape (P16.13) and the halving path is not reachable in production. | R-17.1 AC3; design 5.5, 5.10 |
+| 7.6 | Live repository run of a lost completion response: complete a world, then call `createWorld` again with the identical input; separately call it with the same id and a different `name`.                                                              | The identical call returns the world and sends no write after the failed world insert (23505). The `revision` stays 1. The different call returns `conflict` (`already_exists`) and changes nothing.                    | R-14.4 AC3; design 5.5       |
+| 7.7 | Live repository run of `removeStaleUploads` on a test account with one `uploading` world older than the threshold (pass a small `olderThanMs`) and one complete world.                                                                                | Only the `uploading` world is deleted; its entities and relationships are removed by cascade; the complete world remains.                                                                                               | R-14.4 AC3; design 5.5       |
+| 7.8 | With two test accounts, account B calls `createWorld` using an id account A already holds.                                                                                                                                                            | B gets `conflict` (`already_exists`). A's world and rows are unchanged.                                                                                                                                                 | R-14.2, R-14.4               |

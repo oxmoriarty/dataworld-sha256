@@ -1,5 +1,5 @@
 /**
- * The cloud repositories of one signed-in user (skeleton, P16.6).
+ * The cloud repositories of one signed-in user (skeleton P16.6; worlds: upload P16.7, read P16.8).
  *
  * NOT wired into the app: the app keeps its local and in-memory repositories until later tasks
  * (P16.7 onward). Callers inject a `CloudClient`, so tests use `src/testing/fakeSupabase.ts` and the
@@ -11,11 +11,13 @@ import { createCtx, type CloudRepositoryOptions } from './cloudSupport';
 import { createLayoutRepository } from './cloudLayoutRepository';
 import { createProvenanceRepository } from './cloudProvenanceRepository';
 import { createScenarioRepository } from './cloudScenarioRepository';
-import { createWorldRepository } from './cloudWorldRepository';
+import { createWorldRepository, type CloudWorldRepository } from './cloudWorldRepository';
 
 export type { CloudRepositoryOptions } from './cloudSupport';
 
-export function createCloudRepositories(options: CloudRepositoryOptions): RepositorySet {
+export type CloudRepositorySet = RepositorySet & { readonly worlds: CloudWorldRepository };
+
+export function createCloudRepositories(options: CloudRepositoryOptions): CloudRepositorySet {
   const ctx = createCtx(options);
   return {
     worlds: createWorldRepository(ctx),

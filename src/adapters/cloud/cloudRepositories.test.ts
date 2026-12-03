@@ -424,7 +424,7 @@ describe('writes are validated before any request', () => {
   });
 });
 
-describe('createWorld (skeleton; P16.7 adds the resumable upload)', () => {
+describe('createWorld', () => {
   function bigWorld(n: number, id0 = W1): NewWorld {
     const entities = Array.from({ length: n }, (_, i) => ({
       key: `e${String(i).padStart(5, '0')}`,
@@ -532,11 +532,9 @@ describe('createWorld (skeleton; P16.7 adds the resumable upload)', () => {
       // Reads hide it.
       expect(value(await repos.worlds.listWorlds())).toEqual([]);
       expect(error(await repos.worlds.getWorld(W1)).kind).toBe('not_found');
-      // A plain retry does not silently adopt or replace it (P16.7 adds resume).
-      expect(error(await repos.worlds.createWorld(world()))).toMatchObject({
-        kind: 'conflict',
-        reason: 'already_exists',
-      });
+      // Re-running the same upload resumes the stored world (details in cloudWorldUpload.test.ts).
+      expect(value(await repos.worlds.createWorld(world())).id).toBe(W1);
+      expect(backend.rows('worlds')[0]).toMatchObject({ import_status: 'complete', revision: 1 });
     }
   });
 
