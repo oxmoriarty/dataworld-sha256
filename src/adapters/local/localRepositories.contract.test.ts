@@ -4,6 +4,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import { makeEvent, makeWorld, runRepositoryContracts } from '../../testing/repository-contract';
 import { createSessionStore, sessionActions } from '../../state/session';
+import { createLocalRepositories } from './localRepositories';
 import { openUserDatabase } from './openUserDatabase';
 
 async function open(factory = new IDBFactory(), now?: () => number) {
@@ -19,6 +20,15 @@ async function open(factory = new IDBFactory(), now?: () => number) {
 runRepositoryContracts('local IndexedDB', async () => (await open()).repositories);
 
 describe('local IndexedDB specifics', () => {
+  it('checks the event hash with the injected Keccak-256 and stores nothing on a mismatch', async () => {
+    const { db } = await open();
+    const repositories = createLocalRepositories(db, { keccak256: () => `0x${'00'.repeat(32)}` });
+    await repositories.worlds.createWorld(makeWorld());
+    const r = await repositories.provenance.appendEvent(makeEvent('1'));
+    expect(!r.ok && r.error).toMatchObject({ kind: 'validation' });
+    expect(await db.count('events')).toBe(0);
+  });
+
   it('persists across a close and reopen of the same database', async () => {
     const factory = new IDBFactory();
     const first = await open(factory);

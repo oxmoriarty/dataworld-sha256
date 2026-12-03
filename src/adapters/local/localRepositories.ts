@@ -47,7 +47,7 @@ import {
   type Result,
 } from '../../core/result';
 import type { RepositorySet } from '../../services/repositories';
-import { viemKeccak256 } from '../chain/keccak';
+import { loadKeccak256 } from '../chain/lazyKeccak';
 import { STORE, type LocalMeta, type StoreName } from './schema';
 
 export interface LocalRepositoryOptions {
@@ -165,7 +165,9 @@ export function createLocalRepositories(
   options: LocalRepositoryOptions = {},
 ): RepositorySet {
   const now = options.now ?? (() => Date.now());
-  const keccak256 = options.keccak256 ?? viemKeccak256;
+  const injected = options.keccak256;
+  const keccak256 = (): Promise<Keccak256> =>
+    injected ? Promise.resolve(injected) : loadKeccak256();
 
   /** One transaction. A thrown error aborts it; a storage failure becomes `unavailable`. */
   async function run<T>(
@@ -446,14 +448,22 @@ export function createLocalRepositories(
   const stripTx = (t: TxRecord): AnchorTx => frozenCopy(without(t, ['eventId', ...SEQ_KEYS]));
 
   const provenance: RepositorySet['provenance'] = {
-    appendEvent: (input) => {
+    appendEvent: async (input) => {
       const v = validateNewProvenanceEvent(input);
-      if (!v.ok) return Promise.resolve(v);
+      if (!v.ok) return v;
       const e = v.value;
       // The event hash must be keccak256 of the canonical JSON (same rule as the cloud adapter).
-      const computed = hashCanonicalJson(e.canonicalJson, keccak256);
+      // This runs before the transaction opens: an IndexedDB transaction does not survive an
+      // await on anything but its own requests.
+      let hasher: Keccak256;
+      try {
+        hasher = await keccak256();
+      } catch {
+        return err(unavailable());
+      }
+      const computed = hashCanonicalJson(e.canonicalJson, hasher);
       if (!computed.ok || computed.value !== e.eventHash) {
-        return Promise.resolve(err(validation([{ field: 'eventHash', issue: 'mismatch' }])));
+        return err(validation([{ field: 'eventHash', issue: 'mismatch' }]));
       }
       return run(EVENT_STORES, async (tx) => {
         const existing = await getOne<EventRecord>(tx, STORE.events, e.id);

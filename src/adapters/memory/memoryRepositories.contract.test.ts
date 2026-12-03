@@ -5,6 +5,15 @@ import { createInMemoryRepositories } from './memoryRepositories';
 runRepositoryContracts('in-memory', () => createInMemoryRepositories());
 
 describe('in-memory specifics', () => {
+  it('checks the event hash with the injected Keccak-256', async () => {
+    const { worlds, provenance } = createInMemoryRepositories({
+      keccak256: () => `0x${'00'.repeat(32)}`,
+    });
+    await worlds.createWorld(makeWorld());
+    const r = await provenance.appendEvent(makeEvent('1'));
+    expect(!r.ok && r.error).toMatchObject({ kind: 'validation' });
+  });
+
   it('uses the injected clock for createdAt', async () => {
     let t = 100;
     const { worlds, provenance } = createInMemoryRepositories({ now: () => t++ });

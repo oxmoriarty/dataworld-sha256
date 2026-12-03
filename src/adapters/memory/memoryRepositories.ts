@@ -29,8 +29,8 @@ import {
   validateVerificationCheck,
   validateWorldMetadataPatch,
 } from '../../core/model/validate';
-import { conflict, err, integrity, notFound, ok, validation } from '../../core/result';
-import { viemKeccak256 } from '../chain/keccak';
+import { conflict, err, integrity, notFound, ok, unavailable, validation } from '../../core/result';
+import { loadKeccak256 } from '../chain/lazyKeccak';
 import type {
   LayoutRepository,
   ProvenanceRepository,
@@ -42,13 +42,14 @@ import type {
 export interface InMemoryOptions {
   /** Clock for server-assigned `createdAt`. Defaults to `Date.now`. */
   readonly now?: () => number;
-  /** Keccak-256 used to check `eventHash` on write. Defaults to the production implementation. */
+  /** Keccak-256 used to check `eventHash` on write. Defaults to the production one, loaded lazily. */
   readonly keccak256?: Keccak256;
 }
 
 interface State {
   readonly now: () => number;
-  readonly keccak256: Keccak256;
+  /** Resolves the Keccak-256 used to check `eventHash` on write. */
+  readonly keccak256: () => Promise<Keccak256>;
   readonly worlds: Map<string, World>;
   readonly scenarios: Map<string, Scenario>;
   readonly events: Map<string, ProvenanceEvent>;
@@ -253,13 +254,19 @@ function findTransaction(
 
 function provenanceRepository(s: State): ProvenanceRepository {
   return {
-    appendEvent: (input) => {
+    appendEvent: async (input) => {
       const v = validateNewProvenanceEvent(input);
-      if (!v.ok) return Promise.resolve(v);
+      if (!v.ok) return v;
       // The event hash must be keccak256 of the canonical JSON (same rule as the cloud adapter).
-      const computed = hashCanonicalJson(v.value.canonicalJson, s.keccak256);
+      let keccak256: Keccak256;
+      try {
+        keccak256 = await s.keccak256();
+      } catch {
+        return err(unavailable());
+      }
+      const computed = hashCanonicalJson(v.value.canonicalJson, keccak256);
       if (!computed.ok || computed.value !== v.value.eventHash) {
-        return Promise.resolve(err(validation([{ field: 'eventHash', issue: 'mismatch' }])));
+        return err(validation([{ field: 'eventHash', issue: 'mismatch' }]));
       }
       const existing = s.events.get(v.value.id);
       if (existing) {
@@ -371,9 +378,10 @@ function provenanceRepository(s: State): ProvenanceRepository {
 }
 
 export function createInMemoryRepositories(options: InMemoryOptions = {}): RepositorySet {
+  const injected = options.keccak256;
   const state: State = {
     now: options.now ?? (() => Date.now()),
-    keccak256: options.keccak256 ?? viemKeccak256,
+    keccak256: injected ? () => Promise.resolve(injected) : loadKeccak256,
     worlds: new Map(),
     scenarios: new Map(),
     events: new Map(),
