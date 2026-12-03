@@ -193,7 +193,9 @@ describe('restored provenance never claims on-chain state', () => {
     if (!planned) throw new Error('planned');
     const derived = deriveStatus(planned);
     expect(derived.history).toHaveLength(1);
-    const label = previousCheckLabel(derived.history[0]!, '2023-11-14 UTC');
+    const earlier = derived.history[0];
+    if (!earlier) throw new Error('history');
+    const label = previousCheckLabel(earlier, '2023-11-14 UTC');
     expect(label).toBe('Previously verified on 2023-11-14 UTC (from backup)');
     expect(label).not.toMatch(/^Verified/);
     expect(statusLabel(derived)).not.toBe('Verified');
