@@ -144,3 +144,35 @@ export interface ReceiptUpdate {
   readonly receipt: TerminalReceipt;
   readonly blockNumber?: string;
 }
+
+/** A JSON value as stored in a `jsonb` column. */
+export type JsonValue =
+  string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+export type JsonObject = Readonly<Record<string, JsonValue>>;
+
+/**
+ * A persisted scenario result (design 16.7, table `scenario_results`). `result` is the JSON
+ * written by the core records codec (`format: 1`, at most 1 MiB). Insert-only.
+ */
+export interface StoredScenarioResult {
+  readonly id: string;
+  readonly worldId: string;
+  readonly scenarioId: string;
+  readonly datasetHash: Hex;
+  /** Epoch milliseconds supplied by the caller. */
+  readonly computedAt: number;
+  readonly result: JsonObject;
+}
+
+/**
+ * A persisted impact report (design 16.7, table `impact_reports`). Always linked to a stored
+ * scenario result. `report` is the codec JSON (`format: 1`, at most 1 MiB). Insert-only.
+ */
+export interface StoredReport {
+  readonly id: string;
+  readonly worldId: string;
+  readonly scenarioResultId: string;
+  /** Epoch milliseconds supplied by the caller. */
+  readonly createdAt: number;
+  readonly report: JsonObject;
+}

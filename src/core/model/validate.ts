@@ -4,6 +4,7 @@
  */
 import { err, ok, type Result } from '../result/result';
 import { validation, type ValidationError, type ValidationIssue } from '../result/errors';
+import { isJsonValue, jsonbTextBytes, RECORD_JSON_MAX_BYTES } from './jsonSize';
 import type {
   AnchorTx,
   NewProvenanceEvent,
@@ -12,6 +13,8 @@ import type {
   ReceiptUpdate,
   ScenarioPatch,
   StoredPositions,
+  StoredReport,
+  StoredScenarioResult,
   VerificationCheck,
   WorldMetadataPatch,
 } from './types';
@@ -341,5 +344,51 @@ export function validateLayoutMoves(input: unknown): Result<StoredPositions, Val
       i.add(at, 'must_be_finite_pair');
     }
   }
+  return i.result(input);
+}
+
+/** A stored result or report body: a JSON object with `format: 1`, at most 1 MiB (design 16.7). */
+function recordBody(i: Issues, o: Obj, field: 'result' | 'report'): void {
+  const body = o[field];
+  if (!isObj(body)) {
+    i.add(field, 'must_be_object');
+    return;
+  }
+  if (!isJsonValue(body)) {
+    i.add(field, 'not_json');
+    return;
+  }
+  if (body.format !== 1) i.add(`${field}.format`, 'unsupported');
+  if (jsonbTextBytes(body) > RECORD_JSON_MAX_BYTES) i.add(field, 'too_large');
+}
+
+export function validateStoredScenarioResult(
+  input: unknown,
+): Result<StoredScenarioResult, ValidationError> {
+  const i = new Issues();
+  if (!isObj(input)) {
+    i.add('scenarioResult', 'must_be_object');
+    return i.result(input);
+  }
+  text(i, input, 'id', 1, KEY_MAX);
+  text(i, input, 'worldId', 1, KEY_MAX);
+  text(i, input, 'scenarioId', 1, KEY_MAX);
+  pattern(i, input, 'datasetHash', HASH, 'invalid_hash');
+  if (!isCount(input.computedAt)) i.add('computedAt', 'invalid_number');
+  recordBody(i, input, 'result');
+  return i.result(input);
+}
+
+export function validateStoredReport(input: unknown): Result<StoredReport, ValidationError> {
+  const i = new Issues();
+  if (!isObj(input)) {
+    i.add('report', 'must_be_object');
+    return i.result(input);
+  }
+  text(i, input, 'id', 1, KEY_MAX);
+  text(i, input, 'worldId', 1, KEY_MAX);
+  text(i, input, 'scenarioResultId', 1, KEY_MAX);
+  if (!isCount(input.createdAt)) i.add('createdAt', 'invalid_number');
+  recordBody(i, input, 'report');
   return i.result(input);
 }

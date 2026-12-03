@@ -6,6 +6,8 @@
 export type ResourceKind =
   | 'world'
   | 'scenario'
+  | 'scenario_result'
+  | 'impact_report'
   | 'layout'
   | 'provenance_event'
   | 'anchor_transaction'
