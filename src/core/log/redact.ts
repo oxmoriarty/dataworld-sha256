@@ -20,14 +20,38 @@ export const MAX_LOG_STRING = 120;
 const MAX_FIELDS = 20;
 
 const SENSITIVE_KEY =
-  /token|password|passwd|passphrase|secret|salt|payload|canonical|email|mail|authoriz|cookie|credential|session|jwt|bearer|apikey|api_key|privatekey|private_key|seed|mnemonic|signature|\bkey\b|[a-z]key$|rpc|url|uri|dsn|body|otp|code_?verifier|pkce/i;
+  /pwd|refresh|authheader|auth_header|token|password|passwd|passphrase|secret|salt|payload|canonical|email|mail|authoriz|cookie|credential|session|jwt|bearer|apikey|api_key|privatekey|private_key|seed|mnemonic|signature|\bkey\b|[a-z]key$|rpc|url|uri|dsn|body|otp|code_?verifier|pkce/i;
+
+// `pass` is a key name only as a whole word or a camelCase tail, so `passed` and `bypass` stay.
+const SENSITIVE_PASS_KEY =
+  /(?:^|[_.-])pass(?:$|[_.-])|[a-z]Pass(?:$|[A-Z_.-])|(?:^|[_.-])PASS(?:$|[_.-])/;
+
+// Names that, written as `name=value` or `name: value` in free text, mark a short secret.
+const SECRET_ASSIGNMENT =
+  /\b(password|passwd|passphrase|pwd|secret|client_secret|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|private[_-]?key|mnemonic)(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&,;]+)/gi;
+// `pass` and `seed` are common words, so only `=` counts.
+const WEAK_ASSIGNMENT = /\b(pass|seed)(\s*=\s*)("[^"]*"|'[^']*'|[^\s&,;]+)/gi;
 
 // Order matters: URLs first, so an email inside a query string goes with the whole URL.
 const SCRUBBERS: readonly (readonly [RegExp, string])[] = [
   [/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, '[url]'],
   [/\bwww\.\S+/gi, '[url]'],
   [/\beyJ[\w-]{5,}\.[\w-]{5,}(?:\.[\w-]*)?/g, '[jwt]'],
+  // Authorization headers, with or without a scheme word, before the generic bearer rule.
+  [
+    /\bauthorization\s*[:=]\s*(?:(?:basic|bearer|digest|token)\s+)?\S+/gi,
+    'Authorization: [redacted]',
+  ],
   [/\bbearer\s+\S+/gi, 'Bearer [redacted]'],
+  // `Basic dXNlcjpwdw==` without a header name. The token must hold a digit, a base64 symbol or a lower-to-upper case change.
+  [
+    /\b(?:[Bb]asic|BASIC)\s+(?=[A-Za-z0-9+/]*(?:[0-9=+/]|[a-z][A-Z]))[A-Za-z0-9+/]{8,}={0,2}/g,
+    'Basic [redacted]',
+  ],
+  // Supabase API keys. The publishable key is public, but it is scrubbed all the same.
+  [/\bsb_(?:secret|publishable)_[\w-]+/gi, '[key]'],
+  // A key-looking path segment (letters and digits, 16 or more characters) in a URL without a scheme.
+  [/(?<=\/)(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{16,}(?=[/?#\s]|$)/gi, '[key]'],
   [/[^\s@<>()[\]",;:]+@[^\s@<>()[\]",;:]+\.[^\s@<>()[\]",;:]+/g, '[email]'],
   [/\b(?:0x)?[0-9a-f]{32,}\b/gi, '[hex]'],
   [/\b[\w+/=-]{32,}\b/g, '[token]'],
@@ -35,7 +59,9 @@ const SCRUBBERS: readonly (readonly [RegExp, string])[] = [
 
 /** Makes one string safe to log. */
 export function scrubString(value: string): string {
-  let out = value;
+  let out = value
+    .replace(SECRET_ASSIGNMENT, `$1$2${REDACTED}`)
+    .replace(WEAK_ASSIGNMENT, `$1$2${REDACTED}`);
   for (const [pattern, replacement] of SCRUBBERS) out = out.replace(pattern, replacement);
   // Control characters (log forging, terminal escapes) become spaces.
   // eslint-disable-next-line no-control-regex
@@ -44,7 +70,7 @@ export function scrubString(value: string): string {
 }
 
 export function isSensitiveKey(key: string): boolean {
-  return SENSITIVE_KEY.test(key);
+  return SENSITIVE_KEY.test(key) || SENSITIVE_PASS_KEY.test(key);
 }
 
 function safeValue(value: unknown): string | number | boolean | null {

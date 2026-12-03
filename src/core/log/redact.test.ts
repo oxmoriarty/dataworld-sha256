@@ -21,6 +21,18 @@ describe('scrubString', () => {
     ['hex key', `key 0x${HEX64}`, HEX64],
     ['long token', `${SECRET_KEY} here`, 'Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MA'],
     ['email in url', 'https://x.example/verify?email=a@b.co', 'a@b.co'],
+    ['password assignment', 'login failed password=hunter2 for user', 'hunter2'],
+    ['quoted password', 'login failed password: "correct horse" again', 'correct horse'],
+    ['pwd assignment', 'dsn pwd=s3cret1 host=x', 's3cret1'],
+    ['pass assignment', 'args pass=abc12 done', 'abc12'],
+    ['secret assignment', 'config secret=shh-1 loaded', 'shh-1'],
+    ['api key assignment', 'call api_key=k-123 failed', 'k-123'],
+    ['basic header', 'Authorization: Basic dXNlcjpwdw==', 'dXNlcjpwdw'],
+    ['bearer header with short token', 'authorization: bearer abc123', 'abc123'],
+    ['bare basic token', 'sent Basic dXNlcjpwdzEy now', 'dXNlcjpwdzEy'],
+    ['short secret key', 'using sb_secret_abc123 now', 'abc123'],
+    ['publishable key', 'using sb_publishable_xyz789 now', 'xyz789'],
+    ['key in a schemeless path', 'GET rpc.example/v2/Ab3dE5gH7jK9mN1p failed', 'Ab3dE5gH7jK9mN1p'],
   ])('removes a %s', (_name, input, secret) => {
     const out = scrubString(input);
     expect(out).not.toContain(secret);
@@ -29,6 +41,19 @@ describe('scrubString', () => {
 
   it('keeps plain short text', () => {
     expect(scrubString('sync paused after 3 tries')).toBe('sync paused after 3 tries');
+  });
+
+  it('keeps ordinary words that resemble secret names', () => {
+    for (const text of [
+      '3 tests passed',
+      'basic information shown',
+      'bypass enabled, seed data loaded',
+      'password reset requested',
+      'GET /api/worlds/list ok',
+      'path /app/provenance/records',
+    ]) {
+      expect(scrubString(text)).toBe(text);
+    }
   });
 
   it('truncates long strings and strips control characters', () => {
@@ -62,6 +87,31 @@ describe('sanitizeContext', () => {
     expect(status).toBe(503);
     for (const value of Object.values(rest)) expect(value).toBe(REDACTED);
     expect(Object.keys(rest)).toHaveLength(14);
+  });
+
+  it('replaces the value of the added sensitive key names', () => {
+    const out = sanitizeContext({
+      pass: 'p',
+      pwd: 'p',
+      passwd: 'p',
+      userPass: 'p',
+      authHeader: 'x',
+      authorization: 'x',
+      refresh: 'r',
+      refreshToken: 'r',
+      apiKey: 'k',
+      secret: 's',
+      privateKey: 'k',
+      mnemonic: 'm',
+      seed: 's',
+    });
+    for (const value of Object.values(out)) expect(value).toBe(REDACTED);
+    expect(Object.keys(out)).toHaveLength(13);
+  });
+
+  it('does not treat words that contain pass as sensitive', () => {
+    const out = sanitizeContext({ passed: 3, bypass: 'a', compass: 'b', passes: 2 });
+    expect(out).toEqual({ passed: 3, bypass: 'a', compass: 'b', passes: 2 });
   });
 
   it('scrubs values of ordinary keys and never walks objects', () => {

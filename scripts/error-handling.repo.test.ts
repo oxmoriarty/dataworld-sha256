@@ -2,7 +2,8 @@
  * Repository rules for error handling and logging (R-19.2 AC3, R-9.3 AC5, R-2.4 AC2).
  * Documented in `docs/error-handling.md`.
  *
- * 1. `console` is used only by the redacting logger.
+ * 1. `console` (also `window.console` and `globalThis.console`) is used only by the redacting
+ *    logger.
  * 2. No source file reads `.stack` or `componentStack`, so a stack cannot be rendered or logged.
  * 3. No JSX expression renders a caught value directly, or its `.message`/`.cause`, or
  *    `String(error)`. User-facing text comes from fixed messages on typed errors.
@@ -55,12 +56,36 @@ function where(sf: ts.SourceFile, node: ts.Node): string {
   return `${rel(sf.fileName)}:${String(line + 1)}`;
 }
 
-const isConsoleRef = (n: ts.Node): boolean =>
-  ts.isIdentifier(n) &&
-  n.text === 'console' &&
-  // `foo.console` or `{ console: x }` are not the global.
-  !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) &&
-  !(ts.isPropertyAssignment(n.parent) && n.parent.name === n);
+const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self']);
+
+const isGlobalObject = (e: ts.Expression): boolean =>
+  ts.isIdentifier(e) && GLOBAL_OBJECTS.has(e.text);
+
+const isConsoleRef = (n: ts.Node): boolean => {
+  // `window.console`, `globalThis.console` and `globalThis['console']` are the global too.
+  if (
+    ts.isPropertyAccessExpression(n) &&
+    n.name.text === 'console' &&
+    isGlobalObject(n.expression)
+  ) {
+    return true;
+  }
+  if (
+    ts.isElementAccessExpression(n) &&
+    ts.isStringLiteralLike(n.argumentExpression) &&
+    n.argumentExpression.text === 'console' &&
+    isGlobalObject(n.expression)
+  ) {
+    return true;
+  }
+  return (
+    ts.isIdentifier(n) &&
+    n.text === 'console' &&
+    // `foo.console` or `{ console: x }` are not the global.
+    !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) &&
+    !(ts.isPropertyAssignment(n.parent) && n.parent.name === n)
+  );
+};
 
 function jsxCaughtViolations(sf: ts.SourceFile): string[] {
   const found: string[] = [];
@@ -133,6 +158,24 @@ describe('error handling rules', () => {
       });
     }
     expect(found).toEqual([]);
+  });
+
+  it('the console rule flags window.console, globalThis.console and bare console (rule self-check)', () => {
+    const refs = (code: string): number => {
+      const sf = ts.createSourceFile('x.ts', code, ts.ScriptTarget.Latest, true);
+      let count = 0;
+      walk(sf, (n) => {
+        if (isConsoleRef(n)) count += 1;
+      });
+      return count;
+    };
+    expect(refs('window.console.log(1)')).toBe(1);
+    expect(refs('globalThis.console.warn(1)')).toBe(1);
+    expect(refs("globalThis['console'].error(1)")).toBe(1);
+    expect(refs('console.log(1)')).toBe(1);
+    expect(refs('const c = window.console')).toBe(1);
+    expect(refs('foo.console.log(1)')).toBe(0);
+    expect(refs('const o = { console: 1 }')).toBe(0);
   });
 
   it('the allow-listed logger really calls console (guards against a stale list)', () => {

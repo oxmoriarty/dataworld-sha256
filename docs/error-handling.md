@@ -36,12 +36,16 @@ application logging and is not shown to the user.
 
 ## Log redaction
 
-- Context keys that look sensitive (token, password, secret, salt, payload, canonical, email,
-  authorization, cookie, session, jwt, key, rpc, url, seed, mnemonic, signature, body, otp and
-  similar) log as `[redacted]` whatever the value.
-- String values are scrubbed of URLs (including RPC URLs with credentials), JWTs, bearer
-  tokens, emails, long hex (keys, hashes) and long token-like runs, control characters are
-  removed, and the result is cut to 120 characters.
+- Context keys that look sensitive (token, password, pass, pwd, passwd, secret, salt, payload,
+  canonical, email, authorization, authHeader, cookie, session, jwt, key, apiKey, privateKey,
+  refresh, refreshToken, rpc, url, seed, mnemonic, signature, body, otp and similar) log as
+  `[redacted]` whatever the value.
+- String values are scrubbed of URLs (including RPC URLs with credentials), JWTs, bearer and
+  basic authorization headers, emails, long hex (keys, hashes) and long token-like runs. Short
+  secrets in free text are scrubbed too: `password=...`, `pwd=...`, `secret=...`, `api_key=...`,
+  `Authorization: Basic ...`, `sb_secret_...`, `sb_publishable_...` (public, scrubbed anyway) and
+  key-looking path segments in URLs. Control characters are removed, and the result is cut to
+  120 characters.
 - Objects, arrays and functions are never serialized. They log as `[object]`.
 - A caught value logs as its `name` only if the name looks like an identifier.
   Messages are dropped because viem, supabase-js and PostgREST messages echo URLs, request
@@ -52,7 +56,7 @@ application logging and is not shown to the user.
 `scripts/error-handling.repo.test.ts` parses every non-test file under `src` (test, bench and
 `src/testing` files excluded) and fails on:
 
-- any `console` reference outside the allow-list (`src/adapters/log/logger.ts`; add a file only
+- any `console` reference (including `window.console` and `globalThis.console`) outside the allow-list (`src/adapters/log/logger.ts`; add a file only
   with a line in this document);
 - any `.stack` or `componentStack` read;
 - JSX that renders a `catch` variable, its `.message`/`.cause`, `String(e)` or a template
@@ -114,5 +118,5 @@ constant (`errors.ts`). No constructor accepts free text.
   unexpected throw there is not shown to the user; it ends as an unhandled rejection, which is
   now logged by name. The view stays usable. A `catch` that shows the existing fixed
   "could not be saved" text would be a behaviour change and is left to a follow-up.
-- `src/app/protected/Provenance.tsx` is a stub today. The provenance UI should render only
-  fixed messages and be covered by the view-level boundary, which already wraps it.
+- The provenance UI (`src/app/protected/Provenance.tsx` and `provenance/*`) renders only fixed
+  messages and is covered by the view-level boundary, which already wraps it.
