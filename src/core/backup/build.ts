@@ -23,6 +23,7 @@ import type {
 import { err, ok, type Result } from '../result/result';
 import { validation, type ValidationError } from '../result/errors';
 import { computeChecksum } from './checksum';
+import { MAX_ISSUES } from './limits';
 import { parseBackup } from './validate';
 import {
   BACKUP_FORMAT,
@@ -131,6 +132,12 @@ export async function buildBackup(
     })),
     provenance: input.events.map(eventOf),
   };
+  // A coordinate that cannot be written as a safe integer is named per node. Without this check
+  // the canonical JSON would refuse the whole body and the user would see a generic failure.
+  const outOfRange = Object.keys(body.layout.positions)
+    .filter((key) => !(body.layout.positions[key] ?? []).every((n) => Number.isSafeInteger(n)))
+    .map((key) => ({ field: `layout.positions[${key}]`, issue: 'out_of_range' }));
+  if (outOfRange.length > 0) return err(validation(outOfRange.slice(0, MAX_ISSUES)));
   let checksum: string;
   try {
     checksum = await computeChecksum(body, sha256);

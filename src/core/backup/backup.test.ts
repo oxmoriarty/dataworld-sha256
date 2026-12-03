@@ -115,6 +115,32 @@ describe('buildBackup', () => {
     expect(rounded.x?.[1]).toBe(3);
   });
 
+  it('names each layout position outside the safe integer range as out_of_range', async () => {
+    for (const bad of [1e300, -(2 ** 53), Number.NaN, Number.POSITIVE_INFINITY]) {
+      const input = sampleInput();
+      const r = await buildBackup(
+        { ...input, layout: { a: [1, 2], b: [bad, 0], c: [0, bad] } },
+        sha256,
+      );
+      expect(issues(r)).toEqual([
+        { field: 'layout.positions[b]', issue: 'out_of_range' },
+        { field: 'layout.positions[c]', issue: 'out_of_range' },
+      ]);
+    }
+  });
+
+  it('keeps positions at the edge of the safe range', async () => {
+    const edge = Number.MAX_SAFE_INTEGER;
+    const r = await buildBackup({ ...sampleInput(), layout: { a: [edge, -edge] } }, sha256);
+    expect(value(r).layout.positions).toEqual({ a: [edge, -edge] });
+  });
+
+  it('writes exportedAt as epoch milliseconds, as given', async () => {
+    const file = await built();
+    expect(file.exportedAt).toBe(1_800_000_000_000);
+    expect(String(file.exportedAt)).toHaveLength(13);
+  });
+
   it('is deterministic', async () => {
     expect(backupToJson(await built())).toBe(backupToJson(await built()));
   });
