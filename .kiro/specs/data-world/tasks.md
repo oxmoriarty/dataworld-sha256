@@ -177,12 +177,15 @@ Everything here is online write-through. There is no outbox until P17.5. A save 
   - Deps: P15.2, P1.4. Req: R-3.2 AC4, R-19.3 AC3, R-14.7 AC2. Done when: round-trip property tests incl. hostile strings; repository contract tests pass against a fake client; classifier table tests.
 - [ ] P16.7 Cloud world upload (online): create as `uploading`, chunked entity then relationship inserts (500 rows, adaptive halving to 25 on request-too-large), completion with counts and dataset hash, resumable by re-running.
   - Deps: P16.6, P3.4, P16.5. Req: R-14.4, R-17.1 AC3. Done when: integration test uploads a 2,000-node world; interruption then re-run test; count mismatch rejected by the database; request-too-large path tested with a fake.
+  - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 - [ ] P16.8 Cloud world read: list complete worlds, paged fetch, dataset hash verification on load.
   - Deps: P16.7. Req: R-8.5 AC2, R-14.4 AC3. Done when: world loads equal to the uploaded one; a doctored hash blocks event creation (fake, or the project with a namespaced test account).
+  - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 - [ ] P16.9 Scenario, result, report and layout repositories with Save UI (online). Layout writes use the compare-and-set merge in `core/layout` (rebase of local moves, 3 attempts) and "Restore previous layout".
   - Deps: P16.6, P7.5, P8.1, P5.6, P16.5. Req: R-6.9, R-7.5, R-4.2 AC4 to AC6, R-17.4 AC2 to AC5. Done when: saved scenario recomputes to its stored result; oversized result stores the scenario only; layout merge unit tests incl. same-node and different-node concurrency; integration test with two clients on the project (namespaced test accounts).
 - [ ] P16.10 Provenance repositories (events, transactions, verification checks) with insert-only semantics and client-side hash check on every load.
   - Deps: P16.6, P11.2. Req: R-8.9 AC1, AC3, AC4, AC6, R-14.3. Done when: integration tests: other user and key-only requests see nothing; update attempts fail; canonical JSON round-trips byte for byte.
+  - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 - [ ] P16.11 Optional original CSV retention and storage consistency: reserve metadata row, upload, mark uploaded, compensating delete on failure, SHA-256 dedupe, download, delete; "Check stored files" reconciliation (own prefix only, grace period, explicit confirmation); world deletion removes objects first.
   - Deps: P16.7, P16.5. Req: R-15.3, R-15.4, R-15.5. Done when: unit tests with a fake Storage for each classification and the grace period; `assertOwnPath` rejects foreign paths; live two-user test shows user A's check never lists or deletes user B's objects; world delete leaves a reported orphan when removal is forced to fail.
 - [ ] P16.12 World switcher with cloud worlds, "Save a copy of the sample to my account", rename, delete world (with provenance retention warning).
@@ -272,22 +275,22 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 
 ## P9. Solidity provenance contract (M11, parallel stream)
 
-- [ ] P9.1 Verify against official docs and a throwaway local check: Hardhat 3.23 with `hardhat-toolbox-viem` 5.0.7 workflow (compile, test runner choice, Ignition, keystore, verify plugin), a supported Solidity version, and Base Sepolia parameters (chain id, public RPC, explorer, faucet pointers) from Base documentation. Record sources and versions in `design.md` section 10.2.
+- [x] P9.1 Verify against official docs and a throwaway local check: Hardhat 3.23 with `hardhat-toolbox-viem` 5.0.7 workflow (compile, test runner choice, Ignition, keystore, verify plugin), a supported Solidity version, and Base Sepolia parameters (chain id, public RPC, explorer, faucet pointers) from Base documentation. Record sources and versions in `design.md` section 10.2.
   - Deps: P1.1. Req: R-11.1 AC3, R-11.3 AC2. Done when: documented list of verified facts and any deviations; no secrets involved.
-- [ ] P9.2 Contracts workspace and `ProvenanceRegistry`.
+- [x] P9.2 Contracts workspace and `ProvenanceRegistry`.
   - Deps: P9.1. Req: R-11.1.
-- [ ] P9.3 Contract tests: success and event args, duplicate revert, cross-sender independence, front-run scenario, zero hash, ETH rejection, timestamp, unknown `getAnchor`, gas report, OP-type simulated network.
+- [x] P9.3 Contract tests: success and event args, duplicate revert, cross-sender independence, front-run scenario, zero hash, ETH rejection, timestamp, unknown `getAnchor`, gas report, OP-type simulated network.
   - Deps: P9.2. Req: R-11.1 AC1, AC2, AC5, AC6. Done when: all pass locally.
-- [ ] P9.4 Static analysis (Slither or equivalent) and review notes.
+- [x] P9.4 Static analysis (Slither or equivalent) and review notes.
   - Deps: P9.2. Req: R-11.1 AC4. Done when: report committed; no unresolved high/medium.
-- [ ] P9.5 Typed ABI export.
+- [x] P9.5 Typed ABI export.
   - Deps: P9.3. Done when: `encodeFunctionData` test asserts calldata is 4 + 32 bytes.
 
 ## P10. Base Sepolia deployment, user-controlled (M11)
 
 - [ ] P10.1 **[USER]** Choose deployment method (Hardhat keystore or Ledger or another wallet-based route) and obtain Base Sepolia test ETH. No secrets are shared with me.
   - Deps: P9.5.
-- [ ] P10.2 Ignition module, `hardhat.config` network entry using `configVariable`, step-by-step deployment instructions, and a read-only deployment verification script (checks tx, receipt, chain id, code at address, runtime bytecode match).
+- [x] P10.2 Ignition module, `hardhat.config` network entry using `configVariable`, step-by-step deployment instructions, and a read-only deployment verification script (checks tx, receipt, chain id, code at address, runtime bytecode match).
   - Deps: P10.1. Req: R-11.2 AC1, AC2. Done when: dry run on a local simulated network passes; verification script tested against a local deployment; scan shows no secrets.
 - [ ] P10.3 **[USER]** Run the deployment on Base Sepolia and give me the contract address and transaction hash.
   - Deps: P10.2.
@@ -306,13 +309,13 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
   - Deps: P2.1. Req: R-8.2. Done when: key-order property test; NFC/NFD; float/NaN rejection; fixed vectors; the envelope contains no Supabase identifiers, names or emails.
 - [x] P11.2 Event types, payload builders for the three types, salt generation, injected keccak, dataset hash.
   - Deps: P11.1, P7.1, P3.4. Req: R-8.1, R-8.3, R-8.4, R-8.5 AC1. Done when: same data with different salts gives different hashes; cross-check against a second Keccak implementation; equal dataset hash from both import modes; hashing works with no wallet and no network.
-- [ ] P11.3 Status derivation (pure) over events, transactions, verification checks, including restored-fact capping.
+- [x] P11.3 Status derivation (pure) over events, transactions, verification checks, including restored-fact capping.
   - Deps: P11.2. Req: R-8.7, R-18.4 AC2. Done when: exhaustive table test; "Verified" text gating test; no path renders a transaction hash or result not read from the wallet, RPC or contract.
 - [ ] P11.4 Provenance UI (protected): create event for an entity, report or dataset without a wallet; payload viewer; status chips; salt warning; save through `ProvenanceRepository` (direct in stage 2, outbox from stage 3); verification bundle export with warning.
   - Deps: P11.3, P8.1, P6.2, P16.10. Req: R-7.4, R-8.1 AC1, R-8.4 AC3, R-8.9 AC1, R-10.3 AC3 and AC4, R-5.3 AC2. Done when: event saved and shown as `local`; bundle contains no Supabase identifiers or names; creating records works with no wallet provider present.
-- [ ] P11.5 Chain config, public client, read helpers (`getCode`, `getAnchor`), typed errors.
+- [x] P11.5 Chain config, public client, read helpers (`getCode`, `getAnchor`), typed errors.
   - Deps: P9.5. Req: R-8.8, R-9.3 AC3. Done when: mocked-client tests for each error; unset address disables anchoring with the right message.
-- [ ] P11.6 Wallet module: EIP-6963 discovery on user action with `window.ethereum` fallback, provider picker, connect (`eth_requestAccounts` only), chain check, switch or add chain, listeners, disconnect (with optional permission revocation where supported), switch wallet, in-memory state, reset hook for logout and user switch.
+- [x] P11.6 Wallet module: EIP-6963 discovery on user action with `window.ethereum` fallback, provider picker, connect (`eth_requestAccounts` only), chain check, switch or add chain, listeners, disconnect (with optional permission revocation where supported), switch wallet, in-memory state, reset hook for logout and user switch.
   - Deps: P11.5, P15.3. Req: R-9.1, R-9.2, R-9.5 AC4 and AC6. Done when: mocked provider tests for no wallet, several wallets, connect, wrong network, 4902 add flow, account and chain change, disconnect, reload returns to disconnected, state reset on logout; revoke-permissions support recorded; no code path stores an address against an account.
 - [ ] P11.7 Anchor pipeline with persist-before-sign: precheck, simulate, pre-sign confirmation, write, persist transaction fact (outbox fallback), receipt wait, resume after reload.
   - Deps: P11.3, P11.6, P16.10, P17.6. Req: R-8.6, R-8.9 AC2, AC7, R-9.3, R-9.4. Done when: mocked tests: wallet never asked to sign before the event is saved; rejection 4001; insufficient funds; simulate revert; tx revert; timeout; wallet disconnect; account change; reload resume; Supabase failure after broadcast puts the hash in the outbox and the UI; calldata is exactly selector plus one 32-byte argument.
@@ -325,11 +328,11 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 
 ## P12. Event integrity verification (M12)
 
-- [ ] P12.1 `verifyEvent` (recompute, chain/contract check, `getAnchor`, compare) returning a discriminated result.
+- [x] P12.1 `verifyEvent` (recompute, chain/contract check, `getAnchor`, compare) returning a discriminated result.
   - Deps: P11.2, P11.5. Req: R-10.1 AC1 to AC5. Done when: mocked tests for match, tamper mismatch, not found, wrong chain, wrong contract, RPC error.
 - [ ] P12.2 Verification UI for own events with meaning text (including "does not prove the event happened"); writes `verification_checks`; "Verified" gating.
   - Deps: P12.1, P11.4. Req: R-8.7 AC2 to AC4 and AC7, R-10.1 AC7, R-10.2. Done when: static check for "Verified"; offline shows disabled reason.
-- [ ] P12.3 Standalone verifier at `/app/verify` (protected): import a verification bundle and verify with no Supabase data request. The module has no cloud repository import.
+- [x] P12.3 Standalone verifier at `/app/verify` (protected): import a verification bundle and verify with no Supabase data request. The module has no cloud repository import.
   - Deps: P12.1, P15.4. Req: R-10.1 AC6, R-10.3 AC1, AC2 and AC5, R-13.2. Done when: tampered bundle gives mismatch; wrong chain rejected; unauthenticated visit redirects to login; Playwright run with the Supabase data endpoints blocked while logged in verifies a bundle and records zero data requests; a bundle from another account verifies.
 - [ ] P12.4 Live verification against the deployed contract: own event, after reload, imported bundle on a fresh browser profile using a different account.
   - Deps: P12.3, P11.10. Done when: real hashes and results recorded.
