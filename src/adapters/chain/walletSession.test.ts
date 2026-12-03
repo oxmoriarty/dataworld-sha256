@@ -272,6 +272,56 @@ describe('provider events', () => {
     expect(state()).toMatchObject({ status: 'connected', address: other });
   });
 
+  it('an accountsChanged during eth_chainId is not lost', async () => {
+    const other = '0x1111111111111111111111111111111111111111';
+    const s = setup();
+    const p: MockProvider = new MockProvider({
+      handlers: {
+        eth_chainId: () => {
+          p.emit('accountsChanged', [other]);
+          return '0x14a34';
+        },
+      },
+    });
+    const result = await s.session.connect(wallet(p));
+    expect(result.ok).toBe(true);
+    expect(s.state()).toMatchObject({ status: 'connected', address: other });
+  });
+
+  it('an accountsChanged with no accounts during eth_chainId disconnects', async () => {
+    const s = setup();
+    const p: MockProvider = new MockProvider({
+      handlers: {
+        eth_chainId: () => {
+          p.emit('accountsChanged', []);
+          return '0x14a34';
+        },
+      },
+    });
+    const result = await s.session.connect(wallet(p));
+    expect(result).toMatchObject({ ok: false, error: { code: 'no_account' } });
+    expect(s.state()).toEqual({ status: 'disconnected' });
+  });
+
+  it('an accountsChanged during the network switch keeps the new address', async () => {
+    const other = '0x1111111111111111111111111111111111111111';
+    const s = setup();
+    const p: MockProvider = new MockProvider({
+      chainId: '0x1',
+      handlers: {
+        wallet_switchEthereumChain: () => {
+          p.emit('accountsChanged', [other]);
+          p.chainId = BASE_SEPOLIA_CHAIN_ID_HEX;
+          return null;
+        },
+      },
+    });
+    await s.session.connect(wallet(p));
+    const result = await s.session.ensureBaseSepolia();
+    expect(result.ok).toBe(true);
+    expect(s.state()).toMatchObject({ status: 'connected', address: other, chainId: 84532 });
+  });
+
   it('accountsChanged with no accounts disconnects and removes listeners', async () => {
     const { provider, state } = await connected();
     provider.emit('accountsChanged', []);

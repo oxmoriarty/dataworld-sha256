@@ -153,6 +153,9 @@ export function createWalletSession(deps: WalletSessionDeps): WalletSession {
   let info: WalletInfo | null = null;
   let generation = 0;
   let unsubscribe: (() => void) | null = null;
+  /** Latest accountsChanged seen while connecting: an address, null for none, undefined for no event. */
+  const connecting: { accounts?: Address | null } = {};
+  const pendingAccounts = (): Address | null | undefined => connecting.accounts;
 
   const env = (): DiscoveryEnv | null =>
     deps.discoveryEnv ?? (typeof window === 'undefined' ? null : window);
@@ -182,11 +185,15 @@ export function createWalletSession(deps: WalletSessionDeps): WalletSession {
     const onAccounts = (accounts: unknown): void => {
       if (!live()) return;
       const next = firstAccount(accounts);
+      const s = state.getState();
+      if (s.status === 'connecting') {
+        connecting.accounts = next;
+        return;
+      }
       if (next === null) {
         teardown();
         return;
       }
-      const s = state.getState();
       if (s.status === 'connected' || s.status === 'wrong_network') {
         applyChain(next, s.chainId);
       }
@@ -218,6 +225,7 @@ export function createWalletSession(deps: WalletSessionDeps): WalletSession {
     async connect(wallet) {
       if (state.getState().status === 'connecting') return err(walletError('busy'));
       teardown();
+      delete connecting.accounts;
       const gen = generation;
       const target = wallet.provider;
       provider = target;
@@ -231,10 +239,16 @@ export function createWalletSession(deps: WalletSessionDeps): WalletSession {
           teardown();
           return err(walletError(Array.isArray(accounts) ? 'no_account' : 'bad_response'));
         }
+        // Listen before the next await so an accountsChanged during eth_chainId is not lost.
+        subscribe(target, gen);
         const chain = parseHexQuantity(await target.request({ method: 'eth_chainId' }));
         if (gen !== generation) return err(walletError('cancelled'));
-        subscribe(target, gen);
-        applyChain(address, chain);
+        const changed = pendingAccounts();
+        if (changed === null) {
+          teardown();
+          return err(walletError('no_account'));
+        }
+        applyChain(changed ?? address, chain);
         return ok(undefined);
       } catch (error) {
         if (gen !== generation) return err(walletError('cancelled'));
@@ -274,7 +288,10 @@ export function createWalletSession(deps: WalletSessionDeps): WalletSession {
         // Read the chain again: it is the wallet's answer, not an assumption that the switch worked.
         const chain = parseHexQuantity(await target.request({ method: 'eth_chainId' }));
         if (gen !== generation) return err(walletError('cancelled'));
-        applyChain(s.address, chain);
+        // The account may have changed during the awaits above; keep the latest one.
+        const latest = current();
+        if (!latest) return err(walletError('not_connected'));
+        applyChain(latest.address, chain);
         return chain === BASE_SEPOLIA_CHAIN_ID ? ok(undefined) : err(walletError('switch_failed'));
       } catch (error) {
         if (gen !== generation) return err(walletError('cancelled'));
