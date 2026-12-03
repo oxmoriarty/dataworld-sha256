@@ -6,6 +6,7 @@
  */
 import type { Keccak256 } from '../../core/events';
 import type { CloudBackend } from '../../services/cloud/CloudBackend';
+import { createNoticeSource } from './cloudNoticeSource';
 import type { CloudClient } from './cloudClient';
 import type { CloudStorage } from './cloudStorage';
 import type { CloudErrorClassification } from './classifyCloudError';
@@ -27,12 +28,20 @@ export interface CloudBackendOptions {
 
 export function createCloudBackend(options: CloudBackendOptions): CloudBackend {
   return {
-    forUser(userId) {
+    forUser(userId, session = {}) {
+      // Both the backend-wide hook and this user's hook see every failure.
+      const hooks = [options.onCloudError, session.onCloudError].filter((h) => h !== undefined);
       const shared = {
         client: options.client,
         userId,
         ...(options.isOnline ? { isOnline: options.isOnline } : {}),
-        ...(options.onCloudError ? { onCloudError: options.onCloudError } : {}),
+        ...(hooks.length > 0
+          ? {
+              onCloudError: (c: CloudErrorClassification) => {
+                for (const hook of hooks) hook(c);
+              },
+            }
+          : {}),
       };
       const repositories = createCloudRepositories({ ...shared, keccak256: options.keccak256 });
       const files = createCloudFiles({
@@ -47,6 +56,7 @@ export function createCloudBackend(options: CloudBackendOptions): CloudBackend {
           worlds: repositories.worlds,
           sourceFiles: files.sourceFiles,
           storedFiles: files.storedFiles,
+          notices: createNoticeSource(shared),
         },
       };
     },

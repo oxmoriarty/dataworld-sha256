@@ -175,14 +175,14 @@ export function createFakeCloudBackend(options: FakeCloudBackendOptions = {}): {
   const backend = options.backend ?? createFakeSupabase(now ? { now } : {});
   const storage = options.storage ?? createFakeStorage(backend, now ? { now } : {});
   const cloud: CloudBackend = {
-    forUser: (userId) =>
+    forUser: (userId, session) =>
       createCloudBackend({
         client: backend.client(userId),
         storage: storage.storage(userId),
         keccak256: viemKeccak256,
         ...(options.onCloudError ? { onCloudError: options.onCloudError } : {}),
         ...(options.sha256 ? { sha256: options.sha256 } : {}),
-      }).forUser(userId),
+      }).forUser(userId, session),
   };
   return { cloud, backend, storage };
 }

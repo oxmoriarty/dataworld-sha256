@@ -4,6 +4,7 @@ import { Link } from '../router/Link';
 import { useLocation } from '../router/history';
 import { LogoutControls } from '../auth/LogoutControls';
 import { appNav } from './nav';
+import { CloudNotices } from './CloudNotices';
 import { SessionBanner } from './SessionBanner';
 
 export type ShellVariant = 'public' | 'app';
@@ -71,6 +72,7 @@ export function Header({ variant }: { variant: ShellVariant }) {
       {variant === 'app' && (
         <div className="bg-surface-subtle text-fg">
           <SessionBanner />
+          <CloudNotices />
         </div>
       )}
     </header>

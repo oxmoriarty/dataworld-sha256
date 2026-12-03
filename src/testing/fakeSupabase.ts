@@ -853,6 +853,8 @@ export interface FailureSpec {
   readonly operation?: Operation;
   /** How many matching requests fail. Default 1. */
   readonly times?: number;
+  /** How many matching requests succeed first (so a failure can hit the second chunk). Default 0. */
+  readonly after?: number;
   readonly status: number;
   readonly error: CloudError;
   /**
@@ -933,7 +935,7 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
   const unordered = options.unorderedOrder ?? 'insertion';
   let store: Store = new Map(TABLES.map((t) => [t.name, new Map<string, Row>()]));
   let lastMicros = 0n;
-  const failures: { spec: FailureSpec; left: number }[] = [];
+  const failures: { spec: FailureSpec; left: number; skip: number }[] = [];
   const calls: FakeCall[] = [];
 
   const nowMicros = (): bigint => {
@@ -1446,7 +1448,9 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
         status: 413,
       };
     }
-    if (injected) {
+    if (injected && injected.skip > 0) {
+      injected.skip -= 1; // this request is let through
+    } else if (injected) {
       injected.left -= 1;
       if (injected.spec.commit === true && !plan.deferred) {
         // The write happens; only the answer is lost.
@@ -1636,7 +1640,7 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
     }),
     rows: (table) => [...tableRows(table).values()],
     failNext: (spec) => {
-      failures.push({ spec, left: spec.times ?? 1 });
+      failures.push({ spec, left: spec.times ?? 1, skip: spec.after ?? 0 });
     },
     tamper: (table, where, change) => {
       const rows = tableRows(table);

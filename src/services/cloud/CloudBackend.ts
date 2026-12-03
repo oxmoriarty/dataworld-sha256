@@ -4,6 +4,7 @@
  * from the in-repo fakes. The app receives a `CloudBackend` only when cloud worlds are switched
  * on (`docs/cloud-mode.md`).
  */
+import type { CapacityKind } from '../capacity/capacityMessage';
 import type { RepositorySet } from '../repositories';
 import type { CloudServices } from './CloudServices';
 
@@ -12,7 +13,19 @@ export interface CloudSession {
   readonly services: CloudServices;
 }
 
+/** The part of an error classification the app reads (the adapter's classification fits it). */
+export interface CloudFailureReport {
+  readonly class: string;
+  /** Set when `class` is `capacity`: out of space, or another restriction. */
+  readonly capacityKind?: CapacityKind;
+}
+
+export interface CloudSessionOptions {
+  /** Sees the classification of every failed cloud call of this user (capacity, auth, unavailable). */
+  readonly onCloudError?: (classification: CloudFailureReport) => void;
+}
+
 export interface CloudBackend {
   /** Bound to this user: every path and row it reads must carry this id. */
-  forUser(userId: string): CloudSession;
+  forUser(userId: string, options?: CloudSessionOptions): CloudSession;
 }

@@ -17,7 +17,8 @@ export type RowTable =
   | 'anchor_transactions'
   | 'verification_checks'
   | 'source_files'
-  | 'world_backups';
+  | 'world_backups'
+  | 'app_notices';
 
 export type RowIssueReason =
   | 'missing'

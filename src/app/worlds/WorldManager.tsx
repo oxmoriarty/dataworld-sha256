@@ -3,7 +3,7 @@ import type { WorldSummary } from '../../core/model/types';
 import { deleteWorldWithFiles } from '../../services/storage/worldDeletion';
 import { isSessionOnlyWorld } from '../../services/worlds/sessionOverlay';
 import { saveSampleCopy } from '../../services/worlds/saveSampleCopy';
-import { useStoreSelector, worldActions, type ProtectedStores } from '../../state';
+import { capacityActions, useStoreSelector, worldActions, type ProtectedStores } from '../../state';
 import { secondaryButtonClass } from '../public/FormField';
 import { LocationBadge, SyntheticLabel } from './LocationBadge';
 
@@ -137,6 +137,8 @@ function DeleteConfirm({
       }
       worldActions.removeWorld(stores.world, summary.id);
       const r = result.value;
+      // A removal the platform refused because it is full is reported, so the banner says why.
+      if (r.capacity) capacityActions.report(stores.capacity, 'space', { deletion: true });
       const notes: string[] = [`“${summary.name}” was deleted.`];
       if (r.orphans.length > 0 || r.listingFailed) {
         notes.push(

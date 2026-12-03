@@ -32,6 +32,7 @@ describe('the cloud worlds switch', () => {
     expect(backend).not.toBeNull();
     const session = backend?.forUser('11111111-1111-4111-8111-111111111111');
     expect(Object.keys(session?.services ?? {}).sort()).toEqual([
+      'notices',
       'sourceFiles',
       'storedFiles',
       'worlds',

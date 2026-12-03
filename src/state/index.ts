@@ -1,3 +1,4 @@
+export * from './capacity';
 export * from './provenance';
 export * from './protectedStores';
 export * from './scenario';

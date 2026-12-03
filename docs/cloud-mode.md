@@ -45,6 +45,9 @@ stage 2 ships with this switch on, or waits for the local-first sync stages, is 
   and (for the sample) "Save a copy to my account". Deleting a world states that provenance events
   are kept and stay listed with no world.
 - Account, Data and storage: "Check stored files".
+- Header: a capacity notice when the platform refuses a write as full or restricted, and the
+  administrator's `app_notices` banner. Both are described in the README runbook and in
+  [capacity-signals.md](capacity-signals.md).
 
 ## Files
 

@@ -2,13 +2,12 @@
  * Fixed wording for file storage outcomes. No server text is shown. A limit is named as a
  * technical safeguard or a platform limit, never as a "quota" or an "allowance" (R-14.5 AC3).
  */
+import { capacityMessage } from '../capacity/capacityMessage';
 import type { FileFailure, RetainResult } from './types';
 
 /** Why a file call failed, in one sentence. */
 export function describeFileFailure(failure: FileFailure): string {
-  if (failure.capacity) {
-    return 'The cloud storage for this app is full, so nothing more can be stored until space is freed.';
-  }
+  if (failure.capacity) return capacityMessage({ kind: failure.capacityKind ?? 'space' }).text;
   if (failure.tooLarge) {
     return 'The file is larger than the 10 MB technical safeguard for kept CSV files.';
   }

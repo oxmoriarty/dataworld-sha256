@@ -34,6 +34,8 @@ export interface FileFailure {
   readonly error: AppError;
   /** The platform reported it is full (design 5.10). The caller shows the capacity message. */
   readonly capacity: boolean;
+  /** Set with `capacity`: whether the platform is out of space or under another restriction. */
+  readonly capacityKind?: 'space' | 'service';
   /** The file or request is larger than a platform or bucket limit. */
   readonly tooLarge: boolean;
 }

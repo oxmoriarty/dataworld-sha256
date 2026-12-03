@@ -10,7 +10,8 @@ export type ResourceKind =
   | 'provenance_event'
   | 'anchor_transaction'
   | 'verification_check'
-  | 'stored_file';
+  | 'stored_file'
+  | 'notice';
 
 export type ConflictReason = 'already_exists' | 'revision_mismatch' | 'invalid_transition';
 

@@ -20,6 +20,7 @@ interface Row {
   readonly class: CloudErrorClass;
   readonly reason: CloudErrorReason;
   readonly capacitySignal?: string;
+  readonly capacityKind?: 'space' | 'service';
 }
 
 const networkTypeError = Object.assign(new TypeError('Failed to fetch'), {});
@@ -310,6 +311,7 @@ const TABLE: readonly Row[] = [
     class: 'capacity',
     reason: 'capacity_signal',
     capacitySignal: 'db_read_only_sqlstate',
+    capacityKind: 'space',
   },
   {
     name: 'capacity: read-only message without code',
@@ -333,21 +335,35 @@ const TABLE: readonly Row[] = [
     capacitySignal: 'db_no_space_message',
   },
   {
-    name: 'capacity: fair use 402 from PostgREST',
+    name: 'capacity: unnamed 402 restriction from PostgREST',
     ...pg('', 'x', 402),
     class: 'capacity',
     reason: 'capacity_signal',
-    capacitySignal: 'fair_use_http_402',
+    capacitySignal: 'restriction_http_402',
+    capacityKind: 'service',
   },
   {
-    name: 'capacity: storage 402',
+    name: 'capacity: Storage 402',
     input: { name: 'StorageApiError', message: 'x', status: 402, statusCode: '402' },
     class: 'capacity',
     reason: 'capacity_signal',
-    capacitySignal: 'storage_over_quota_http_402',
+    capacitySignal: 'storage_http_402',
+    capacityKind: 'space',
   },
   {
-    name: 'capacity: storage quota code',
+    name: 'capacity: 402 that names the storage quota in its text',
+    ...pg(
+      '',
+      'Service for this project is restricted due to the following violations: exceed_storage_size_quota. Please reach out to support.',
+      402,
+    ),
+    class: 'capacity',
+    reason: 'capacity_signal',
+    capacitySignal: 'quota_storage_size',
+    capacityKind: 'space',
+  },
+  {
+    name: 'capacity: Storage quota code in the code field',
     input: {
       name: 'StorageApiError',
       message: 'x',
@@ -357,7 +373,61 @@ const TABLE: readonly Row[] = [
     },
     class: 'capacity',
     reason: 'capacity_signal',
-    capacitySignal: 'storage_quota_code',
+    capacitySignal: 'quota_storage_size',
+    capacityKind: 'space',
+  },
+  {
+    name: 'capacity: 402 that names the database size quota',
+    ...pg('', 'restricted: exceed_db_size_quota', 402),
+    class: 'capacity',
+    reason: 'capacity_signal',
+    capacitySignal: 'quota_db_size',
+    capacityKind: 'space',
+  },
+  {
+    name: 'capacity: 402 for egress (bandwidth, not space)',
+    ...pg('', 'restricted: exceed_egress_quota', 402),
+    class: 'capacity',
+    reason: 'capacity_signal',
+    capacitySignal: 'quota_egress',
+    capacityKind: 'service',
+  },
+  {
+    name: 'capacity: 402 for an overdue payment',
+    ...pg('', 'restricted: overdue_payment', 402),
+    class: 'capacity',
+    reason: 'capacity_signal',
+    capacitySignal: 'quota_other',
+    capacityKind: 'service',
+  },
+  {
+    name: 'capacity: 402 for another exceeded quota',
+    ...pg('', 'restricted: exceed_realtime_peak_connections_quota', 402),
+    class: 'capacity',
+    reason: 'capacity_signal',
+    capacitySignal: 'quota_other',
+    capacityKind: 'service',
+  },
+  {
+    name: 'capacity: an Auth call answered 402',
+    input: { name: 'AuthApiError', message: 'restricted', status: 402 },
+    class: 'capacity',
+    reason: 'capacity_signal',
+    capacitySignal: 'restriction_http_402',
+    capacityKind: 'service',
+  },
+  // platform codes 540 and 544 (documented)
+  {
+    name: 'HTTP 540 project paused',
+    ...pg('', 'x', 540),
+    class: 'cloud_unavailable',
+    reason: 'unreachable',
+  },
+  {
+    name: 'HTTP 544 API gateway timeout',
+    ...pg('', 'x', 544),
+    class: 'transient',
+    reason: 'timeout',
   },
   // permanent
   {
@@ -482,7 +552,11 @@ describe('classifyCloudError table', () => {
     const c = classifyCloudError(row.input, row.ctx);
     expect({ class: c.class, reason: c.reason }).toEqual({ class: row.class, reason: row.reason });
     if (row.capacitySignal !== undefined) expect(c.capacitySignal).toBe(row.capacitySignal);
-    if (c.class !== 'capacity') expect(c.capacitySignal).toBeUndefined();
+    if (row.capacityKind !== undefined) expect(c.capacityKind).toBe(row.capacityKind);
+    if (c.class !== 'capacity') {
+      expect(c.capacitySignal).toBeUndefined();
+      expect(c.capacityKind).toBeUndefined();
+    }
   });
 
   it('covers every class of design 5.5 and every row of the capacity table', () => {
@@ -526,12 +600,13 @@ describe('classifyCloudError table', () => {
   });
 });
 
-describe('the provisional capacity table', () => {
-  it('marks every row unverified until P16.13 and gives a source', () => {
-    expect(CAPACITY_SIGNALS.length).toBeGreaterThanOrEqual(6);
+describe('the capacity table', () => {
+  it('records for every row that no real response was recorded, and gives a source', () => {
+    expect(CAPACITY_SIGNALS.length).toBeGreaterThanOrEqual(10);
     for (const s of CAPACITY_SIGNALS) {
-      expect(s.verification).toBe('unverified until P16.13');
+      expect(s.shape).toBe('not_recorded');
       expect(['documented', 'secondary', 'assumed']).toContain(s.basis);
+      expect(['space', 'service']).toContain(s.kind);
       if (s.basis === 'assumed') expect(s.source).toBe('assumed');
       else expect(s.source).toMatch(/^https:\/\//);
       expect(
@@ -544,27 +619,24 @@ describe('the provisional capacity table', () => {
 
   it('keeps the unofficial and guessed rows labelled as such', () => {
     const byId = new Map(CAPACITY_SIGNALS.map((s) => [s.id, s]));
-    expect(byId.get('storage_over_quota_http_402')?.basis).toBe('secondary');
+    expect(byId.get('storage_http_402')?.basis).toBe('secondary');
     expect(byId.get('db_no_space_message')?.basis).toBe('assumed');
-    expect(byId.get('storage_quota_code')?.basis).toBe('assumed');
     expect(byId.get('db_read_only_sqlstate')?.basis).toBe('documented');
+    expect(byId.get('db_disk_full_sqlstate')?.basis).toBe('documented');
+    expect(byId.get('quota_storage_size')?.basis).toBe('documented');
+    expect(byId.get('restriction_http_402')?.basis).toBe('documented');
   });
 
   it('does not treat a Storage-only signal as a database one, or the reverse', () => {
     const plain402 = classifyCloudError({ message: 'x' }, { status: 402 });
-    expect(plain402.capacitySignal).toBe('fair_use_http_402');
+    expect(plain402.capacitySignal).toBe('restriction_http_402');
     const storage402 = classifyCloudError({
       name: 'StorageApiError',
       status: 402,
       statusCode: '402',
       message: 'x',
     });
-    expect(storage402.capacitySignal).toBe('storage_over_quota_http_402');
-    // A Storage-only code on a database-shaped error is not a capacity signal.
-    expect(
-      classifyCloudError({ code: 'exceed_storage_size_quota', message: 'x' }, { status: 400 })
-        .class,
-    ).toBe('permanent');
+    expect(storage402.capacitySignal).toBe('storage_http_402');
     // The database SQLSTATE is not a Storage signal.
     const storage25006 = classifyCloudError({
       name: 'StorageApiError',
@@ -574,6 +646,48 @@ describe('the provisional capacity table', () => {
       message: 'x',
     });
     expect(storage25006.class).not.toBe('capacity');
+  });
+
+  it('does not read a user value echoed in a constraint message as a platform limit', () => {
+    // PostgreSQL echoes the offending key into the details of a unique violation.
+    const echoed = classifyCloudError(
+      {
+        code: '23505',
+        message: 'duplicate key value violates unique constraint "entities_pkey"',
+        details: 'Key (world_id, key)=(w, exceed_db_size_quota) already exists.',
+        hint: '',
+      },
+      { status: 409 },
+    );
+    expect(echoed.class).toBe('permanent');
+    const readOnlyText = classifyCloudError(
+      {
+        code: '23514',
+        message: 'x',
+        details: 'Failing row contains (cannot execute INSERT in a read-only transaction).',
+        hint: '',
+      },
+      { status: 400 },
+    );
+    expect(readOnlyText.class).toBe('permanent');
+    // A quota name in a message counts only on a 402.
+    expect(classifyCloudError({ message: 'exceed_db_size_quota' }, { status: 400 }).class).toBe(
+      'permanent',
+    );
+    expect(classifyCloudError({ message: 'exceed_db_size_quota' }, { status: 402 }).class).toBe(
+      'capacity',
+    );
+  });
+
+  it('keeps a capacity answer apart from a paused project and from a timeout', () => {
+    expect(classifyCloudError(pg('', 'x', 540).input, { status: 540 }).class).toBe(
+      'cloud_unavailable',
+    );
+    expect(classifyCloudError(pg('', 'x', 544).input, { status: 544 }).class).toBe('transient');
+    // A full disk that stops Postgres is indistinguishable from an unreachable project.
+    expect(classifyCloudError(pg('PGRST000', 'x', 503).input, { status: 503 }).class).toBe(
+      'cloud_unavailable',
+    );
   });
 
   it('is distinct from permanent and transient (R-14.7 AC2)', () => {

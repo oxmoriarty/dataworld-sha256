@@ -77,6 +77,7 @@ export const RESOURCE_OF_TABLE: Record<RowTable, ResourceKind> = {
   verification_checks: 'verification_check',
   source_files: 'stored_file',
   world_backups: 'stored_file',
+  app_notices: 'notice',
 };
 
 export function createCtx(options: CloudRepositoryOptions): Ctx {

@@ -4,10 +4,11 @@ import type { CloudServices } from '../services/cloud/CloudServices';
 import { createSessionOverlayRepositories } from '../services/worlds/sessionOverlay';
 import type { LocalDataService } from '../services/localData';
 import type { RepositorySet } from '../services/repositories';
+import { createCapacityStore, capacityActions, type CapacityState } from './capacity';
 import { createProvenanceStore } from './provenance';
 import { createScenarioStore } from './scenario';
 import { sessionUserId, type SessionState } from './session';
-import type { Listener, ReadableStore } from './store';
+import type { Listener, ReadableStore, Store } from './store';
 import { createSyncStore } from './sync';
 import { createViewStore } from './view';
 import { createWalletStore } from './wallet';
@@ -27,6 +28,8 @@ export interface ProtectedStores {
   readonly cloud: CloudServices | null;
   /** Lists the cloud worlds again into the world store. `null` unless cloud worlds are on. */
   readonly reloadCloudWorlds: (() => Promise<boolean>) | null;
+  /** Whether the shared platform refused a write as full or restricted (R-14.7). Inert unless cloud worlds are on. */
+  readonly capacity: Store<CapacityState>;
   readonly world: ReturnType<typeof createWorldStore>;
   readonly scenario: ReturnType<typeof createScenarioStore>;
   readonly view: ReturnType<typeof createViewStore>;
@@ -41,9 +44,15 @@ export function createProtectedStores(
   userId: string,
   repositories: RepositorySet = createInMemoryRepositories(),
   onDestroy?: () => void,
-  cloud: CloudServices | null = null,
-  reloadCloudWorlds: (() => Promise<boolean>) | null = null,
+  extras: {
+    readonly cloud?: CloudServices;
+    readonly reloadCloudWorlds?: () => Promise<boolean>;
+    readonly capacity?: Store<CapacityState>;
+  } = {},
 ): ProtectedStores {
+  const cloud = extras.cloud ?? null;
+  const reloadCloudWorlds = extras.reloadCloudWorlds ?? null;
+  const capacity = extras.capacity ?? createCapacityStore();
   const world = createWorldStore();
   const scenario = createScenarioStore();
   const view = createViewStore();
@@ -57,12 +66,14 @@ export function createProtectedStores(
     provenance,
     wallet,
     sync,
+    capacity,
   ];
   return {
     userId,
     repositories,
     cloud,
     reloadCloudWorlds,
+    capacity,
     world,
     scenario,
     view,
@@ -106,7 +117,14 @@ export function createPersistentStores(
  * Nothing is kept on this device and nothing is queued: a failed save is reported to the caller.
  */
 export function createCloudStores(userId: string, backend: CloudBackend): ProtectedStores {
-  const cloud = backend.forUser(userId);
+  const capacity = createCapacityStore();
+  const cloud = backend.forUser(userId, {
+    onCloudError: (classification) => {
+      if (classification.class === 'capacity') {
+        capacityActions.report(capacity, classification.capacityKind ?? 'service');
+      }
+    },
+  });
   const repositories = createSessionOverlayRepositories(
     createInMemoryRepositories(),
     cloud.repositories,
@@ -129,7 +147,11 @@ export function createCloudStores(userId: string, backend: CloudBackend): Protec
     worldActions.setStatus(target.world, 'ready');
     return true;
   };
-  stores = createProtectedStores(userId, repositories, undefined, cloud.services, reload);
+  stores = createProtectedStores(userId, repositories, undefined, {
+    cloud: cloud.services,
+    reloadCloudWorlds: reload,
+    capacity,
+  });
   void reload();
   return stores;
 }

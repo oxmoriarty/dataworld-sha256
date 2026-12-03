@@ -108,6 +108,7 @@ export function failureOf(o: Extract<Outcome, { ok: false }>): FileFailure {
   return {
     error: appError(o),
     capacity: o.classification.class === 'capacity',
+    ...(o.classification.capacityKind ? { capacityKind: o.classification.capacityKind } : {}),
     tooLarge: o.classification.class === 'too_large',
   };
 }

@@ -15,7 +15,8 @@
  *   `transient`. Never treat it as an expired session.
  * - `transient`: timeout, 429, 408, other 5xx, lock and connection pressure. Back off with jitter.
  * - `auth`: 401, an expired or invalid JWT, a missing or revoked session. Pause and ask to sign in.
- * - `capacity`: a platform limit (provisional table in `capacitySignals.ts`). Hold; no tight retry.
+ * - `capacity`: a platform limit or restriction (`capacitySignals.ts`, checked against documentation in
+ *   P16.13, shapes not yet recorded: docs/capacity-signals.md). Hold; no tight retry.
  * - `too_large`: 413 or an "entity too large" answer. Halve the chunk; else report a specific error.
  * - `permanent`: RLS denial, constraint violation, invalid payload, not found, bad request.
  * - `unknown`: anything else. The caller retries a few times, then shows a failed state.
@@ -24,7 +25,7 @@
  * error yields `cloud_unavailable`): 502, 503 and 504 and unreachable-while-online are
  * `cloud_unavailable`; every other 5xx and 429 are `transient`.
  */
-import { CAPACITY_SIGNALS, type CapacitySignal } from './capacitySignals';
+import { CAPACITY_SIGNALS, type CapacityKind, type CapacitySignal } from './capacitySignals';
 
 export type CloudErrorClass =
   | 'offline'
@@ -79,6 +80,8 @@ export interface CloudErrorClassification {
   readonly code?: string;
   /** The id of the matching row of the capacity table, when the class is `capacity`. */
   readonly capacitySignal?: string;
+  /** `space`: out of room, so freeing data may help. `service`: a restriction only the administrator lifts. */
+  readonly capacityKind?: CapacityKind;
 }
 
 interface Shape {
@@ -179,20 +182,26 @@ function shapeOf(input: unknown, ctx: CloudErrorContext): Shape {
   };
 }
 
+/** PostgreSQL echoes row values into the messages of these classes, so a message there proves nothing. */
+const ECHOING_CLASSES = ['22', '23', '42'];
+
 function matchesSignal(sig: CapacitySignal, shape: Shape): boolean {
   if (sig.target === 'storage' && !shape.isStorage) return false;
   if (sig.target === 'database' && shape.isStorage) return false;
   const code = shape.code.toLowerCase();
   if (sig.status !== undefined && shape.status === sig.status) return true;
   if (sig.codes?.some((c) => c.toLowerCase() === code)) return true;
-  return sig.messagePattern?.test(shape.message) ?? false;
+  if (!sig.messagePattern) return false;
+  if (sig.messageNeedsStatus !== undefined && shape.status !== sig.messageNeedsStatus) return false;
+  if (/^[0-9a-z]{5}$/.test(code) && ECHOING_CLASSES.some((c) => code.startsWith(c))) return false;
+  return sig.messagePattern.test(shape.message);
 }
 
 function result(
   cls: CloudErrorClass,
   reason: CloudErrorReason,
   shape: Shape,
-  capacitySignal?: string,
+  capacity?: { readonly id: string; readonly kind: CapacityKind },
 ): CloudErrorClassification {
   const status = shape.status !== undefined && shape.status >= 100 ? shape.status : undefined;
   return Object.freeze({
@@ -200,7 +209,7 @@ function result(
     reason,
     ...(status === undefined ? {} : { status }),
     ...(SAFE_CODE.test(shape.code) ? { code: shape.code } : {}),
-    ...(capacitySignal === undefined ? {} : { capacitySignal }),
+    ...(capacity === undefined ? {} : { capacitySignal: capacity.id, capacityKind: capacity.kind }),
   });
 }
 
@@ -210,7 +219,7 @@ function classifyShape(shape: Shape, ctx: CloudErrorContext): CloudErrorClassifi
 
   // Capacity first: 25006, 53100 and 402 would otherwise read as a generic 4xx/5xx.
   const sig = CAPACITY_SIGNALS.find((s) => matchesSignal(s, shape));
-  if (sig) return result('capacity', 'capacity_signal', shape, sig.id);
+  if (sig) return result('capacity', 'capacity_signal', shape, { id: sig.id, kind: sig.kind });
 
   if (shape.name === 'AbortError' || shape.name === 'TimeoutError' || code === 'abort_err') {
     return result('transient', 'timeout', shape);
@@ -248,6 +257,10 @@ function classifyShape(shape: Shape, ctx: CloudErrorContext): CloudErrorClassifi
   if (status === 429 || status === 408 || RATE_CODES.has(code)) {
     return result('transient', 'rate_limited', shape);
   }
+
+  // Supabase platform codes (documented): 540 the project is paused, 544 the API gateway timed out.
+  if (status === 540) return result('cloud_unavailable', 'unreachable', shape);
+  if (status === 544) return result('transient', 'timeout', shape);
 
   if (
     status === 502 ||
