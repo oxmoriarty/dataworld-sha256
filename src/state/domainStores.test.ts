@@ -5,7 +5,7 @@ import { createScenarioStore, scenarioActions } from './scenario';
 import { createSessionStore, sessionActions, sessionUserId } from './session';
 import { createSyncStore, syncActions } from './sync';
 import { createViewStore, viewActions } from './view';
-import { createWalletStore, walletActions } from './wallet';
+import { createWalletStore, type WalletState } from './wallet';
 import { createWorldStore, worldActions } from './world';
 
 describe('session store', () => {
@@ -88,19 +88,26 @@ describe('provenance store', () => {
   });
 });
 
+const CONNECTED: WalletState = {
+  status: 'connected',
+  wallet: { id: 'w', name: 'Wallet', icon: null, rdns: null, source: 'eip6963' },
+  address: '0xabc',
+  chainId: 84532,
+};
+
 describe('wallet store', () => {
-  it('connects and disconnects', () => {
+  it('starts disconnected and reset returns to it', () => {
     const store = createWalletStore();
     expect(store.getState()).toEqual({ status: 'disconnected' });
-    walletActions.connect(store, '0xabc', 84532);
-    expect(store.getState()).toEqual({ status: 'connected', address: '0xabc', chainId: 84532 });
-    walletActions.disconnect(store);
+    store.setState(CONNECTED);
+    expect(store.getState()).toEqual(CONNECTED);
+    store.reset();
     expect(store.getState()).toEqual({ status: 'disconnected' });
   });
 
   it('reset drops the connection', () => {
     const store = createWalletStore();
-    walletActions.connect(store, '0xabc', 84532);
+    store.setState(CONNECTED);
     store.reset();
     expect(store.getState()).toEqual({ status: 'disconnected' });
   });

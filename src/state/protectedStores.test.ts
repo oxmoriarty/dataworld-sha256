@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createProtectedStores, createProtectedStoresManager } from './protectedStores';
 import { createSessionStore, sessionActions } from './session';
-import { walletActions } from './wallet';
 
 function setup() {
   const session = createSessionStore();
@@ -105,7 +104,12 @@ describe('wallet state does not outlive a session or a user', () => {
     session.setState(sessionActions.authenticated('A'));
     const bundle = manager.getSnapshot();
     if (!bundle) throw new Error('expected a bundle');
-    walletActions.connect(bundle.wallet, '0xabc', 84532);
+    bundle.wallet.setState({
+      status: 'connected',
+      wallet: { id: 'w', name: 'Wallet', icon: null, rdns: null, source: 'eip6963' },
+      address: '0xabc',
+      chainId: 84532,
+    });
     return { manager, session, wallet: bundle.wallet };
   }
 

@@ -284,6 +284,52 @@ describe('standalone verifier must not import cloud repositories', () => {
   });
 });
 
+describe('wallet and authentication modules are independent (R-9.5)', () => {
+  const auth = { 'src/services/auth/AuthService.ts': 'export const auth = 1;\n' };
+  const wallet = { 'src/adapters/chain/walletSession.ts': 'export const wallet = 1;\n' };
+
+  it('rejects a wallet module importing auth', () => {
+    const root = makeFixture(
+      baseline({
+        ...auth,
+        'src/adapters/chain/walletSession.ts':
+          "import { auth } from '../../services/auth/AuthService';\nexport const w = auth;\n",
+      }),
+    );
+    const v = checkBoundaries(root);
+    expect(rules(v)).toEqual(['wallet-auth-independence']);
+    expect(v[0]?.dependency).toBe('src/services/auth/AuthService.ts');
+  });
+
+  it('rejects the wallet store importing auth', () => {
+    const root = makeFixture(
+      baseline({
+        ...auth,
+        'src/state/wallet.ts':
+          "import { auth } from '../services/auth/AuthService';\nexport const w = auth;\n",
+      }),
+    );
+    expect(rules(checkBoundaries(root))).toEqual(['wallet-auth-independence']);
+  });
+
+  it('rejects an auth module importing the wallet', () => {
+    const root = makeFixture(
+      baseline({
+        ...wallet,
+        'src/app/auth/appSession.ts':
+          "import { wallet } from '../../adapters/chain/walletSession';\nexport const a = wallet;\n",
+      }),
+    );
+    const v = checkBoundaries(root);
+    expect(rules(v)).toEqual(['wallet-auth-independence']);
+    expect(v[0]?.file).toBe('src/app/auth/appSession.ts');
+  });
+
+  it('allows both sides to exist without importing each other', () => {
+    expect(checkBoundaries(makeFixture(baseline({ ...auth, ...wallet })))).toEqual([]);
+  });
+});
+
 describe('src/testing must not be reachable from the production entry', () => {
   const testing = { 'src/testing/authDouble.ts': 'export const double = 1;\n' };
 

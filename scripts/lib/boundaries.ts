@@ -22,6 +22,7 @@ export type RuleId =
   | 'core-network-global'
   | 'public-imports-protected'
   | 'verifier-imports-cloud'
+  | 'wallet-auth-independence'
   | 'testing-reachable-from-entry'
   | 'indexeddb-direct-use'
   | 'unresolved-import';
@@ -47,6 +48,10 @@ export interface BoundaryConfig {
   /** Files or directories (repo-relative prefixes) that make up the standalone verifier. */
   verifierPaths: string[];
   cloudDir: string;
+  /** Wallet modules (repo-relative file or directory prefixes). R-9.5 AC4, design 10.3. */
+  walletPaths: string[];
+  /** Authentication modules. Neither side may import the other directly. */
+  authPaths: string[];
   forbiddenVerifierPackagePrefixes: string[];
   testingDir: string;
   /** The single module allowed to use IndexedDB or the `idb` package (P15.4). */
@@ -73,6 +78,13 @@ export const DEFAULT_CONFIG: BoundaryConfig = {
     'src/core/verifier/',
   ],
   cloudDir: 'src/adapters/cloud',
+  walletPaths: [
+    'src/adapters/chain/wallet',
+    'src/adapters/chain/eip1193.ts',
+    'src/state/wallet.ts',
+    'src/testing/wallet/',
+  ],
+  authPaths: ['src/services/auth/', 'src/app/auth/', 'src/adapters/cloud/auth/'],
   forbiddenVerifierPackagePrefixes: ['@supabase/'],
   testingDir: 'src/testing',
   indexedDbModule: 'src/adapters/storage/guardedIndexedDb.ts',
@@ -356,6 +368,33 @@ export function checkBoundaries(
           (inIdbDir ? ` (${forbidden.join(', ')}). ` : '. ') +
           `Boundary violated: the idb package is only available under ${cfg.idbDir}/ ` +
           `and there only as \`wrap\` or type imports. Raw IndexedDB is only available through ${cfg.indexedDbModule}.`,
+      });
+    }
+  }
+
+  // 7. The wallet and authentication modules are independent: no direct import in either
+  //    direction. The wallet holds no account identity and auth holds no wallet state. (Barrel
+  //    files such as src/state/index.ts are not wallet files, so the lifecycle may still reach
+  //    the wallet store through them.)
+  const isWallet = (f: string): boolean => cfg.walletPaths.some((p) => rel(f).startsWith(p));
+  const isAuth = (f: string): boolean => cfg.authPaths.some((p) => under(rel(f), p));
+  for (const file of graph.filesUnder(cfg.srcDir)) {
+    const fromWallet = isWallet(file);
+    const fromAuth = isAuth(file);
+    if (!fromWallet && !fromAuth) continue;
+    for (const ref of graph.info(file).refs) {
+      if (!ref.resolved) continue;
+      const bad = (fromWallet && isAuth(ref.resolved)) || (fromAuth && isWallet(ref.resolved));
+      if (!bad) continue;
+      add({
+        rule: 'wallet-auth-independence',
+        file: rel(file),
+        line: ref.line,
+        dependency: rel(ref.resolved),
+        chain: [rel(file), rel(ref.resolved)],
+        message:
+          `${rel(file)}:${String(ref.line)} imports ${rel(ref.resolved)}. ` +
+          `Boundary violated: wallet modules and authentication modules must not import each other (R-9.5).`,
       });
     }
   }
