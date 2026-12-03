@@ -173,3 +173,23 @@ the client lazily, so the build and offline shell need no configuration.
   `window.__DW_E2E_AUTH__`.
 - **IndexedDB** is covered by the `indexeddb-direct-use` boundary rule above and by the guarded
   opener tests.
+
+## Known advisories
+
+`npm audit --omit=dev` reports one high-severity advisory, listed as two entries (`ws` and `viem` through it). It is deliberately not suppressed.
+
+- **GHSA-37g9-w4hg-h9qr, `ws` < 8.23.0** (CVSS 7.5, CWE-400/770): memory exhaustion by unbounded
+  automatic pong replies to ping frames. Installed: `ws` 8.21.0 via `viem` 2.58.8 (`dependencies.ws`
+  is pinned exactly, plus `isows` 1.0.7 which has `ws` as a peer).
+- **Why it does not affect the app today.** `ws` is a Node WebSocket implementation used by viem's
+  `webSocket` transport. The app has no WebSocket server, uses only viem's `keccak256`, and `ws`
+  is not in `dist/` (checked by grep, see the P11.2 report). viem is not yet in the browser bundle.
+- **Investigation (npm registry, P11.2).** Patched `ws` is 8.23.0 (8.23.1 is latest 8.x, Node >=10).
+  viem `latest` is 2.58.8, the version we pin, so no 2.x release depends on a patched `ws`. The only
+  viem without a `ws` dependency is `3.0.0-next.16` (pre-release, major, TypeScript `>=5.9.0`), which
+  conflicts with the design pin 2.58.8 (design 1.2) and with `@nomicfoundation/hardhat-toolbox-viem`
+  (peer `viem ^2.47.6`). `npm audit` offers only a downgrade to viem 0.2.1, which is unusable. An
+  npm `overrides` entry forcing `ws` 8.23.x is technically possible but replaces a dependency of a
+  package we have not tested that way, so it was not applied.
+- **Reassess** before viem is imported by anything in the browser build (P10/P11 UI wiring): check
+  for a viem 2.x release with a patched `ws`, and re-run `npm audit --omit=dev` and `scan:dist`.

@@ -304,7 +304,7 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 
 - [x] P11.1 Canonical JSON (JCS subset), integer-only guard, NFC; known-answer vectors.
   - Deps: P2.1. Req: R-8.2. Done when: key-order property test; NFC/NFD; float/NaN rejection; fixed vectors; the envelope contains no Supabase identifiers, names or emails.
-- [ ] P11.2 Event types, payload builders for the three types, salt generation, injected keccak, dataset hash.
+- [x] P11.2 Event types, payload builders for the three types, salt generation, injected keccak, dataset hash.
   - Deps: P11.1, P7.1, P3.4. Req: R-8.1, R-8.3, R-8.4, R-8.5 AC1. Done when: same data with different salts gives different hashes; cross-check against a second Keccak implementation; equal dataset hash from both import modes; hashing works with no wallet and no network.
 - [ ] P11.3 Status derivation (pure) over events, transactions, verification checks, including restored-fact capping.
   - Deps: P11.2. Req: R-8.7, R-18.4 AC2. Done when: exhaustive table test; "Verified" text gating test; no path renders a transaction hash or result not read from the wallet, RPC or contract.
