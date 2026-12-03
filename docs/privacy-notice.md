@@ -20,10 +20,9 @@ The page is linked from the registration page, from the footer of every page and
 
 ## Sentences that describe the target behaviour (sync)
 
-Cloud mode is always on (design 16.1). Until the sync stages land, saving is a write-through to
-Supabase with no copy on the device and no outbox. The rows marked "Depends on sync" below describe
-the behaviour after sync: a copy of every world on the device, changes waiting in an outbox, and the
-logout choices. Re-check them against the running app before release, and reword them if sync
+Cloud mode is always on and sync stage 3 is active (design 16.1): every world is kept on the device
+and synced to Supabase, with changes waiting in an outbox. The rows marked "Depends on sync" below
+rest on that behaviour (the device copy and the logout choices). Re-check them whenever sync
 changes.
 
 - `device-copy`
@@ -49,13 +48,13 @@ without an address. Add it to `removal-process` once the owner supplies it.
 
 ### What is stored on this device
 
-| Id                      | Statement                                                                                                                                                                                                                                                                                                | Design source               | Depends on sync |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | --------------- |
-| `device-session`        | Your login session is kept in browser storage.                                                                                                                                                                                                                                                           | 3.5.1                       | No              |
-| `device-copy`           | Data World keeps a copy of your worlds on this device, in an IndexedDB database for your user, and syncs it with Supabase. The copy holds everything you have opened, including the salts of provenance records, and it also holds changes that are waiting to be sent and imports that are in progress. | 5.1, 5.8, 16.1              | Depends on sync |
-| `device-unencrypted`    | The copy on this device is not end-to-end encrypted. Sealing it and removing it at logout keep it from other Data World users of the same browser. They do not keep it from someone who can use your browser profile or its developer tools.                                                             | 3.5.1, 5.1, 5.8, R-16.5 AC3 | No              |
-| `device-service-worker` | The service worker stores static application files so the public pages can load again without a connection. It holds no private data and does not store requests to Supabase or to the RPC host.                                                                                                         | 5.7                         | No              |
-| `device-public-assets`  | The application code and the synthetic sample CSV files are public. Anyone with the web address can download them. They contain no user data.                                                                                                                                                            | 12.6, 12.8                  | No              |
+| Id                      | Statement                                                                                                                                                                                                                                                                                                                                                                                              | Design source               | Depends on sync |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- | --------------- |
+| `device-session`        | Your login session is kept in browser storage.                                                                                                                                                                                                                                                                                                                                                         | 3.5.1                       | No              |
+| `device-copy`           | Data World keeps a copy of your worlds on this device, in an IndexedDB database for your user, and syncs it with Supabase. Each sync downloads all of your worlds, scenarios, layouts and provenance records, including the salts of provenance records, whether or not you have opened them on this device. The copy also holds changes that are waiting to be sent and imports that are in progress. | 5.1, 5.8, 16.1              | Depends on sync |
+| `device-unencrypted`    | The copy on this device is not end-to-end encrypted. Sealing it and removing it at logout keep it from other Data World users of the same browser. They do not keep it from someone who can use your browser profile or its developer tools.                                                                                                                                                           | 3.5.1, 5.1, 5.8, R-16.5 AC3 | No              |
+| `device-service-worker` | The service worker stores static application files so the public pages can load again without a connection. It holds no private data and does not store requests to Supabase or to the RPC host.                                                                                                                                                                                                       | 5.7                         | No              |
+| `device-public-assets`  | The application code and the synthetic sample CSV files are public. Anyone with the web address can download them. They contain no user data.                                                                                                                                                                                                                                                          | 12.6, 12.8                  | No              |
 
 ### What happens when you log out
 

@@ -5,9 +5,9 @@
  * Every statement names its source in the design (`source`). `docs/privacy-notice.md` repeats the
  * table and a test keeps the two in step. A statement with no source does not belong here.
  *
- * `syncDependent` marks sentences that describe the target behaviour (a copy of every world on the
- * device, synced to Supabase, design 16.1). Until the sync stages land they are not yet true of
- * the running app, so they are listed in the docs and must be re-checked before release.
+ * `syncDependent` marks sentences that rest on the sync stages (a copy of every world on the
+ * device, synced to Supabase, design 16.1). Stage 3 is active, so they describe the running app;
+ * they are listed in the docs so they are re-checked whenever sync behaviour changes.
  */
 export interface NoticeStatement {
   readonly id: string;
@@ -72,7 +72,7 @@ export const NOTICE_SECTIONS: readonly NoticeSection[] = [
       },
       {
         id: 'device-copy',
-        text: 'Data World keeps a copy of your worlds on this device, in an IndexedDB database for your user, and syncs it with Supabase. The copy holds everything you have opened, including the salts of provenance records, and it also holds changes that are waiting to be sent and imports that are in progress.',
+        text: 'Data World keeps a copy of your worlds on this device, in an IndexedDB database for your user, and syncs it with Supabase. Each sync downloads all of your worlds, scenarios, layouts and provenance records, including the salts of provenance records, whether or not you have opened them on this device. The copy also holds changes that are waiting to be sent and imports that are in progress.',
         source: '5.1, 5.8, 16.1',
         syncDependent: true,
       },
