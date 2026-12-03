@@ -15,8 +15,9 @@
  * does. `appendEvent` recomputes `keccak256(canonical_json)` and refuses (`validation`, field
  * `eventHash`) an event whose hash differs, before any request. Every event that leaves this
  * repository (`getEvent`, `listEvents`, the stored event returned by `appendEvent`) is checked the
- * same way. A mismatch is an `integrity` error and the event is never returned. `listEvents` fails
- * as a whole when any event does not verify, as it does for any row the mappers reject.
+ * same way. For `getEvent` and the stored event of `appendEvent` a mismatch is an `integrity` error
+ * and the event is never returned. `listEvents` skips an event that does not verify and lists its
+ * id in `failed` (owner decision 16.6); it still fails as a whole for a row the mappers reject.
  *
  * Reads never change a row. The only requests this repository sends to the three provenance tables
  * are inserts, the deletion of an event (with its children by cascade), reads, and the one receipt
@@ -30,9 +31,13 @@ import {
   validateVerificationCheck,
 } from '../../core/model/validate';
 import { deepEqual } from '../../core/model/immutable';
-import { hashCanonicalJson } from '../../core/events';
+import { eventHashMatches, hashCanonicalJson } from '../../core/events';
 import { conflict, err, integrity, notFound, ok, validation, type Result } from '../../core/result';
-import type { ProvenanceRepository } from '../../services/repositories';
+import type {
+  FailedProvenanceRecord,
+  ProvenanceList,
+  ProvenanceRepository,
+} from '../../services/repositories';
 import {
   IN_CHUNK,
   chunks,
@@ -62,6 +67,10 @@ const TX_COLUMNS =
 const CHECK_COLUMNS =
   'id,event_id,user_id,checked_at,chain_id,contract_address,submitter_address,block_number:block_number::text,result,onchain_timestamp:onchain_timestamp::text,restored';
 
+function emptyList(): ProvenanceList {
+  return { events: [], failed: [] };
+}
+
 type Child = 'anchor_transactions' | 'verification_checks';
 
 export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
@@ -70,8 +79,7 @@ export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
 
   /** `keccak256(canonical_json)` must equal `event_hash`; otherwise the event is not returned. */
   function verified(event: ProvenanceEvent): Result<ProvenanceEvent> {
-    const h = hashCanonicalJson(event.canonicalJson, ctx.keccak256);
-    return h.ok && h.value === event.eventHash
+    return eventHashMatches(event, ctx.keccak256)
       ? ok(event)
       : err(integrity('provenance_event', event.id));
   }
@@ -112,6 +120,8 @@ export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
     txRows: readonly unknown[],
     checkRows: readonly unknown[],
   ): Result<ProvenanceEvent[]> {
+    // Maps rows to events. A row the mappers reject fails the whole load; the hash check is the
+    // caller's (`getEvent` fails on it, `listEvents` skips and flags).
     const group = (rows: readonly unknown[]): Map<string, unknown[]> => {
       const m = new Map<string, unknown[]>();
       for (const r of rows) {
@@ -127,9 +137,7 @@ export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
       const id = String(field(row, 'id'));
       const e = mapped(() => eventFromRows(row, txs.get(id) ?? [], checks.get(id) ?? [], sub), id);
       if (!e.ok) return e;
-      const checked = verified(e.value);
-      if (!checked.ok) return checked;
-      out.push(checked.value);
+      out.push(e.value);
     }
     return ok(out);
   }
@@ -145,7 +153,7 @@ export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
     const built = assemble([row.value], txs.value, checks.value);
     if (!built.ok) return built;
     const first = built.value[0];
-    return first === undefined ? err(notFound('provenance_event', id)) : ok(first);
+    return first === undefined ? err(notFound('provenance_event', id)) : verified(first);
   }
 
   async function existingTx(id: string): Promise<Result<{ row: unknown; tx: AnchorTx } | null>> {
@@ -223,7 +231,7 @@ export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
 
     async listEvents(filter) {
       const worldId = filter?.worldId;
-      if (typeof worldId === 'string' && !isUuid(worldId)) return ok([]);
+      if (typeof worldId === 'string' && !isUuid(worldId)) return ok(emptyList());
       const rows = await fetchAll(ctx, (from, to) => {
         const base = events().select('*');
         const filtered =
@@ -235,13 +243,21 @@ export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
         return filtered.order('created_at').order('id').range(from, to);
       });
       if (!rows.ok) return rows;
-      if (rows.value.length === 0) return ok([]);
+      if (rows.value.length === 0) return ok(emptyList());
       const ids = worldId === undefined ? null : rows.value.map((r) => String(field(r, 'id')));
       const txs = await childRows('anchor_transactions', ids);
       if (!txs.ok) return txs;
       const checks = await childRows('verification_checks', ids);
       if (!checks.ok) return checks;
-      return assemble(rows.value, txs.value, checks.value);
+      const built = assemble(rows.value, txs.value, checks.value);
+      if (!built.ok) return built;
+      const list: ProvenanceEvent[] = [];
+      const failed: FailedProvenanceRecord[] = [];
+      for (const e of built.value) {
+        if (eventHashMatches(e, ctx.keccak256)) list.push(e);
+        else failed.push({ id: e.id, reason: 'hash_mismatch' });
+      }
+      return ok({ events: list, failed });
     },
 
     async deleteEvent(id) {

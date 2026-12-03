@@ -12,19 +12,22 @@ import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { CreateRecordPanel } from './provenance/CreateRecordPanel';
 import { EventCard } from './provenance/EventCard';
 import { parseProvenanceSearch } from '../worlds/provenanceParams';
-import { STORAGE_NOTE } from './provenance/wording';
+import { failedRecordsText, STORAGE_NOTE } from './provenance/wording';
 
 type LoadState = 'loading' | 'ready' | 'error';
 
-function useLoadedEvents(): LoadState {
+function useLoadedEvents(): { state: LoadState; failedCount: number } {
   const stores = useProtectedStores();
   const [state, setState] = useState<LoadState>('loading');
+  const [failedCount, setFailedCount] = useState(0);
   useEffect(() => {
     let live = true;
     void stores.repositories.provenance.listEvents().then((result) => {
       if (!live) return;
       if (result.ok) {
-        provenanceActions.setEvents(stores.provenance, result.value);
+        // Only records that passed the hash check reach the store; the rest are counted, not shown.
+        provenanceActions.setEvents(stores.provenance, result.value.events);
+        setFailedCount(result.value.failed.length);
         setState('ready');
       } else {
         setState('error');
@@ -34,7 +37,7 @@ function useLoadedEvents(): LoadState {
       live = false;
     };
   }, [stores]);
-  return state;
+  return { state, failedCount };
 }
 
 /** `/app/provenance`: create, view and export provenance records. Needs no wallet. */
@@ -43,7 +46,7 @@ export default function ProvenanceView() {
   const selected = useSelectedWorld();
   const { search } = useLocation();
   const request = parseProvenanceSearch(search);
-  const loadState = useLoadedEvents();
+  const { state: loadState, failedCount } = useLoadedEvents();
   const events = useStoreSelector(stores.provenance, (s) => s.events);
   const activeRun = useStoreSelector(stores.scenario, (s) => s.activeRun);
   const run: ActiveScenarioRun | null =
@@ -101,6 +104,15 @@ export default function ProvenanceView() {
         <h2 id="prov-list-title" className="text-lg font-semibold">
           Saved records
         </h2>
+        {loadState === 'ready' && failedCount > 0 ? (
+          <p
+            role="alert"
+            data-testid="failed-records"
+            className="rounded-md border-2 border-fg p-3"
+          >
+            {failedRecordsText(failedCount)}
+          </p>
+        ) : null}
         {loadState === 'loading' ? (
           <p role="status">Loading records</p>
         ) : loadState === 'error' ? (

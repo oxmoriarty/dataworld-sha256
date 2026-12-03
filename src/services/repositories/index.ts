@@ -1,7 +1,13 @@
 export type { ScenarioRepository } from './ScenarioRepository';
 export type { LayoutRepository } from './LayoutRepository';
 export type { WorldRepository } from './WorldRepository';
-export type { ProvenanceEventFilter, ProvenanceRepository } from './ProvenanceRepository';
+export type {
+  FailedProvenanceRecord,
+  FailedRecordReason,
+  ProvenanceEventFilter,
+  ProvenanceList,
+  ProvenanceRepository,
+} from './ProvenanceRepository';
 
 import type { LayoutRepository } from './LayoutRepository';
 import type { ProvenanceRepository } from './ProvenanceRepository';

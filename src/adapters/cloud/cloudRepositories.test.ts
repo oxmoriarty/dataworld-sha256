@@ -431,7 +431,7 @@ describe('writes are validated before any request', () => {
     expect(error(await repos.provenance.getEvent('x')).kind).toBe('not_found');
     expect(error(await repos.layouts.getLayout('x')).kind).toBe('not_found');
     expect(error(await repos.worlds.deleteWorld('x')).kind).toBe('not_found');
-    expect(value(await repos.provenance.listEvents({ worldId: 'x' }))).toEqual([]);
+    expect(value(await repos.provenance.listEvents({ worldId: 'x' })).events).toEqual([]);
     expect(backend.calls).toHaveLength(0);
   });
 });
@@ -735,6 +735,7 @@ describe('ownership and untrusted rows (R-19.3 AC3)', () => {
       kind: 'integrity',
       resource: 'provenance_event',
     });
+    // A row the mappers reject (here a malformed hash) still fails the whole load.
     expect(error(await r2.provenance.listEvents()).kind).toBe('integrity');
     const nullBody = tamper(backend.client(TEST_USER), 'worlds', () => ({ unexpected: 'shape' }));
     const r3 = createCloudRepositories({
@@ -1093,15 +1094,15 @@ describe('layouts, scenarios and listings', () => {
         );
       }
     }
-    const all = value(await repos.provenance.listEvents());
+    const all = value(await repos.provenance.listEvents()).events;
     expect(all.map((e) => e.id)).toEqual(Array.from({ length: 120 }, (_, i) => id(i + 1)));
     expect(all.filter((e) => e.transactions.length > 0).map((e) => e.id)).toEqual(
       Array.from({ length: 12 }, (_, i) => id((i + 1) * 10)),
     );
-    const inWorld = value(await repos.provenance.listEvents({ worldId: W1 }));
+    const inWorld = value(await repos.provenance.listEvents({ worldId: W1 })).events;
     expect(inWorld).toHaveLength(60);
     expect(inWorld.filter((e) => e.verifications.length === 1)).toHaveLength(12);
-    expect(value(await repos.provenance.listEvents({ worldId: null }))).toHaveLength(60);
+    expect(value(await repos.provenance.listEvents({ worldId: null })).events).toHaveLength(60);
     expect(all.find((e) => e.id === id(10))?.verifications[0]?.id).toBe(id(1010));
   });
 
@@ -1111,8 +1112,8 @@ describe('layouts, scenarios and listings', () => {
     value(await repos.provenance.appendEvent(event(1, { worldId: W1 })));
     value(await repos.worlds.deleteWorld(W1));
     expect(value(await repos.provenance.getEvent(id(1))).worldId).toBeNull();
-    expect(value(await repos.provenance.listEvents({ worldId: null })).map((e) => e.id)).toEqual([
-      id(1),
-    ]);
+    expect(
+      value(await repos.provenance.listEvents({ worldId: null })).events.map((e) => e.id),
+    ).toEqual([id(1)]);
   });
 });

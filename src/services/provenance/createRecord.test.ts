@@ -124,7 +124,7 @@ describe('createProvenanceRecord', () => {
     );
     expect(!r.ok && r.error.kind).toBe('dataset_mismatch');
     const list = await repos.provenance.listEvents();
-    expect(list.ok && list.value).toHaveLength(0);
+    expect(list.ok && list.value.events).toHaveLength(0);
   });
 
   it('reports validation problems without saving', async () => {
@@ -142,7 +142,7 @@ describe('createProvenanceRecord', () => {
     );
     expect(!r.ok && r.error.kind).toBe('validation');
     const list = await repos.provenance.listEvents();
-    expect(list.ok && list.value).toHaveLength(0);
+    expect(list.ok && list.value.events).toHaveLength(0);
   });
 
   it('returns the repository error when the world is unknown', async () => {

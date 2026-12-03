@@ -1,10 +1,31 @@
 import { describe, expect, it } from 'vitest';
+import { referenceKeccak256 } from '../../testing/referenceKeccak';
 import { makeEvent, makeWorld, runRepositoryContracts } from '../../testing/repository-contract';
 import { createInMemoryRepositories } from './memoryRepositories';
 
 runRepositoryContracts('in-memory', () => createInMemoryRepositories());
 
 describe('in-memory specifics', () => {
+  it('lists the records that pass the hash check and flags the ones that fail', async () => {
+    // A Keccak-256 that stops matching after both events were stored stands in for a damaged record.
+    let damaged: string | null = null;
+    const { worlds, provenance } = createInMemoryRepositories({
+      keccak256: (bytes) =>
+        damaged !== null && new TextDecoder().decode(bytes) === damaged
+          ? `0x${'00'.repeat(32)}`
+          : referenceKeccak256(bytes),
+    });
+    await worlds.createWorld(makeWorld());
+    await provenance.appendEvent(makeEvent('1'));
+    await provenance.appendEvent(makeEvent('2'));
+    damaged = makeEvent('1').canonicalJson;
+    const listed = await provenance.listEvents();
+    expect(listed.ok && listed.value.events.map((e) => e.id)).toEqual(['event-2']);
+    expect(listed.ok && listed.value.failed).toEqual([{ id: 'event-1', reason: 'hash_mismatch' }]);
+    const got = await provenance.getEvent('event-1');
+    expect(!got.ok && got.error).toMatchObject({ kind: 'integrity', id: 'event-1' });
+  });
+
   it('checks the event hash with the injected Keccak-256', async () => {
     const { worlds, provenance } = createInMemoryRepositories({
       keccak256: () => `0x${'00'.repeat(32)}`,

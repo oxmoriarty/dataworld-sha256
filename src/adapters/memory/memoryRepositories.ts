@@ -7,7 +7,7 @@
  * Each call creates isolated state (no module-level mutable state). Stored values are deep-frozen
  * copies, so callers can neither mutate stored data nor be affected by later changes to inputs.
  */
-import { hashCanonicalJson, type Keccak256 } from '../../core/events';
+import { eventHashMatches, hashCanonicalJson, type Keccak256 } from '../../core/events';
 import { deepEqual, frozenCopy } from '../../core/model/immutable';
 import type {
   AnchorTx,
@@ -32,6 +32,7 @@ import {
 import { conflict, err, integrity, notFound, ok, unavailable, validation } from '../../core/result';
 import { loadKeccak256 } from '../chain/lazyKeccak';
 import type {
+  FailedProvenanceRecord,
   LayoutRepository,
   ProvenanceRepository,
   RepositorySet,
@@ -252,18 +253,22 @@ function findTransaction(
   return undefined;
 }
 
+async function loadHasher(s: State): Promise<Keccak256 | null> {
+  try {
+    return await s.keccak256();
+  } catch {
+    return null;
+  }
+}
+
 function provenanceRepository(s: State): ProvenanceRepository {
   return {
     appendEvent: async (input) => {
       const v = validateNewProvenanceEvent(input);
       if (!v.ok) return v;
       // The event hash must be keccak256 of the canonical JSON (same rule as the cloud adapter).
-      let keccak256: Keccak256;
-      try {
-        keccak256 = await s.keccak256();
-      } catch {
-        return err(unavailable());
-      }
+      const keccak256 = await loadHasher(s);
+      if (!keccak256) return err(unavailable());
       const computed = hashCanonicalJson(v.value.canonicalJson, keccak256);
       if (!computed.ok || computed.value !== v.value.eventHash) {
         return err(validation([{ field: 'eventHash', issue: 'mismatch' }]));
@@ -293,16 +298,26 @@ function provenanceRepository(s: State): ProvenanceRepository {
       s.events.set(ev.id, ev);
       return Promise.resolve(ok(ev));
     },
-    getEvent: (id) => {
+    getEvent: async (id) => {
       const e = s.events.get(id);
-      return Promise.resolve(e ? ok(e) : err(notFound('provenance_event', id)));
+      if (!e) return err(notFound('provenance_event', id));
+      const keccak256 = await loadHasher(s);
+      if (!keccak256) return err(unavailable());
+      return eventHashMatches(e, keccak256) ? ok(e) : err(integrity('provenance_event', id));
     },
-    listEvents: (filter) => {
+    listEvents: async (filter) => {
       const all = [...s.events.values()];
       const worldId = filter?.worldId;
-      return Promise.resolve(
-        ok(worldId === undefined ? all : all.filter((e) => e.worldId === worldId)),
-      );
+      const picked = worldId === undefined ? all : all.filter((e) => e.worldId === worldId);
+      const keccak256 = await loadHasher(s);
+      if (!keccak256) return err(unavailable());
+      const events: ProvenanceEvent[] = [];
+      const failed: FailedProvenanceRecord[] = [];
+      for (const e of picked) {
+        if (eventHashMatches(e, keccak256)) events.push(e);
+        else failed.push({ id: e.id, reason: 'hash_mismatch' });
+      }
+      return ok({ events, failed });
     },
     deleteEvent: (id) =>
       Promise.resolve(s.events.delete(id) ? ok(undefined) : err(notFound('provenance_event', id))),

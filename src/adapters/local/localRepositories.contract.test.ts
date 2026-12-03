@@ -20,6 +20,20 @@ async function open(factory = new IDBFactory(), now?: () => number) {
 runRepositoryContracts('local IndexedDB', async () => (await open()).repositories);
 
 describe('local IndexedDB specifics', () => {
+  it('lists the records that pass the hash check and flags a doctored one', async () => {
+    const { db, repositories } = await open();
+    await repositories.worlds.createWorld(makeWorld());
+    await repositories.provenance.appendEvent(makeEvent('1'));
+    await repositories.provenance.appendEvent(makeEvent('2'));
+    const raw = (await db.get('events', 'event-1')) as Record<string, unknown>;
+    await db.put('events', { ...raw, canonicalJson: '{"n":"doctored"}' });
+    const listed = await repositories.provenance.listEvents();
+    expect(listed.ok && listed.value.events.map((e) => e.id)).toEqual(['event-2']);
+    expect(listed.ok && listed.value.failed).toEqual([{ id: 'event-1', reason: 'hash_mismatch' }]);
+    const got = await repositories.provenance.getEvent('event-1');
+    expect(!got.ok && got.error).toMatchObject({ kind: 'integrity', id: 'event-1' });
+  });
+
   it('checks the event hash with the injected Keccak-256 and stores nothing on a mismatch', async () => {
     const { db } = await open();
     const repositories = createLocalRepositories(db, { keccak256: () => `0x${'00'.repeat(32)}` });
@@ -42,7 +56,7 @@ describe('local IndexedDB specifics', () => {
     const layout = await second.repositories.layouts.getLayout('world-1');
     expect(layout.ok && layout.value.positions).toEqual({ a: [1, 2] });
     const events = await second.repositories.provenance.listEvents();
-    expect(events.ok && events.value).toHaveLength(1);
+    expect(events.ok && events.value.events).toHaveLength(1);
   });
 
   it('marks locally written records as dirty drafts without leaking the fields', async () => {

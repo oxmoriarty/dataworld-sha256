@@ -322,7 +322,11 @@ export function runProvenanceRepositoryContract(name: string, create: Repository
       expect(e1).toMatchObject({ transactions: [], verifications: [] });
       expect(typeof e1.createdAt).toBe('number');
       expect(value(await provenance.getEvent('event-1'))).toEqual(e1);
-      expect(value(await provenance.listEvents()).map((e) => e.id)).toEqual(['event-1', 'event-2']);
+      expect(value(await provenance.listEvents()).events.map((e) => e.id)).toEqual([
+        'event-1',
+        'event-2',
+      ]);
+      expect(value(await provenance.listEvents()).failed).toEqual([]);
       expect(json(e1)).toEqual(e1);
     });
 
@@ -334,7 +338,7 @@ export function runProvenanceRepositoryContract(name: string, create: Repository
       value(await provenance.appendEvent(makeEvent('2', { worldId: 'world-2' })));
       value(await provenance.appendEvent(makeEvent('3', { worldId: null })));
       const ids = async (f?: { worldId?: string | null }) =>
-        value(await provenance.listEvents(f)).map((e) => e.id);
+        value(await provenance.listEvents(f)).events.map((e) => e.id);
       expect(await ids({ worldId: 'world-1' })).toEqual(['event-1']);
       expect(await ids({ worldId: 'world-2' })).toEqual(['event-2']);
       expect(await ids({ worldId: null })).toEqual(['event-3']);
@@ -347,7 +351,7 @@ export function runProvenanceRepositoryContract(name: string, create: Repository
       const first = value(await provenance.appendEvent(makeEvent('1')));
       const again = value(await provenance.appendEvent(makeEvent('1')));
       expect(again).toEqual(first);
-      expect(value(await provenance.listEvents())).toHaveLength(1);
+      expect(value(await provenance.listEvents()).events).toHaveLength(1);
       expect(
         error(
           await provenance.appendEvent(
@@ -370,7 +374,7 @@ export function runProvenanceRepositoryContract(name: string, create: Repository
         issues: [{ field: 'eventHash', issue: 'mismatch' }],
       });
       expect(error(await provenance.getEvent('event-1')).kind).toBe('not_found');
-      expect(value(await provenance.listEvents())).toHaveLength(0);
+      expect(value(await provenance.listEvents()).events).toHaveLength(0);
     });
 
     it('rejects a different id with the same event hash', async () => {
@@ -680,7 +684,7 @@ export function runProvenanceRepositoryContract(name: string, create: Repository
       const one = await create();
       const two = await create();
       value(await one.provenance.appendEvent(makeEvent('1', { worldId: null })));
-      expect(value(await two.provenance.listEvents())).toEqual([]);
+      expect(value(await two.provenance.listEvents()).events).toEqual([]);
       value(await two.provenance.appendEvent(makeEvent('1', { worldId: null })));
     });
   });

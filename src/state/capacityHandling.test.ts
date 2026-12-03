@@ -142,7 +142,7 @@ describe('an event insert refused for capacity', () => {
     const saved = value(await s.stores.repositories.provenance.appendEvent(sealed));
     expect(saved.canonicalJson).toBe(sealed.canonicalJson);
     expect(saved.eventHash).toBe(sealed.eventHash);
-    expect(value(await s.stores.repositories.provenance.listEvents())).toHaveLength(1);
+    expect(value(await s.stores.repositories.provenance.listEvents()).events).toHaveLength(1);
     expect(s.stores.capacity.getState().blocked).toBeNull();
   });
 

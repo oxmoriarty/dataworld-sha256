@@ -26,3 +26,10 @@ export const STORAGE_NOTE: Readonly<Record<ProvenanceStorage, string>> = {
   device: 'Records are saved on this device only, not in your account or the cloud.',
   session: 'Records are kept for this session only and disappear when you sign out or reload.',
 };
+
+/** Warning for records that failed the hash check on load (owner decision 16.6). They are not shown. */
+export function failedRecordsText(count: number): string {
+  return count === 1
+    ? '1 record failed its integrity check.'
+    : `${String(count)} records failed their integrity check.`;
+}

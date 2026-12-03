@@ -73,9 +73,9 @@ describe('who can see provenance rows', () => {
 
   it('shows another user nothing, through the repository and the raw API', async () => {
     const { backend, a, b } = await seeded();
-    expect(value(await b.provenance.listEvents())).toEqual([]);
+    expect(value(await b.provenance.listEvents()).events).toEqual([]);
     expect(error(await b.provenance.getEvent(E(1))).kind).toBe('not_found');
-    expect(value(await a.provenance.listEvents())).toHaveLength(1);
+    expect(value(await a.provenance.listEvents()).events).toHaveLength(1);
     for (const table of ['provenance_events', 'anchor_transactions', 'verification_checks']) {
       const r = await backend.client(OTHER_USER).from(table).select('*');
       expect(r.error).toBeNull();
@@ -286,7 +286,7 @@ describe('canonical JSON is stored and returned byte for byte', () => {
       const input = sealed(i + 1, text);
       const first = value(await a.provenance.appendEvent(input));
       const got = value(await a.provenance.getEvent(input.id));
-      const listed = value(await a.provenance.listEvents()).find((e) => e.id === input.id);
+      const listed = value(await a.provenance.listEvents()).events.find((e) => e.id === input.id);
       for (const e of [first, got, listed]) {
         expect(e?.canonicalJson).toBe(input.canonicalJson);
         expect(bytesOf(e?.canonicalJson ?? '')).toBe(bytesOf(input.canonicalJson));
@@ -353,9 +353,11 @@ describe('the event hash is checked on write and on every load (design 4.2)', ()
         resource: 'provenance_event',
         id: E(1),
       });
-      // The undamaged event still loads, but a list that includes the damaged one fails whole.
+      // The undamaged event still loads. A list skips the damaged event and flags its id.
       expect(value(await a.provenance.getEvent(E(2))).id).toBe(E(2));
-      expect(error(await a.provenance.listEvents()).kind).toBe('integrity');
+      const listed = value(await a.provenance.listEvents());
+      expect(listed.events.map((e) => e.id)).toEqual([E(2)]);
+      expect(listed.failed).toEqual([{ id: E(1), reason: 'hash_mismatch' }]);
       // Appending the same id again must not hand the damaged event back as "stored".
       expect(error(await a.provenance.appendEvent(sealed(1, 'one'))).kind).toBe('integrity');
     }

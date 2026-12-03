@@ -350,7 +350,7 @@ describe('delete', () => {
     await screen.findByText(/was deleted\./);
     expect(fake.backend.rows('worlds')).toHaveLength(0);
     expect(current().world.getState().worlds).toHaveLength(0);
-    const events = value(await session.repositories.provenance.listEvents());
+    const events = value(await session.repositories.provenance.listEvents()).events;
     expect(events).toHaveLength(1);
     expect(events[0]?.worldId).toBeNull();
   });

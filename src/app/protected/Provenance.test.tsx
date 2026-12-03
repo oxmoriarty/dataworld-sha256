@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildGraph } from '../../core/graph';
 import type { NewWorld, World } from '../../core/model/types';
@@ -91,6 +91,70 @@ afterEach(() => {
   Reflect.deleteProperty(window, 'ethereum');
 });
 
+/** Makes the list load report two failed records, as the repository does for damaged ones. */
+function FailingList({ failed }: { failed: number }) {
+  const stores = useProtectedStores();
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current) return;
+    done.current = true;
+    const repo = stores.repositories.provenance;
+    const real = repo.listEvents.bind(repo);
+    vi.spyOn(repo, 'listEvents').mockImplementation(async (filter) => {
+      const r = await real(filter);
+      if (!r.ok) return r;
+      return {
+        ok: true,
+        value: {
+          events: r.value.events,
+          failed: Array.from({ length: failed }, (_, i) => ({
+            id: `bad-${String(i)}`,
+            reason: 'hash_mismatch' as const,
+          })),
+        },
+      };
+    });
+  }, [stores, failed]);
+  return null;
+}
+
+function setupFailing(failed: number) {
+  return render(
+    <SessionStoreProvider store={createSessionStore(sessionActions.authenticated('u1'))}>
+      <ProtectedStoresProvider>
+        <ProtectedStoresGate>
+          <FailingList failed={failed} />
+          <main>
+            <ProvenanceView />
+          </main>
+        </ProtectedStoresGate>
+      </ProtectedStoresProvider>
+    </SessionStoreProvider>,
+  );
+}
+
+describe('records that fail the integrity check', () => {
+  it('warns with the count for one record and shows no records', async () => {
+    setupFailing(1);
+    const warning = await screen.findByTestId('failed-records');
+    expect(warning.textContent).toBe('1 record failed its integrity check.');
+    expect(screen.queryByTestId('event-card')).toBeNull();
+  });
+
+  it('warns with the count for several records', async () => {
+    setupFailing(3);
+    expect((await screen.findByTestId('failed-records')).textContent).toBe(
+      '3 records failed their integrity check.',
+    );
+  });
+
+  it('shows no warning when every record passes', async () => {
+    setup();
+    await screen.findByTestId('no-events');
+    expect(screen.queryByTestId('failed-records')).toBeNull();
+  });
+});
+
 describe('Provenance view without a wallet', () => {
   it('asks for a world when none is selected', async () => {
     setup();
@@ -120,7 +184,7 @@ describe('Provenance view without a wallet', () => {
     expect(within(card).getByTestId('event-hash').textContent).toMatch(/^0x[0-9a-f]{64}$/);
     expect(ethereumReads).toBe(0);
     const stored = await current().repositories.provenance.listEvents();
-    expect(stored.ok && stored.value).toHaveLength(1);
+    expect(stored.ok && stored.value.events).toHaveLength(1);
   });
 
   it('shows the payload, and the salt only with its warning', async () => {

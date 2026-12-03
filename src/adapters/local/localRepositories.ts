@@ -10,7 +10,7 @@
  * `unavailable` error result. Returned values are deep-frozen copies.
  */
 import type { IDBPDatabase, IDBPTransaction } from 'idb';
-import { hashCanonicalJson, type Keccak256 } from '../../core/events';
+import { eventHashMatches, hashCanonicalJson, type Keccak256 } from '../../core/events';
 import { deepEqual, frozenCopy } from '../../core/model/immutable';
 import type {
   AnchorTx,
@@ -46,7 +46,7 @@ import {
   validation,
   type Result,
 } from '../../core/result';
-import type { RepositorySet } from '../../services/repositories';
+import type { FailedProvenanceRecord, RepositorySet } from '../../services/repositories';
 import { loadKeccak256 } from '../chain/lazyKeccak';
 import { STORE, type LocalMeta, type StoreName } from './schema';
 
@@ -168,6 +168,13 @@ export function createLocalRepositories(
   const injected = options.keccak256;
   const keccak256 = (): Promise<Keccak256> =>
     injected ? Promise.resolve(injected) : loadKeccak256();
+  const loadHasher = async (): Promise<Keccak256 | null> => {
+    try {
+      return await keccak256();
+    } catch {
+      return null;
+    }
+  };
 
   /** One transaction. A thrown error aborts it; a storage failure becomes `unavailable`. */
   async function run<T>(
@@ -455,12 +462,8 @@ export function createLocalRepositories(
       // The event hash must be keccak256 of the canonical JSON (same rule as the cloud adapter).
       // This runs before the transaction opens: an IndexedDB transaction does not survive an
       // await on anything but its own requests.
-      let hasher: Keccak256;
-      try {
-        hasher = await keccak256();
-      } catch {
-        return err(unavailable());
-      }
+      const hasher = await loadHasher();
+      if (!hasher) return err(unavailable());
       const computed = hashCanonicalJson(e.canonicalJson, hasher);
       if (!computed.ok || computed.value !== e.eventHash) {
         return err(validation([{ field: 'eventHash', issue: 'mismatch' }]));
@@ -490,18 +493,31 @@ export function createLocalRepositories(
         return ok(await mustReadEvent(tx, e.id));
       });
     },
-    getEvent: (id) =>
-      run(EVENT_STORES, async (tx) => {
+    getEvent: async (id) => {
+      const hasher = await loadHasher();
+      if (!hasher) return err(unavailable());
+      return run(EVENT_STORES, async (tx) => {
         const e = await readEvent(tx, id);
-        return e ? ok(e) : err(notFound('provenance_event', id));
-      }),
-    listEvents: (filter) =>
-      run(EVENT_STORES, async (tx) => {
+        if (!e) return err(notFound('provenance_event', id));
+        return eventHashMatches(e, hasher) ? ok(e) : err(integrity('provenance_event', id));
+      });
+    },
+    listEvents: async (filter) => {
+      const hasher = await loadHasher();
+      if (!hasher) return err(unavailable());
+      return run(EVENT_STORES, async (tx) => {
         const all = (await tx.objectStore(STORE.events).getAll()) as EventRecord[];
         const worldId = filter?.worldId;
         const picked = worldId === undefined ? all : all.filter((e) => e.worldId === worldId);
-        return ok(await readEvents(tx, picked));
-      }),
+        const events: ProvenanceEvent[] = [];
+        const failed: FailedProvenanceRecord[] = [];
+        for (const e of await readEvents(tx, picked)) {
+          if (eventHashMatches(e, hasher)) events.push(e);
+          else failed.push({ id: e.id, reason: 'hash_mismatch' });
+        }
+        return ok({ events, failed });
+      });
+    },
     deleteEvent: (id) =>
       run(EVENT_STORES, async (tx) => {
         if ((await getOne(tx, STORE.events, id)) === undefined) {

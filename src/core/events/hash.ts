@@ -65,6 +65,15 @@ export function hashCanonicalJson(
   return applyKeccak(keccak256, utf8Bytes(canonicalJson));
 }
 
+/** True only when `keccak256(utf8(canonicalJson))` equals the stored `eventHash`. */
+export function eventHashMatches(
+  event: { readonly canonicalJson: string; readonly eventHash: string },
+  keccak256: Keccak256,
+): boolean {
+  const h = hashCanonicalJson(event.canonicalJson, keccak256);
+  return h.ok && h.value === event.eventHash;
+}
+
 /** A fresh 32-byte salt (R-8.4) as lower-case 0x + 64 hex. Rejects a source that misbehaves. */
 export function generateSalt(randomBytes: RandomBytes): Result<Hex32, ValidationError> {
   let bytes: unknown;

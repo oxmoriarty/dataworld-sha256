@@ -225,7 +225,8 @@ export function WorldManager({ stores }: { stores: ProtectedStores }) {
     let events: number | null = null;
     try {
       const listed = await stores.repositories.provenance.listEvents({ worldId: id });
-      if (listed.ok) events = listed.value.length;
+      // Records that failed their integrity check are kept too, so they count.
+      if (listed.ok) events = listed.value.events.length + listed.value.failed.length;
     } catch {
       events = null;
     }

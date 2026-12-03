@@ -12,6 +12,24 @@ export interface ProvenanceEventFilter {
   readonly worldId?: string | null;
 }
 
+/** Why a stored record was left out of a list. Only the integrity check produces one today. */
+export type FailedRecordReason = 'hash_mismatch';
+
+/** A record that failed its integrity check on load. It is never returned as an event. */
+export interface FailedProvenanceRecord {
+  readonly id: string;
+  readonly reason: FailedRecordReason;
+}
+
+/**
+ * A list load (owner decision 16.6): the records that pass the hash check, plus the ids of the
+ * records that failed it. A failing record is skipped and flagged, never shown as valid.
+ */
+export interface ProvenanceList {
+  readonly events: readonly ProvenanceEvent[];
+  readonly failed: readonly FailedProvenanceRecord[];
+}
+
 /**
  * Insert-only provenance records for one authenticated owner (bound by the factory).
  * There is no method that edits an event. Status is never stored or derived here.
@@ -22,15 +40,20 @@ export interface ProvenanceRepository {
    * Appending identical content under an existing id succeeds and returns the stored event.
    * Errors: `validation`; `not_found` (resource `world`) when a non-null `worldId` is missing;
    * `integrity` when the id exists with different content; `conflict` (`already_exists`) when a
-   * different id already holds the same `eventHash`.
+   * different id already holds the same `eventHash`. `validation` (field `eventHash`) when the
+   * hash is not `keccak256(canonicalJson)`.
    */
   appendEvent(event: NewProvenanceEvent): Promise<Result<ProvenanceEvent>>;
 
-  /** Errors: `not_found`. */
+  /** Errors: `not_found`; `integrity` when the stored hash does not match the stored content. */
   getEvent(id: string): Promise<Result<ProvenanceEvent>>;
 
-  /** Events in append order, optionally filtered. */
-  listEvents(filter?: ProvenanceEventFilter): Promise<Result<readonly ProvenanceEvent[]>>;
+  /**
+   * Events in append order, optionally filtered. Every event is checked
+   * (`keccak256(canonicalJson) === eventHash`) before it is returned. An event that fails the check
+   * is left out of `events` and listed in `failed`; the call still succeeds.
+   */
+  listEvents(filter?: ProvenanceEventFilter): Promise<Result<ProvenanceList>>;
 
   /** Deletes the event with its transactions and verifications. Errors: `not_found`. */
   deleteEvent(id: string): Promise<Result<void>>;
