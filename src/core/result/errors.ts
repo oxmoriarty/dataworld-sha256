@@ -9,7 +9,8 @@ export type ResourceKind =
   | 'layout'
   | 'provenance_event'
   | 'anchor_transaction'
-  | 'verification_check';
+  | 'verification_check'
+  | 'stored_file';
 
 export type ConflictReason = 'already_exists' | 'revision_mismatch' | 'invalid_transition';
 

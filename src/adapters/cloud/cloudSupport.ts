@@ -45,6 +45,9 @@ export interface Ctx {
   readonly isOnline?: () => boolean;
 }
 
+/** What `send` needs from a context: where to report a classification and whether the browser is online. */
+export type Reporter = Pick<Ctx, 'onCloudError' | 'isOnline'>;
+
 export type Outcome =
   | { readonly ok: true; readonly data: unknown; readonly status: number }
   | {
@@ -72,6 +75,8 @@ export const RESOURCE_OF_TABLE: Record<RowTable, ResourceKind> = {
   provenance_events: 'provenance_event',
   anchor_transactions: 'anchor_transaction',
   verification_checks: 'verification_check',
+  source_files: 'stored_file',
+  world_backups: 'stored_file',
 };
 
 export function createCtx(options: CloudRepositoryOptions): Ctx {
@@ -87,7 +92,7 @@ export function createCtx(options: CloudRepositoryOptions): Ctx {
 const NETWORK_ERROR: CloudError = { code: '', message: '', details: '', hint: '' };
 
 /** Awaits a query. A thrown error is treated like a failed request. Never throws. */
-export async function send(ctx: Ctx, query: PromiseLike<CloudResponse>): Promise<Outcome> {
+export async function send(ctx: Reporter, query: PromiseLike<CloudResponse>): Promise<Outcome> {
   let response: CloudResponse;
   try {
     response = await query;
@@ -105,7 +110,7 @@ export async function send(ctx: Ctx, query: PromiseLike<CloudResponse>): Promise
   return { ok: false, error: response.error, status: response.status, classification };
 }
 
-function onlineContext(ctx: Ctx): { online?: boolean } {
+function onlineContext(ctx: Reporter): { online?: boolean } {
   return ctx.isOnline ? { online: ctx.isOnline() } : {};
 }
 
@@ -150,7 +155,7 @@ export function field(row: unknown, name: string): unknown {
 
 /** Reads every page of a query. Stops at the first empty page, so a server row cap cannot truncate it. */
 export async function fetchAll(
-  ctx: Ctx,
+  ctx: Reporter,
   page: (from: number, to: number) => PromiseLike<CloudResponse>,
 ): Promise<Result<unknown[]>> {
   const all: unknown[] = [];

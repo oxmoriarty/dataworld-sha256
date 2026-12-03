@@ -15,7 +15,9 @@ export type RowTable =
   | 'scenarios'
   | 'provenance_events'
   | 'anchor_transactions'
-  | 'verification_checks';
+  | 'verification_checks'
+  | 'source_files'
+  | 'world_backups';
 
 export type RowIssueReason =
   | 'missing'

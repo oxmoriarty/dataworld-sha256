@@ -1,4 +1,5 @@
 import { createInMemoryRepositories } from '../adapters/memory/memoryRepositories';
+import type { CloudServices } from '../services/cloud/CloudServices';
 import type { LocalDataService } from '../services/localData';
 import type { RepositorySet } from '../services/repositories';
 import { createProvenanceStore } from './provenance';
@@ -20,6 +21,8 @@ export interface ProtectedStores {
    * on logout or user change. Cloud storage arrives with P16.7.
    */
   readonly repositories: RepositorySet;
+  /** Cloud file services. `null` unless the app runs with cloud storage switched on. */
+  readonly cloud: CloudServices | null;
   readonly world: ReturnType<typeof createWorldStore>;
   readonly scenario: ReturnType<typeof createScenarioStore>;
   readonly view: ReturnType<typeof createViewStore>;
@@ -34,6 +37,7 @@ export function createProtectedStores(
   userId: string,
   repositories: RepositorySet = createInMemoryRepositories(),
   onDestroy?: () => void,
+  cloud: CloudServices | null = null,
 ): ProtectedStores {
   const world = createWorldStore();
   const scenario = createScenarioStore();
@@ -52,6 +56,7 @@ export function createProtectedStores(
   return {
     userId,
     repositories,
+    cloud,
     world,
     scenario,
     view,

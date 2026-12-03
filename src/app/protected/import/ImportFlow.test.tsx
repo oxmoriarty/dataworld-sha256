@@ -10,6 +10,8 @@ import { createInMemoryRepositories } from '../../../adapters/memory/memoryRepos
 import { err, unavailable } from '../../../core/result';
 import type { World } from '../../../core/model/types';
 import type { WorldRepository } from '../../../services/repositories';
+import type { RetainResult, SourceFileStore } from '../../../services/storage/types';
+import { createFakeCloudWithFiles, TEST_USER } from '../../../testing/fakeCloud';
 import { ImportFlow, type ParseFile } from './ImportFlow';
 
 afterEach(cleanup);
@@ -622,6 +624,130 @@ describe('keep original CSV', () => {
     expect(document.body.textContent).not.toMatch(
       /original (file|CSV)s? (was|were|is|are) (saved|stored|kept)/i,
     );
+  });
+});
+
+describe('keep original CSV with a file store', () => {
+  const failed = (name: string, capacity: boolean): RetainResult => ({
+    status: 'failed',
+    name,
+    cleaned: true,
+    failure: { error: unavailable(), capacity, tooLarge: false },
+  });
+  const stored = (name: string): RetainResult => ({ status: 'duplicate', name });
+
+  function withStore(retain: SourceFileStore['retain']) {
+    const sourceFiles = { retain } as SourceFileStore;
+    const repositories = createInMemoryRepositories();
+    let n = 0;
+    render(
+      <ImportFlow
+        repository={repositories.worlds}
+        parseFile={parseFile}
+        newId={() => `world-${String(++n)}`}
+        sourceFiles={sourceFiles}
+      />,
+    );
+    return { user: userEvent.setup() };
+  }
+  const box = () =>
+    screen.getByRole<HTMLInputElement>('checkbox', {
+      name: 'Keep a copy of the original CSV file(s) in my account',
+    });
+  async function fill(user: User) {
+    await chooseA(user);
+    await suggestAll(user);
+    await nameWorld(user);
+  }
+
+  it('is enabled and still off by default, and keeps nothing unless ticked', async () => {
+    const retain = vi.fn<SourceFileStore['retain']>(() => Promise.resolve([]));
+    const { user } = withStore(retain);
+    expect(box().disabled).toBe(false);
+    expect(box().checked).toBe(false);
+    await fill(user);
+    await user.click(confirmButton());
+    await screen.findByRole('heading', { name: 'World created' });
+    expect(retain).not.toHaveBeenCalled();
+  });
+
+  it('keeps each original file after the world is created, with its role and name', async () => {
+    const retain = vi.fn<SourceFileStore['retain']>((_id, files) =>
+      Promise.resolve(files.map((f) => stored(f.name))),
+    );
+    const { user } = withStore(retain);
+    await fill(user);
+    await user.click(box());
+    expect(box().checked).toBe(true);
+    await user.click(confirmButton());
+    await screen.findByRole('heading', { name: 'World created' });
+    await screen.findByText(/entities\.csv: the same file is already kept/);
+    expect(retain).toHaveBeenCalledTimes(1);
+    const [worldId, files] = retain.mock.calls[0] ?? [];
+    expect(worldId).toBe('world-1');
+    expect((files ?? []).map((f) => [f.role, f.name])).toEqual([
+      ['entities', 'entities.csv'],
+      ['relationships', 'relationships.csv'],
+    ]);
+    expect(await files?.[0]?.file.text()).toBe(ENTITIES);
+  });
+
+  it('keeps the world when keeping a file fails, says so plainly, and can try again', async () => {
+    const retain = vi
+      .fn<SourceFileStore['retain']>()
+      .mockResolvedValueOnce([failed('entities.csv', true), stored('relationships.csv')])
+      .mockResolvedValueOnce([stored('entities.csv')]);
+    const { user } = withStore(retain);
+    await fill(user);
+    await user.click(box());
+    await user.click(confirmButton());
+    await screen.findByRole('heading', { name: 'World created' });
+    await screen.findByText(/entities\.csv: not kept\. The cloud storage for this app is full/);
+    expect(screen.getByText(/The world was created\./)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/quota|allowance|your (limit|space)/i);
+    await user.click(screen.getByRole('button', { name: 'Try keeping the files again' }));
+    await screen.findByText(/entities\.csv: the same file is already kept/);
+    // only the file that failed was sent the second time
+    expect(retain.mock.calls[1]?.[1].map((f) => f.name)).toEqual(['entities.csv']);
+    expect(screen.queryByRole('button', { name: 'Try keeping the files again' })).toBeNull();
+  });
+
+  it('stores the files end to end on the fake project: row, object, and dedupe on a second import', async () => {
+    const t = createFakeCloudWithFiles({
+      sha256: async (b) => {
+        const text = await readText(b);
+        let h = 0;
+        for (const c of text) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+        return h.toString(16).padStart(8, '0').repeat(8);
+      },
+    });
+    let n = 0;
+    const ids = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
+    render(
+      <ImportFlow
+        repository={t.repos.worlds}
+        parseFile={parseFile}
+        newId={() => ids[n++] ?? crypto.randomUUID()}
+        sourceFiles={t.files.sourceFiles}
+      />,
+    );
+    const user = userEvent.setup();
+    await fill(user);
+    await user.click(box());
+    await user.click(confirmButton());
+    await screen.findByText(/entities\.csv: a copy is kept in your account/);
+    expect(t.backend.rows('source_files').map((r) => r.upload_state)).toEqual([
+      'uploaded',
+      'uploaded',
+    ]);
+    expect(t.storage.objects()).toHaveLength(2);
+    expect(t.storage.objects().every((o) => o.path.startsWith(`${TEST_USER}/`))).toBe(true);
+  });
+
+  it('shows no per-user or quota wording', () => {
+    const retain = vi.fn<SourceFileStore['retain']>(() => Promise.resolve([]));
+    withStore(retain);
+    expect(document.body.textContent).not.toMatch(/quota|allowance/i);
   });
 });
 

@@ -10,7 +10,13 @@ import {
   UnreachableConfirmation,
 } from '../auth/LocalDataParts';
 import { secondaryButtonClass } from '../public/FormField';
-import { sessionUserId, useOptionalSessionStore, useResetProtectedStores } from '../../state';
+import {
+  sessionUserId,
+  useOptionalProtectedStores,
+  useOptionalSessionStore,
+  useResetProtectedStores,
+} from '../../state';
+import { StoredFilesCheck } from './StoredFilesCheck';
 import type {
   LocalDataStatus,
   PersistenceOutcome,
@@ -292,6 +298,7 @@ function StorageSection() {
 /** Local parts of "Data and Storage". Cloud deletion is added by P16.14. */
 export function DataAndStoragePanel() {
   const session = useOptionalSessionStore();
+  const cloud = useOptionalProtectedStores()?.cloud ?? null;
   const userId = session ? sessionUserId(session.getState()) : null;
   return (
     <div className="space-y-4">
@@ -301,6 +308,7 @@ export function DataAndStoragePanel() {
         of your data, and the browser may remove it.
       </p>
       <StorageSection />
+      {cloud ? <StoredFilesCheck checker={cloud.storedFiles} /> : null}
       {userId !== null ? (
         <>
           <ClearLocalData userId={userId} />

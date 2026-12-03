@@ -28,6 +28,12 @@ import {
   type ImportRequest,
 } from '../../../services/importer/commitImport';
 import type { WorldRepository } from '../../../services/repositories';
+import { describeRetainResult } from '../../../services/storage/messages';
+import type {
+  RetainResult,
+  SourceFileInput,
+  SourceFileStore,
+} from '../../../services/storage/types';
 import { Link } from '../../router/Link';
 import { buttonClass, FormField, secondaryButtonClass } from '../../public/FormField';
 import { fieldsFor, SLOT_TITLES, withField, type AnyMapping, type SlotId } from './fields';
@@ -60,6 +66,11 @@ export interface ImportFlowProps {
    * Cleared on confirm and on cancel. Without it nothing is kept.
    */
   draftStore?: ImportDraftStore;
+  /**
+   * Original CSV retention (P16.11). Without it the "Keep a copy" option is shown off and disabled,
+   * because no file is stored anywhere. With it the option is available (default off).
+   */
+  sourceFiles?: SourceFileStore;
 }
 
 type Mode = 'A' | 'B';
@@ -147,6 +158,7 @@ export function ImportFlow({
   newId = defaultNewId,
   onCommitted,
   draftStore,
+  sourceFiles,
 }: ImportFlowProps) {
   const uid = useId();
   const [mode, setMode] = useState<Mode>('A');
@@ -159,6 +171,9 @@ export function ImportFlow({
   const [committing, setCommitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [created, setCreated] = useState<World | null>(null);
+  const [keepOriginal, setKeepOriginal] = useState(false);
+  /** Outcome of keeping the original files after the world was created. `null` while none ran. */
+  const [retention, setRetention] = useState<readonly RetainResult[] | 'saving' | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const busy = useRef(false);
   const requests = useRef<Partial<Record<SlotId, number>>>({});
@@ -415,6 +430,47 @@ export function ImportFlow({
       : null;
   };
 
+  /** The files to keep, in slot order. A slot restored from a draft has no file. */
+  const filesToKeep = (): SourceFileInput[] =>
+    activeSlots.flatMap((id) => {
+      const slot = slots[id];
+      return slot?.status === 'ready' && slot.file
+        ? [
+            {
+              role: id === 'edges' ? ('edge_list' as const) : id,
+              name: slot.fileName,
+              file: slot.file,
+            },
+          ]
+        : [];
+    });
+  const originalsMissing = activeSlots.some((id) => {
+    const slot = slots[id];
+    return slot?.status === 'ready' && !slot.file;
+  });
+
+  const keepFiles = async (worldId: string, only?: readonly string[]) => {
+    if (!sourceFiles) return;
+    const inputs = filesToKeep().filter((f) => only === undefined || only.includes(f.name));
+    setRetention('saving');
+    try {
+      setRetention(await sourceFiles.retain(worldId, inputs));
+    } catch {
+      setRetention(
+        inputs.map((f) => ({
+          status: 'failed' as const,
+          name: f.name,
+          cleaned: false,
+          failure: {
+            error: { kind: 'internal' as const, message: 'An unexpected error occurred.' },
+            capacity: false,
+            tooLarge: false,
+          },
+        })),
+      );
+    }
+  };
+
   const confirm = async () => {
     if (busy.current || !canConfirm) return;
     const request = buildRequest();
@@ -435,6 +491,9 @@ export function ImportFlow({
         setSavedOnDevice(persistent);
         setCreated(result.value.world);
         onCommitted?.(result.value.world);
+        // The world exists now. Keeping the originals is a separate step whose failure never
+        // undoes it (design 4.4: reserve, upload, mark uploaded).
+        if (keepOriginal && sourceFiles) void keepFiles(result.value.world.id);
       } else {
         setFailure(describeFailure(result.error));
       }
@@ -461,6 +520,8 @@ export function ImportFlow({
     setDeselectedTypes(new Set());
     setFailure(null);
     setCreated(null);
+    setKeepOriginal(false);
+    setRetention(null);
     setResetKey((k) => k + 1);
   };
 
@@ -479,6 +540,39 @@ export function ImportFlow({
             ? 'It is saved on this device as a local draft. It is not saved to the cloud. Signing out removes it from this device unless you choose to keep your local data.'
             : 'It exists only in this browser session. It is not saved to your account or to this device yet, and it is lost when you reload the page or sign out.'}
         </p>
+        {retention === null ? null : (
+          <div role="status">
+            {retention === 'saving' ? (
+              <p>Keeping the original files in your account&hellip;</p>
+            ) : null}
+            {retention !== 'saving' && retention.length > 0 ? (
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                {retention.map((r, i) => (
+                  <li key={`${r.name}-${String(i)}`}>{describeRetainResult(r)}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        )}
+        {retention !== null &&
+        retention !== 'saving' &&
+        retention.some((r) => r.status === 'failed' || r.status === 'unmarked') ? (
+          <div className="space-y-1">
+            <p className="text-sm">The world was created. Only the kept copies are affected.</p>
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              onClick={() => {
+                void keepFiles(
+                  created.id,
+                  retention.filter((r) => r.status === 'failed').map((r) => r.name),
+                );
+              }}
+            >
+              Try keeping the files again
+            </button>
+          </div>
+        ) : null}
         <div className="flex flex-wrap gap-3">
           <Link to="/app/explorer" className={buttonClass}>
             Open Explorer
@@ -740,13 +834,24 @@ export function ImportFlow({
         </fieldset>
         <div className="space-y-1">
           <label className="inline-flex items-center gap-2">
-            <input type="checkbox" checked={false} disabled readOnly />
+            <input
+              type="checkbox"
+              checked={sourceFiles !== undefined && keepOriginal && !originalsMissing}
+              disabled={sourceFiles === undefined || originalsMissing}
+              onChange={(event) => {
+                setKeepOriginal(event.target.checked);
+              }}
+            />
             <span>Keep a copy of the original CSV file(s) in my account</span>
           </label>
           <p className="flex items-start gap-1 text-sm text-fg-muted">
             <Info aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
             <span>
-              Off, and not available yet. Original files are not stored anywhere in this version.
+              {sourceFiles === undefined
+                ? 'Off, and not available yet. Original files are not stored anywhere in this version.'
+                : originalsMissing
+                  ? 'The original files are not available after a reload. Choose the files again to keep them.'
+                  : 'Off by default. A kept file is stored privately in your account, once per world, and you can delete it later. Each file can be at most 10 MB, a technical safeguard.'}
             </span>
           </p>
         </div>

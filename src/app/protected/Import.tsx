@@ -53,6 +53,7 @@ export default function ImportView() {
         onCommitted={register}
         draftStore={draftStore}
         repository={stores.repositories.worlds}
+        {...(stores.cloud ? { sourceFiles: stores.cloud.sourceFiles } : {})}
         parseFile={(file, options) => parseCsvFile(file, options)}
       />
     </section>

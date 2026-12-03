@@ -1,6 +1,6 @@
 /**
  * An in-memory fake of the PostgREST/supabase-js surface used by the cloud repositories, with the
- * schema of `supabase/migrations/0001` to `0005` re-stated as data. TEST SUPPORT ONLY: it is
+ * schema of `supabase/migrations/0001` to `0005` re-stated as data (and `0003` for the file tables). TEST SUPPORT ONLY: it is
  * NOT proof that the real project behaves this way. Nothing here has been compared with a live
  * Supabase project (P16.5 and P16.13 do that), and the SQL itself has never been applied.
  *
@@ -22,7 +22,10 @@
  *   `authenticated`; select/update/delete see only the caller's rows; insert with another
  *   `user_id` is refused (42501); policy conditions on `worlds` and `anchor_transactions` inserts.
  * - Triggers: bump_revision (worlds only once complete), layout_versioning, block_user_id_change, world_import_guard (rows and
- *   completion counts), anchor_tx_guard.
+ *   completion counts), anchor_tx_guard, file_state_guard.
+ * - source_files, world_backups and app_notices with their checks, grants and policies. app_notices
+ *   has no owner column: signed-in users read its active rows and nothing else, and `seed` plays the
+ *   administrator who writes it in the dashboard.
  * - Each request is atomic: a failing multi-row insert changes nothing.
  * - Fault injection (`failNext`) for network failures, capacity answers and other shapes, including
  *   a response lost after the write committed (`commit: true`).
@@ -31,7 +34,7 @@
  *   corruption could (bypassing grants, RLS and triggers). The application cannot do this.
  *
  * What it does NOT emulate: auth.users and its cascade; scenario_results, impact_reports,
- * source_files, world_backups, app_notices; Storage; collations (text sorts by UTF-16 code unit);
+ * Storage (`fakeStorage.ts` re-states the Storage policies of migration 0006); collations (text sorts by UTF-16 code unit);
  * statement timeouts; concurrent transactions (requests run one at a time); URL length limits;
  * `Prefer` headers; PostgREST's coercion of non-string JSON scalars into text columns (the fake is
  * stricter and refuses them). Error messages echo values the way PostgreSQL does, on purpose, so
@@ -51,12 +54,13 @@ type Operation = 'select' | 'insert' | 'update' | 'delete';
 
 const UID = { $default: 'auth.uid()' } as const;
 const NOW = { $default: 'now()' } as const;
+const GEN_UUID = { $default: 'gen_random_uuid()' } as const;
 
 interface ColDef {
   readonly name: string;
   readonly type: ColType;
   readonly notNull?: boolean;
-  readonly default?: Json | typeof UID | typeof NOW;
+  readonly default?: Json | typeof UID | typeof NOW | typeof GEN_UUID;
 }
 
 interface FkDef {
@@ -84,6 +88,8 @@ interface TableDef {
   readonly fks: readonly FkDef[];
   readonly grants: Grants;
   readonly insertPolicy?: (r: Row) => boolean;
+  /** Which stored rows a signed-in user can see, update and delete. Default: the caller's own rows. */
+  readonly visible?: (r: Row) => boolean;
 }
 
 interface PgFailure {
@@ -112,6 +118,8 @@ function pgFail(code: string, message: string, status: number, details = ''): ne
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const HASH_RE = /^0x[0-9a-f]{64}$/;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+const FILE_STATES = ['reserved', 'uploaded'];
 const ADDR_RE = /^0x[0-9a-f]{40}$/;
 const encoder = new TextEncoder();
 
@@ -277,7 +285,7 @@ function formatMicros(us: bigint): string {
 const col = (
   name: string,
   type: ColType,
-  options: { notNull?: boolean; default?: Json | typeof UID | typeof NOW } = {},
+  options: { notNull?: boolean; default?: Json | typeof UID | typeof NOW | typeof GEN_UUID } = {},
 ): ColDef => ({ name, type, ...options });
 
 const userId = col('user_id', 'uuid', { notNull: true, default: UID });
@@ -689,6 +697,131 @@ const TABLES: readonly TableDef[] = [
     ],
     grants: { select: true, insert: true, update: [], delete: false },
   },
+  {
+    name: 'source_files',
+    cols: [
+      col('id', 'uuid', { notNull: true }),
+      col('world_id', 'uuid', { notNull: true }),
+      userId,
+      col('role', 'text', { notNull: true }),
+      col('original_name', 'text', { notNull: true }),
+      col('size_bytes', 'int', { notNull: true }),
+      col('sha256', 'text', { notNull: true }),
+      col('storage_path', 'text', { notNull: true }),
+      col('upload_state', 'text', { notNull: true, default: 'reserved' }),
+      col('created_at', 'timestamptz', { notNull: true, default: NOW }),
+    ],
+    pk: ['id'],
+    uniques: [
+      { name: 'source_files_storage_path_key', cols: ['storage_path'] },
+      { name: 'source_files_world_sha256_key', cols: ['world_id', 'sha256'] },
+    ],
+    checks: [
+      {
+        name: 'source_files_role',
+        ok: (r) => ['entities', 'relationships', 'edge_list'].includes(r.role as string),
+      },
+      { name: 'source_files_name_length', ok: (r) => between(r.original_name, 1, 255) },
+      {
+        name: 'source_files_size',
+        ok: (r) => (r.size_bytes as number) >= 1 && (r.size_bytes as number) <= 10485760,
+      },
+      {
+        name: 'source_files_sha256_format',
+        ok: (r) => typeof r.sha256 === 'string' && SHA256_RE.test(r.sha256),
+      },
+      {
+        name: 'source_files_path_format',
+        ok: (r) => r.storage_path === `${show(r.user_id)}/${show(r.world_id)}/${show(r.id)}.csv`,
+      },
+      {
+        name: 'source_files_upload_state',
+        ok: (r) => FILE_STATES.includes(r.upload_state as string),
+      },
+    ],
+    fks: [
+      {
+        name: 'source_files_world_owner_fkey',
+        cols: ['world_id', 'user_id'],
+        refTable: 'worlds',
+        refCols: ['id', 'user_id'],
+        onDelete: 'cascade',
+      },
+    ],
+    grants: { select: true, insert: true, update: ['upload_state'], delete: true },
+    insertPolicy: (r) => r.upload_state === 'reserved',
+  },
+  {
+    name: 'world_backups',
+    cols: [
+      col('id', 'uuid', { notNull: true }),
+      userId,
+      col('world_id', 'uuid'),
+      col('world_name', 'text', { notNull: true }),
+      col('size_bytes', 'int', { notNull: true }),
+      col('sha256', 'text', { notNull: true }),
+      col('storage_path', 'text', { notNull: true }),
+      col('upload_state', 'text', { notNull: true, default: 'reserved' }),
+      col('created_at', 'timestamptz', { notNull: true, default: NOW }),
+    ],
+    pk: ['id'],
+    uniques: [{ name: 'world_backups_storage_path_key', cols: ['storage_path'] }],
+    checks: [
+      { name: 'world_backups_name_length', ok: (r) => between(r.world_name, 1, 120) },
+      {
+        name: 'world_backups_size',
+        ok: (r) => (r.size_bytes as number) >= 1 && (r.size_bytes as number) <= 50000000,
+      },
+      {
+        name: 'world_backups_sha256_format',
+        ok: (r) => typeof r.sha256 === 'string' && SHA256_RE.test(r.sha256),
+      },
+      {
+        name: 'world_backups_path_format',
+        ok: (r) =>
+          r.storage_path === `${show(r.user_id)}/${show(r.id)}.dataworld.json` ||
+          r.storage_path === `${show(r.user_id)}/${show(r.id)}.dataworld.json.gz`,
+      },
+      {
+        name: 'world_backups_upload_state',
+        ok: (r) => FILE_STATES.includes(r.upload_state as string),
+      },
+    ],
+    fks: [
+      {
+        name: 'world_backups_world_owner_fkey',
+        cols: ['world_id', 'user_id'],
+        refTable: 'worlds',
+        refCols: ['id', 'user_id'],
+        onDelete: ['world_id'],
+      },
+    ],
+    grants: { select: true, insert: true, update: ['upload_state'], delete: true },
+    insertPolicy: (r) => r.upload_state === 'reserved',
+  },
+  {
+    name: 'app_notices',
+    cols: [
+      col('id', 'uuid', { notNull: true, default: GEN_UUID }),
+      col('message', 'text', { notNull: true }),
+      col('severity', 'text', { notNull: true, default: 'info' }),
+      col('active', 'bool', { notNull: true, default: true }),
+      col('created_at', 'timestamptz', { notNull: true, default: NOW }),
+    ],
+    pk: ['id'],
+    uniques: [],
+    checks: [
+      { name: 'app_notices_message_length', ok: (r) => between(r.message, 1, 1000) },
+      {
+        name: 'app_notices_severity',
+        ok: (r) => ['info', 'warning'].includes(r.severity as string),
+      },
+    ],
+    fks: [],
+    // grant select to authenticated only; policy app_notices_select using (active).
+    grants: { select: true, insert: false, update: [], delete: false },
+    visible: (r) => r.active === true,
+  },
 ];
 
 const TABLE_BY_NAME = new Map(TABLES.map((t) => [t.name, t]));
@@ -757,6 +890,12 @@ export interface FakeSupabase {
   ): number;
   /** Test back door: removes the stored rows of `table` that satisfy `where`, with no cascade. */
   remove(table: string, where: (row: Row) => boolean): number;
+  /**
+   * Test back door: inserts one row as the project administrator would in the dashboard (no grant,
+   * policy or trigger applies; defaults, types and CHECKs do). Used for `app_notices`, which no
+   * API role can write.
+   */
+  seed(table: string, values: Record<string, unknown>): void;
   readonly calls: readonly FakeCall[];
   /** Forgets the recorded calls (stored rows and pending failures stay). */
   clearCalls(): void;
@@ -808,6 +947,14 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
     const m = store.get(name);
     if (!m) return pgFail('42P01', `relation "public.${name}" does not exist`, 404);
     return m;
+  };
+
+  let uuidCounter = 0;
+  /** gen_random_uuid() stand-in: unique and deterministic per fake. */
+  const nextUuid = (): string => {
+    uuidCounter += 1;
+    const n = uuidCounter.toString(16).padStart(12, '0');
+    return `00000000-0000-4000-8000-${n}`;
   };
 
   const snapshot = (): Store => new Map([...store].map(([k, v]) => [k, new Map(v)]));
@@ -1090,6 +1237,27 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
         }
         return;
       }
+      case 'source_files':
+      case 'world_backups': {
+        blockUser();
+        // file_state_guard (migration 0005): only upload_state changes, and only reserved -> uploaded.
+        for (const c of def.cols) {
+          if (c.name === 'upload_state' || c.name === 'world_id') continue;
+          if (!sameJsonValue(wire(c, next[c.name], undefined), wire(c, old[c.name], undefined))) {
+            pgFail('23514', 'only upload_state can change', 400);
+          }
+        }
+        if (next.world_id !== old.world_id && next.world_id !== null) {
+          pgFail('23514', 'world_id can only be cleared', 400);
+        }
+        if (
+          next.upload_state !== old.upload_state &&
+          !(old.upload_state === 'reserved' && next.upload_state === 'uploaded')
+        ) {
+          pgFail('23514', 'upload_state can only move from reserved to uploaded', 400);
+        }
+        return;
+      }
       default:
     }
   }
@@ -1148,6 +1316,7 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
           if (given !== undefined) row[c.name] = coerce(def, c, given);
           else if (c.default === UID) row[c.name] = uid;
           else if (c.default === NOW) row[c.name] = now;
+          else if (c.default === GEN_UUID) row[c.name] = nextUuid();
           else if (c.default !== undefined) row[c.name] = coerce(def, c, c.default);
           else row[c.name] = null;
         }
@@ -1167,7 +1336,8 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
       }
     } else {
       const visible = [...rows.entries()].filter(
-        ([, r]) => r.user_id === uid && plan.filters.every((f) => f(r)),
+        ([, r]) =>
+          (def.visible ? def.visible(r) : r.user_id === uid) && plan.filters.every((f) => f(r)),
       );
       if (op === 'update') {
         const patch = plan.body;
@@ -1487,6 +1657,24 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
         n += 1;
       }
       return n;
+    },
+    seed: (table, values) => {
+      const def = TABLE_BY_NAME.get(table);
+      if (!def) return pgFail('42P01', `relation "public.${table}" does not exist`, 404);
+      const row: Record<string, unknown> = {};
+      for (const c of def.cols) {
+        const given = Object.prototype.hasOwnProperty.call(values, c.name)
+          ? values[c.name]
+          : undefined;
+        if (given !== undefined) row[c.name] = coerce(def, c, given);
+        else if (c.default === NOW) row[c.name] = nowMicros();
+        else if (c.default === GEN_UUID) row[c.name] = nextUuid();
+        else if (c.default === UID) row[c.name] = null;
+        else if (c.default !== undefined) row[c.name] = coerce(def, c, c.default);
+        else row[c.name] = null;
+      }
+      checkRow(def, row, 'insert');
+      tableRows(table).set(keyOf(row, def.pk) ?? '', row);
     },
     calls,
     clearCalls: () => {

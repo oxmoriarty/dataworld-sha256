@@ -12,6 +12,17 @@ import { createLayoutRepository } from './cloudLayoutRepository';
 import { createProvenanceRepository } from './cloudProvenanceRepository';
 import { createScenarioRepository } from './cloudScenarioRepository';
 import { createWorldRepository, type CloudWorldRepository } from './cloudWorldRepository';
+import { createSourceFileStore } from './cloudSourceFileStore';
+import {
+  createStoredFilesGateway,
+  createFilesCtx,
+  type CloudFilesOptions,
+} from './cloudStoredFiles';
+import type { SourceFileStore } from '../../services/storage/types';
+import {
+  createStoredFilesChecker,
+  type StoredFilesChecker,
+} from '../../services/storage/reconciliation';
 
 export type { CloudRepositoryOptions } from './cloudSupport';
 
@@ -24,5 +35,20 @@ export function createCloudRepositories(options: CloudRepositoryOptions): CloudR
     scenarios: createScenarioRepository(ctx),
     layouts: createLayoutRepository(ctx),
     provenance: createProvenanceRepository(ctx),
+  };
+}
+
+export interface CloudFiles {
+  /** Optional original CSV retention (P16.11). */
+  readonly sourceFiles: SourceFileStore;
+  /** "Check stored files" (design 5.11 B). */
+  readonly storedFiles: StoredFilesChecker;
+}
+
+/** File storage services of one signed-in user. Needs a Storage client as well as the table client. */
+export function createCloudFiles(options: CloudFilesOptions): CloudFiles {
+  return {
+    sourceFiles: createSourceFileStore(options),
+    storedFiles: createStoredFilesChecker(createStoredFilesGateway(createFilesCtx(options))),
   };
 }

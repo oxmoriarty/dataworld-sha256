@@ -9,11 +9,14 @@
  */
 import type { CloudErrorClassification } from '../adapters/cloud/classifyCloudError';
 import {
+  createCloudFiles,
   createCloudRepositories,
+  type CloudFiles,
   type CloudRepositorySet,
 } from '../adapters/cloud/cloudRepositories';
 import { viemKeccak256 } from '../adapters/chain/keccak';
 import type { RepositorySet } from '../services/repositories';
+import { createFakeStorage, type FakeStorage } from './fakeStorage';
 import { createFakeSupabase, type FakeSupabase, type FakeSupabaseOptions } from './fakeSupabase';
 
 export const TEST_USER = '11111111-1111-4111-8111-111111111111';
@@ -106,4 +109,45 @@ export function createFakeCloud(options: FakeCloudOptions = {}): {
     ...(options.onCloudError ? { onCloudError: options.onCloudError } : {}),
   });
   return { repos, backend };
+}
+
+export interface FakeCloudFilesOptions {
+  readonly backend?: FakeSupabase;
+  /** Share one Storage between users (two users on one project). */
+  readonly storage?: FakeStorage;
+  readonly userId?: string;
+  readonly now?: () => number;
+  readonly onCloudError?: (c: CloudErrorClassification) => void;
+  /** Deterministic ids for new files. */
+  readonly newId?: () => string;
+  /** Replaces Web Crypto, for environments without `crypto.subtle` on Blobs. */
+  readonly sha256?: (data: Blob) => Promise<string>;
+}
+
+/** Repositories and file services of one user on a shared fake project (tables and Storage). */
+export function createFakeCloudWithFiles(options: FakeCloudFilesOptions = {}): {
+  readonly repos: CloudRepositorySet;
+  readonly files: CloudFiles;
+  readonly backend: FakeSupabase;
+  readonly storage: FakeStorage;
+  readonly userId: string;
+} {
+  const now = options.now;
+  const backend = options.backend ?? createFakeSupabase(now ? { now } : {});
+  const storage = options.storage ?? createFakeStorage(backend, now ? { now } : {});
+  const userId = options.userId ?? TEST_USER;
+  const { repos } = createFakeCloud({
+    backend,
+    userId,
+    ...(options.onCloudError ? { onCloudError: options.onCloudError } : {}),
+  });
+  const files = createCloudFiles({
+    client: backend.client(userId),
+    storage: storage.storage(userId),
+    userId,
+    ...(options.onCloudError ? { onCloudError: options.onCloudError } : {}),
+    ...(options.newId ? { newId: options.newId } : {}),
+    ...(options.sha256 ? { sha256: options.sha256 } : {}),
+  });
+  return { repos, files, backend, storage, userId };
 }

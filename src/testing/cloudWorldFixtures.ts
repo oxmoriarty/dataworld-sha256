@@ -10,8 +10,8 @@ import { makeWorld } from './repository-contract';
 export const W1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 export const W2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
-export function value<T>(r: Result<T>): T {
-  if (!r.ok) throw new Error(`expected ok, got ${r.error.kind}`);
+export function value<T, E = AppError>(r: Result<T, E>): T {
+  if (!r.ok) throw new Error(`expected ok, got ${JSON.stringify(r.error)}`);
   return r.value;
 }
 export function error<T>(r: Result<T>): AppError {
