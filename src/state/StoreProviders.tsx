@@ -6,7 +6,9 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+import type { LocalDataService } from '../services/localData';
 import {
+  createPersistentStores,
   createProtectedStoresManager,
   type ProtectedStores,
   type ProtectedStoresManager,
@@ -40,9 +42,21 @@ export function useOptionalSessionStore(): Store<SessionState> | null {
   return useContext(SessionContext);
 }
 
-export function ProtectedStoresProvider({ children }: { children: ReactNode }) {
+/** With `localData` the stores keep the user's worlds in the user's database on this device. */
+export function ProtectedStoresProvider({
+  localData,
+  children,
+}: {
+  localData?: LocalDataService;
+  children: ReactNode;
+}) {
   const session = useSessionStore();
-  const [manager] = useState(() => createProtectedStoresManager(session));
+  const [manager] = useState(() =>
+    createProtectedStoresManager(
+      session,
+      localData ? (userId) => createPersistentStores(userId, localData) : undefined,
+    ),
+  );
 
   useEffect(() => {
     manager.start();

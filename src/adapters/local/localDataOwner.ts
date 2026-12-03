@@ -20,11 +20,13 @@ import {
   type StorageInfo,
 } from '../../services/localData';
 import { createGuardedIndexedDb, IndexedDbBlockedError } from '../storage/guardedIndexedDb';
+import { createLazyRepositories } from './lazyRepositories';
 import { countOutbox } from './outbox';
 import { openUserDatabase, type UserDatabase } from './openUserDatabase';
-import { userDatabaseName } from './schema';
+import { STORE, userDatabaseName } from './schema';
 
 const DATABASE_PREFIX = 'dataworld:';
+const IMPORT_DRAFT_ID = 'current';
 const RUNTIME_CACHE_PREFIX = 'dw-runtime-';
 
 /** The part of `navigator.storage` used here, so tests can pass a stub. */
@@ -124,6 +126,14 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
     }
   };
 
+  /** The open database, or one that already exists on disk. Null when there is none. Creates nothing. */
+  const openIfExists = async (userId: string): Promise<UserDatabase | null> => {
+    if (current?.userId === userId) return current.ready;
+    const names = await listNames();
+    if (!names?.includes(userDatabaseName(userId))) return null;
+    return open(userId);
+  };
+
   const deleteNamed = async (name: string): Promise<PurgeResult> => {
     try {
       await guarded.deleteDatabase(name);
@@ -214,6 +224,54 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
         if (!result.ok) failure = result;
       }
       return failure;
+    },
+
+    repositoriesFor: (userId) =>
+      createLazyRepositories((create) => (create ? open(userId) : openIfExists(userId))),
+
+    async isPersistent(userId) {
+      try {
+        return (await openIfExists(userId))?.kind === 'indexeddb';
+      } catch {
+        return false;
+      }
+    },
+
+    async loadImportDraft(userId) {
+      try {
+        const database = await openIfExists(userId);
+        if (database?.kind !== 'indexeddb') return null;
+        const record = (await database.db.get(STORE.importDraft, IMPORT_DRAFT_ID)) as
+          { data?: unknown } | undefined;
+        return record?.data ?? null;
+      } catch {
+        return null;
+      }
+    },
+
+    async saveImportDraft(userId, data) {
+      try {
+        const database = await open(userId);
+        if (database.kind !== 'indexeddb') return false;
+        await database.db.put(STORE.importDraft, {
+          id: IMPORT_DRAFT_ID,
+          savedAt: (options.now ?? Date.now)(),
+          data,
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+
+    async clearImportDraft(userId) {
+      try {
+        const database = await openIfExists(userId);
+        if (database?.kind === 'indexeddb')
+          await database.db.delete(STORE.importDraft, IMPORT_DRAFT_ID);
+      } catch {
+        // Nothing to clear when the database cannot be read.
+      }
     },
 
     async storageInfo(): Promise<StorageInfo> {

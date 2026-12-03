@@ -5,6 +5,8 @@
  * handle, a record, a database name or an id of another account.
  */
 
+import type { RepositorySet } from './repositories';
+
 /** Why a purge was not carried out. `failed` leaves the data in place or partly removed. */
 export type PurgeRefusal = 'no_session' | 'cloud_unreachable_unconfirmed' | 'blocked' | 'failed';
 
@@ -68,6 +70,22 @@ export interface LocalDataService {
   storageInfo: () => Promise<StorageInfo>;
   /** Asks the browser to keep the data (R-16.6 AC1). Never reports success unless granted. */
   requestPersistence: () => Promise<PersistenceOutcome>;
+  /**
+   * Repositories of this user backed by the user's database, or null where nothing is stored (the
+   * caller then keeps its own in-memory ones). Reads never create the database: while it does not
+   * exist they answer as an empty store. The first write (a created world, a saved layout, an
+   * import in progress) creates it. Every call rejects as `unavailable` once the session no longer
+   * belongs to this user.
+   */
+  repositoriesFor: (userId: string) => RepositorySet | null;
+  /** True when the user's data is written to IndexedDB. False for the memory-only fallback. */
+  isPersistent: (userId: string) => Promise<boolean>;
+  /** The saved import in progress, or null. Never creates the database. */
+  loadImportDraft: (userId: string) => Promise<unknown>;
+  /** Saves the import in progress (replacing the earlier one). Resolves false when it was not stored. */
+  saveImportDraft: (userId: string, data: unknown) => Promise<boolean>;
+  /** Removes the import in progress. Never creates the database. */
+  clearImportDraft: (userId: string) => Promise<void>;
 }
 
 /** Used where no storage exists (tests and the missing-configuration build): nothing is stored. */
@@ -80,4 +98,9 @@ export const inertLocalData: LocalDataService = {
   deleteForeignData: () => Promise.resolve({ ok: true }),
   storageInfo: () => Promise.resolve({ usage: null, quota: null, persisted: null }),
   requestPersistence: () => Promise.resolve('unsupported'),
+  repositoriesFor: () => null,
+  isPersistent: () => Promise.resolve(false),
+  loadImportDraft: () => Promise.resolve(null),
+  saveImportDraft: () => Promise.resolve(false),
+  clearImportDraft: () => Promise.resolve(),
 };

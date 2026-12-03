@@ -2,12 +2,13 @@ import type { WorldLocation } from '../../state';
 
 /**
  * Wording for where a world lives (R-1.2 AC5). `session` worlds exist only in memory: the text
- * must never suggest they are saved to the cloud or on this device.
+ * must never suggest they are saved to the cloud or on this device. A local draft is on this device
+ * only: the text must never suggest it is in the cloud.
  */
 export const LOCATION_LABEL: Record<WorldLocation, string> = {
   'cloud-synced': 'Cloud: synced',
   'cloud-pending': 'Cloud: changes pending',
-  'local-draft': 'Local draft: not yet synced',
+  'local-draft': 'Local draft: on this device, not in the cloud',
   sample: 'Bundled sample: this session only',
   session: 'This session only: not saved',
 };

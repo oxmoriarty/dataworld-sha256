@@ -75,7 +75,7 @@ export function SampleLoader({
           <p role="status">
             The sample world &ldquo;{created.name}&rdquo; was created with{' '}
             {String(created.entities.length)} entities and {String(created.relationships.length)}{' '}
-            relationships. It exists only in this browser session.
+            relationships. The world switcher shows where it is kept.
           </p>
           <div className="flex flex-wrap gap-3">
             <Link to="/app/explorer" className={buttonClass}>

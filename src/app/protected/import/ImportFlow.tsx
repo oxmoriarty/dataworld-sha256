@@ -1,5 +1,5 @@
 import { Info } from 'lucide-react';
-import { useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import type { Delimiter, ParseOptions } from '../../../adapters/csv/parseCsv';
 import type { FileParseResult } from '../../../adapters/csv/parseInWorker';
 import {
@@ -33,6 +33,14 @@ import { buttonClass, FormField, secondaryButtonClass } from '../../public/FormF
 import { fieldsFor, SLOT_TITLES, withField, type AnyMapping, type SlotId } from './fields';
 import { ExportCsvButton } from './ExportCsvButton';
 import { relationshipTypesOf, selectedFlowTypes, toggleDeselected } from './flowTypeSelection';
+import {
+  IMPORT_DRAFT_VERSION,
+  isStorable,
+  isTableStorable,
+  readImportDraft,
+  type ImportDraftData,
+  type ImportDraftStore,
+} from './importDraft';
 import { IssueTable } from './IssueTable';
 import { MappingEditor } from './MappingEditor';
 import { PreviewPanel } from './PreviewPanel';
@@ -47,13 +55,19 @@ export interface ImportFlowProps {
   /** Id for a new world. */
   newId?: () => string;
   onCommitted?: (world: World) => void;
+  /**
+   * Keeps the import in progress (parsed tables, mapping, choices) so a reload restores it.
+   * Cleared on confirm and on cancel. Without it nothing is kept.
+   */
+  draftStore?: ImportDraftStore;
 }
 
 type Mode = 'A' | 'B';
 
 interface Slot {
   readonly fileName: string;
-  readonly file: Blob;
+  /** Absent for a slot restored from the saved draft: only the parsed table was kept. */
+  readonly file?: Blob;
   readonly header: boolean;
   readonly delimiter: Delimiter;
   readonly status: 'parsing' | 'ready' | 'error';
@@ -132,6 +146,7 @@ export function ImportFlow({
   parseFile,
   newId = defaultNewId,
   onCommitted,
+  draftStore,
 }: ImportFlowProps) {
   const uid = useId();
   const [mode, setMode] = useState<Mode>('A');
@@ -147,6 +162,123 @@ export function ImportFlow({
   const [resetKey, setResetKey] = useState(0);
   const busy = useRef(false);
   const requests = useRef<Partial<Record<SlotId, number>>>({});
+  const [restored, setRestored] = useState(false);
+  const [savedOnDevice, setSavedOnDevice] = useState(false);
+  // True when a ready file is over the per-file storable limit, so the draft is not kept.
+  const tooLargeToKeep = useMemo(
+    () =>
+      Object.values(slots).some(
+        (s) => s.status === 'ready' && s.table !== undefined && !isTableStorable(s.table),
+      ),
+    [slots],
+  );
+  // Saves and clears run one after another, so a late save cannot bring back a cleared draft.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const pending = useRef<ImportDraftData | null>(null);
+  const loaded = useRef(draftStore === undefined);
+  const touched = useRef(false);
+
+  const enqueue = (task: () => Promise<unknown>) => {
+    queue.current = queue.current.then(task, task).catch(() => undefined);
+  };
+  const saveNow = (draft: ImportDraftData) => {
+    pending.current = null;
+    enqueue(() => draftStore?.save(draft) ?? Promise.resolve());
+  };
+  const clearDraft = () => {
+    pending.current = null;
+    enqueue(() => draftStore?.clear() ?? Promise.resolve());
+  };
+
+  // Restores the saved import once, unless the user has already started a new one.
+  useEffect(() => {
+    if (!draftStore) return;
+    const alive = { current: true };
+    void (async () => {
+      const raw: unknown = await draftStore.load().catch(() => null);
+      if (!alive.current) return;
+      loaded.current = true;
+      const draft = readImportDraft(raw);
+      if (raw !== null && draft === null) {
+        clearDraft();
+        return;
+      }
+      if (!draft || touched.current) return;
+      const restoredSlots: Slots = {};
+      for (const [id, slot] of Object.entries(draft.slots) as [
+        SlotId,
+        (typeof draft.slots)[SlotId],
+      ][]) {
+        if (slot) restoredSlots[id] = { ...slot, status: 'ready' };
+      }
+      setMode(draft.mode);
+      setSlots(restoredSlots);
+      setMappings(draft.mappings);
+      setSkipInvalid(draft.skipInvalid);
+      setName(draft.name);
+      setDescription(draft.description);
+      setDeselectedTypes(new Set(draft.deselectedTypes));
+      setRestored(true);
+    })();
+    return () => {
+      alive.current = false;
+    };
+    // The store is read once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Writes the draft shortly after each change. A change that is still waiting is written when the
+  // form goes away (for example when the user opens another page).
+  useEffect(() => {
+    if (!draftStore || !loaded.current || created !== null) return;
+    const ready = Object.values(slots).some((s) => s.status === 'ready' && s.table);
+    if (!ready) return;
+    const tables: ImportDraftData['slots'] = {};
+    for (const [id, s] of Object.entries(slots) as [SlotId, Slot][]) {
+      if (s.status === 'ready' && s.table) {
+        tables[id] = {
+          fileName: s.fileName,
+          header: s.header,
+          delimiter: s.delimiter,
+          notes: s.notes,
+          table: s.table,
+        };
+      }
+    }
+    const draft: ImportDraftData = {
+      version: IMPORT_DRAFT_VERSION,
+      mode,
+      slots: tables,
+      mappings,
+      skipInvalid,
+      name,
+      description,
+      deselectedTypes: [...deselectedTypes],
+    };
+    if (!isStorable(draft)) {
+      // Nothing is stored for input this large, and the earlier saved copy is removed so a reload
+      // cannot bring back an older import.
+      clearDraft();
+      return;
+    }
+    pending.current = draft;
+    const timer = setTimeout(() => {
+      if (pending.current === draft) saveNow(draft);
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+    };
+    // `saveNow` only touches refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, slots, mappings, skipInvalid, name, description, deselectedTypes, created]);
+
+  useEffect(
+    () => () => {
+      if (pending.current) saveNow(pending.current);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const activeSlots = MODE_SLOTS[mode];
 
@@ -157,6 +289,7 @@ export function ImportFlow({
     header: boolean,
     delimiter: Delimiter,
   ) => {
+    touched.current = true;
     const ticket = (requests.current[slot] ?? 0) + 1;
     requests.current[slot] = ticket;
     setFailure(null);
@@ -200,7 +333,7 @@ export function ImportFlow({
 
   const reparse = (slot: SlotId, change: Partial<Pick<Slot, 'header' | 'delimiter'>>) => {
     const s = slots[slot];
-    if (!s) return;
+    if (!s?.file) return;
     loadFile(slot, s.file, s.fileName, change.header ?? s.header, change.delimiter ?? s.delimiter);
   };
 
@@ -292,6 +425,14 @@ export function ImportFlow({
     try {
       const result = await commitImport(repository, request);
       if (result.ok) {
+        clearDraft();
+        let persistent = false;
+        try {
+          persistent = (await draftStore?.isPersistent()) ?? false;
+        } catch {
+          persistent = false;
+        }
+        setSavedOnDevice(persistent);
         setCreated(result.value.world);
         onCommitted?.(result.value.world);
       } else {
@@ -305,9 +446,12 @@ export function ImportFlow({
     }
   };
 
-  /** Discards everything in progress. Nothing was written, so there is nothing to undo. */
+  /** Discards everything in progress, including the saved draft. No world was written. */
   const reset = () => {
     requests.current = {};
+    touched.current = true;
+    clearDraft();
+    setRestored(false);
     setMode('A');
     setSlots({});
     setMappings(EMPTY_MAPPINGS);
@@ -331,8 +475,9 @@ export function ImportFlow({
           entities and {String(created.relationships.length)} relationships.
         </p>
         <p className="text-sm text-fg-muted">
-          It exists only in this browser session. It is not saved to your account or to this device
-          yet, and it is lost when you reload the page or sign out.
+          {savedOnDevice
+            ? 'It is saved on this device as a local draft. It is not saved to the cloud. Signing out removes it from this device unless you choose to keep your local data.'
+            : 'It exists only in this browser session. It is not saved to your account or to this device yet, and it is lost when you reload the page or sign out.'}
         </p>
         <div className="flex flex-wrap gap-3">
           <Link to="/app/explorer" className={buttonClass}>
@@ -349,6 +494,20 @@ export function ImportFlow({
 
   return (
     <div className="space-y-6" key={resetKey}>
+      {tooLargeToKeep ? (
+        <p role="status" className="rounded-md border border-border p-3 text-sm">
+          This import is too large to keep on this device. It will not be kept if you reload the
+          page.
+        </p>
+      ) : null}
+      {restored ? (
+        <p role="status" className="rounded-md border border-border p-3 text-sm">
+          Your import in progress was restored from this device. The original files were not kept,
+          so choose a file again only if you want to change how it is read. The stored copy holds
+          the table contents unencrypted on this device and is removed when you use Clear local
+          data.
+        </p>
+      ) : null}
       <fieldset className="space-y-2">
         <legend className="font-medium">Import mode</legend>
         <label className="flex items-start gap-2">
@@ -409,6 +568,7 @@ export function ImportFlow({
                   <input
                     type="checkbox"
                     checked={slot.header}
+                    disabled={!slot.file}
                     onChange={(event) => {
                       reparse(id, { header: event.target.checked });
                     }}
@@ -420,6 +580,7 @@ export function ImportFlow({
                   <select
                     className="rounded-md border border-border bg-surface px-2 py-1"
                     value={slot.delimiter}
+                    disabled={!slot.file}
                     onChange={(event) => {
                       reparse(id, { delimiter: event.target.value as Delimiter });
                     }}

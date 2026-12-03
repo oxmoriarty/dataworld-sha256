@@ -324,6 +324,10 @@ test.describe('IndexedDB is untouched before a session', () => {
     });
   }
 
+  /** Calls that open or create a database. Listing names (`databases`) opens nothing. */
+  const opens = async (page: Page) =>
+    ((await page.evaluate(() => window.__idbCalls)) ?? []).filter((c) => c.startsWith('open:'));
+
   test('no database is opened, created or listed by any route without a session', async ({
     page,
   }) => {
@@ -348,9 +352,11 @@ test.describe('IndexedDB is untouched before a session', () => {
     await start(page, 'authenticated');
     await page.goto(`${site.origin}/app`);
     await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
-    expect(await page.evaluate(() => window.__idbCalls)).toEqual([]);
+    // The signed-in app looks for the user's existing drafts by name only: nothing is opened.
+    expect(await opens(page)).toEqual([]);
+    expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
     expect(await page.evaluate(() => window.__DW_E2E_AUTH__.openDb('dw-test'))).toBe('opened');
-    expect(await page.evaluate(() => window.__idbCalls)).toEqual(['open:dw-test']);
+    expect(await opens(page)).toEqual(['open:dw-test']);
   });
 
   test('the opener is refused again after sign-out', async ({ page }) => {
@@ -361,7 +367,7 @@ test.describe('IndexedDB is untouched before a session', () => {
     await page.evaluate(() => window.__DW_E2E_AUTH__.logout());
     await expect(page.getByRole('heading', { level: 1, name: 'Log in' })).toBeVisible();
     expect(await page.evaluate(() => window.__DW_E2E_AUTH__.openDb('dw-test'))).toBe('refused');
-    expect(await page.evaluate(() => window.__idbCalls)).toEqual([]);
+    expect(await opens(page)).toEqual([]);
   });
 });
 

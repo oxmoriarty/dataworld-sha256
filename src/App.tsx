@@ -38,7 +38,7 @@ export function App({
 }) {
   return (
     <SessionStoreProvider store={session}>
-      <ProtectedStoresProvider>
+      <ProtectedStoresProvider {...(localData ? { localData } : {})}>
         <ServiceWorkerUi />
         <AuthServiceProvider auth={auth}>
           <LogoutProvider logout={logout}>

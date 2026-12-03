@@ -44,9 +44,9 @@ test('switching worlds updates Explorer and Dashboard, with accurate badges', as
   await page.getByRole('button', { name: /^World:/ }).click();
   const list = page.getByRole('list', { name: 'Worlds' });
   await expect(list.getByRole('listitem')).toHaveCount(2);
-  await expect(list).toContainText('This session only: not saved');
-  await expect(list).toContainText('Bundled sample: this session only');
-  await expect(list).not.toContainText(/Cloud|Local draft/);
+  // Both worlds were written to this user's database on this device, so both are local drafts.
+  await expect(list.getByText('Local draft: on this device, not in the cloud')).toHaveCount(2);
+  await expect(list).not.toContainText(/This session only|Cloud:/);
   await list.getByRole('button', { name: /E2E world/ }).click();
 
   await page.getByRole('link', { name: 'Explorer', exact: true }).click();
@@ -65,5 +65,7 @@ test('switching worlds updates Explorer and Dashboard, with accurate badges', as
   await expect(page.getByTestId('selected-world')).not.toContainText('E2E world');
   await page.getByRole('link', { name: 'Explorer', exact: true }).click();
   await expect(page.getByTestId('selected-world')).not.toContainText('E2E world');
-  await expect(page.getByTestId('selected-world')).toContainText('Bundled sample');
+  await expect(page.getByTestId('selected-world')).toContainText(
+    'Local draft: on this device, not in the cloud',
+  );
 });

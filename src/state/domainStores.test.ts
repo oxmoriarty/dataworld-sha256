@@ -39,6 +39,20 @@ describe('world store', () => {
     worldActions.setActiveWorld(store, 'w1');
     expect(store.getState().activeWorldId).toBe('w1');
   });
+
+  it('mergeWorlds marks an idle store ready and keeps a loading or error status', () => {
+    const item = { summary: { id: 'w1' } as WorldSummary, location: 'local-draft' as const };
+    const idle = createWorldStore();
+    worldActions.mergeWorlds(idle, [item]);
+    expect(idle.getState().status).toBe('ready');
+    for (const status of ['loading', 'error'] as const) {
+      const store = createWorldStore();
+      worldActions.setStatus(store, status);
+      worldActions.mergeWorlds(store, [item]);
+      expect(store.getState().status).toBe(status);
+      expect(store.getState().worlds).toHaveLength(1);
+    }
+  });
 });
 
 describe('scenario store', () => {

@@ -3,8 +3,9 @@ import { createStore, type Store } from './store';
 
 /**
  * R-1.2 AC5. `session` is a world that exists only in memory for this signed-in session (P3.7). It
- * is not saved anywhere and goes away on logout or reload. The cloud and local-draft values are
- * set by later tasks. `sample` is the bundled synthetic sample world.
+ * is not saved anywhere and goes away on logout or reload. `local-draft` is stored in this user's
+ * database on this device and is not in the cloud. The cloud values are set by later tasks.
+ * `sample` is the bundled synthetic sample world when nothing can be stored.
  */
 export type WorldLocation = 'cloud-synced' | 'cloud-pending' | 'local-draft' | 'sample' | 'session';
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -43,6 +44,18 @@ export const worldActions = {
         ? s.worlds.map((w) => (w.summary.id === summary.id ? item : w))
         : [...s.worlds, item];
       return { ...s, worlds, activeWorldId: summary.id, status: 'ready' };
+    });
+  },
+  /** Adds the worlds that are not listed yet. The selection and the worlds already listed stay. */
+  mergeWorlds: (store: Store<WorldState>, items: readonly WorldListItem[]): void => {
+    store.setState((s) => {
+      const known = new Set(s.worlds.map((w) => w.summary.id));
+      const added = items.filter((w) => !known.has(w.summary.id));
+      return {
+        ...s,
+        worlds: [...s.worlds, ...added],
+        status: s.status === 'idle' ? 'ready' : s.status,
+      };
     });
   },
   /** Selects a listed world. An id that is not listed is ignored, so the selection stays valid. */

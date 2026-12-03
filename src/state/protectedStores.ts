@@ -1,4 +1,5 @@
 import { createInMemoryRepositories } from '../adapters/memory/memoryRepositories';
+import type { LocalDataService } from '../services/localData';
 import type { RepositorySet } from '../services/repositories';
 import { createProvenanceStore } from './provenance';
 import { createScenarioStore } from './scenario';
@@ -7,14 +8,16 @@ import type { Listener, ReadableStore } from './store';
 import { createSyncStore } from './sync';
 import { createViewStore } from './view';
 import { createWalletStore } from './wallet';
-import { createWorldStore } from './world';
+import { createWorldStore, worldActions } from './world';
 
 /** Stores that exist only while a user is signed in. */
 export interface ProtectedStores {
   readonly userId: string;
   /**
-   * Repositories of this signed-in user. Until P17.3 and P16.7 these are the in-memory ones: data
-   * lives only for this bundle (it is dropped on logout or user change) and is not persisted.
+   * Repositories of this signed-in user. With a local data service they are backed by the user's
+   * database (created on the first write, never by a session alone). Without one, or when the
+   * browser cannot store data, they are in-memory: data lives only for this bundle and is dropped
+   * on logout or user change. Cloud storage arrives with P16.7.
    */
   readonly repositories: RepositorySet;
   readonly world: ReturnType<typeof createWorldStore>;
@@ -60,6 +63,31 @@ export function createProtectedStores(
       for (const store of members) store.destroy();
     },
   };
+}
+
+/**
+ * Creates the bundle of a user whose data is kept in the user's local database, and lists the
+ * worlds already stored there (local drafts) into the world store. Listing creates nothing.
+ */
+export function createPersistentStores(
+  userId: string,
+  localData: LocalDataService,
+): ProtectedStores {
+  const repositories = localData.repositoriesFor(userId);
+  const stores = createProtectedStores(userId, repositories ?? undefined);
+  if (repositories) void listLocalWorlds(stores);
+  return stores;
+}
+
+async function listLocalWorlds(stores: ProtectedStores): Promise<void> {
+  const result = await stores.repositories.worlds.listWorlds();
+  if (!result.ok) return;
+  worldActions.mergeWorlds(
+    stores.world,
+    result.value
+      .filter((summary) => typeof summary.name === 'string' && summary.name !== '')
+      .map((summary) => ({ summary, location: 'local-draft' })),
+  );
 }
 
 export interface ProtectedStoresManager {

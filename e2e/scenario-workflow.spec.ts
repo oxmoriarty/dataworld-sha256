@@ -320,6 +320,8 @@ test('the same workflow gives the same results while offline', async ({
   await expectBaseline(page, false);
   await page.getByRole('radio', { name: 'Simulated' }).check();
   await page.getByRole('link', { name: 'Scenario Lab', exact: true }).click();
+  // The Lab reads the world from the user's database first. The shortcut exists once it shows the run.
+  await expect(page.getByTestId('scenario-result')).toBeVisible();
   await page.keyboard.press('Alt+Shift+R');
   await expect(page.getByTestId('scenario-result')).toHaveCount(0);
   await page.getByRole('link', { name: 'Explorer', exact: true }).click();
