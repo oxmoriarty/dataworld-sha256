@@ -9,6 +9,7 @@ import type { AppError, Result } from '../../core/result';
 import { OTHER_USER, TEST_USER, createFakeCloud } from '../../testing/fakeCloud';
 import { NETWORK_FAILURE, createFakeSupabase } from '../../testing/fakeSupabase';
 import {
+  eventHashOf,
   hash,
   makeEvent,
   makeScenario,
@@ -26,11 +27,22 @@ const W2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 const world = (over: Partial<NewWorld> = {}): NewWorld => ({ ...makeWorld(), id: W1, ...over });
-const event = (n: number, over: Partial<NewProvenanceEvent> = {}): NewProvenanceEvent => ({
-  ...makeEvent(String(n % 10), { eventHash: `0x${n.toString(16).padStart(64, '0')}` }),
-  id: id(n),
-  worldId: null,
-  ...over,
+const event = (n: number, over: Partial<NewProvenanceEvent> = {}): NewProvenanceEvent => {
+  // The cloud repository recomputes keccak256(canonicalJson), so every event carries its real hash.
+  const canonicalJson = `{"n":"${String(n)}"}`;
+  return {
+    ...makeEvent(String(n % 10)),
+    id: id(n),
+    worldId: null,
+    canonicalJson,
+    eventHash: eventHashOf(canonicalJson),
+    ...over,
+  };
+};
+/** The canonical JSON and hash of event `n`, for a second event that has the same hash. */
+const sameContent = (n: number): Partial<NewProvenanceEvent> => ({
+  canonicalJson: event(n).canonicalJson,
+  eventHash: event(n).eventHash,
 });
 const tx = (n: number, over: Partial<AnchorTx> = {}): AnchorTx => ({
   ...makeTransaction(String(n % 10)),
@@ -125,9 +137,8 @@ describe('immutable provenance rows (design 5.4)', () => {
     value(await repos.provenance.appendEvent(event(1, { worldId: W1, entityKey: 'a' })));
     const before = snapshot(backend.rows('provenance_events'));
     const changes: Partial<NewProvenanceEvent>[] = [
-      { canonicalJson: '{"changed":true}' },
+      { canonicalJson: '{"changed":true}', eventHash: eventHashOf('{"changed":true}') },
       { salt: `0x${'22'.repeat(32)}` },
-      { eventHash: hash('9') },
       { type: 'dataset_snapshot' },
       { worldId: null },
       { entityKey: 'b' },
@@ -158,10 +169,11 @@ describe('immutable provenance rows (design 5.4)', () => {
     const a = createFakeCloud({ backend, userId: TEST_USER }).repos;
     const b = createFakeCloud({ backend, userId: OTHER_USER }).repos;
     value(await a.provenance.appendEvent(event(1)));
-    expect(
-      error(await a.provenance.appendEvent(event(2, { eventHash: event(1).eventHash }))),
-    ).toMatchObject({ kind: 'conflict', reason: 'already_exists' });
-    value(await b.provenance.appendEvent(event(2, { eventHash: event(1).eventHash })));
+    expect(error(await a.provenance.appendEvent(event(2, sameContent(1))))).toMatchObject({
+      kind: 'conflict',
+      reason: 'already_exists',
+    });
+    value(await b.provenance.appendEvent(event(2, sameContent(1))));
     // B cannot see or touch A's event: the same id reads as a new row only for B.
     expect(error(await b.provenance.getEvent(id(1))).kind).toBe('not_found');
   });

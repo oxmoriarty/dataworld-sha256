@@ -4,10 +4,12 @@
  * can run the same assertions. The factory must return a FRESH, isolated set for every call.
  */
 import { describe, expect, it } from 'vitest';
+import type { NewProvenanceEvent } from '../../core/model/types';
 import type { AppError, Result } from '../../core/result';
 import type { RepositorySet } from '../../services/repositories';
 import {
   hash,
+  eventHashOf,
   makeEvent,
   makeScenario,
   makeTransaction,
@@ -347,7 +349,14 @@ export function runProvenanceRepositoryContract(name: string, create: Repository
       expect(again).toEqual(first);
       expect(value(await provenance.listEvents())).toHaveLength(1);
       expect(
-        error(await provenance.appendEvent(makeEvent('1', { canonicalJson: '{"changed":true}' }))),
+        error(
+          await provenance.appendEvent(
+            makeEvent('1', {
+              canonicalJson: '{"changed":true}',
+              eventHash: eventHashOf('{"changed":true}'),
+            }),
+          ),
+        ),
       ).toMatchObject({ kind: 'integrity', resource: 'provenance_event' });
       expect(value(await provenance.getEvent('event-1'))).toEqual(first);
     });
@@ -356,12 +365,12 @@ export function runProvenanceRepositoryContract(name: string, create: Repository
       const { worlds, provenance } = await create();
       value(await worlds.createWorld(makeWorld()));
       value(await provenance.appendEvent(makeEvent('1')));
-      expect(
-        error(await provenance.appendEvent(makeEvent('2', { eventHash: hash('1') }))),
-      ).toMatchObject({
-        kind: 'conflict',
-        reason: 'already_exists',
-      });
+      expect(error(await provenance.appendEvent(makeEvent('2', sameContentAs('1'))))).toMatchObject(
+        {
+          kind: 'conflict',
+          reason: 'already_exists',
+        },
+      );
     });
 
     it('rejects a missing world and invalid events', async () => {
@@ -631,7 +640,7 @@ export function runProvenanceRepositoryContract(name: string, create: Repository
       ).toBe('not_found');
       expect(error(await provenance.deleteEvent('event-1')).kind).toBe('not_found');
       // The hash and transaction hash are free again.
-      value(await provenance.appendEvent(makeEvent('2', { worldId: null, eventHash: hash('1') })));
+      value(await provenance.appendEvent(makeEvent('2', { worldId: null, ...sameContentAs('1') })));
       const event = value(await provenance.appendEvent(makeEvent('3', { worldId: null })));
       value(await provenance.addTransaction(event.id, makeTransaction('1')));
     });
@@ -784,6 +793,12 @@ export function runLayoutRepositoryContract(name: string, create: RepositoryFact
       expect(json(got)).toEqual(got);
     });
   });
+}
+
+/** The canonical JSON and hash of event `digit`, to build a second event with the same hash. */
+function sameContentAs(digit: string): Pick<NewProvenanceEvent, 'canonicalJson' | 'eventHash'> {
+  const { canonicalJson, eventHash } = makeEvent(digit);
+  return { canonicalJson, eventHash };
 }
 
 export function runRepositoryContracts(name: string, create: RepositoryFactory): void {

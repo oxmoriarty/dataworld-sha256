@@ -11,8 +11,16 @@
  *
  * `confirmed_at` is not modeled in core and is never written.
  *
- * Not done here (P16.10): re-computing `keccak256(canonical_json)` on load. The mappers check only
- * formats.
+ * Event hash (design 4.2, 10.5, R-8.9). The database cannot compute Keccak-256, so this repository
+ * does. `appendEvent` recomputes `keccak256(canonical_json)` and refuses (`validation`, field
+ * `eventHash`) an event whose hash differs, before any request. Every event that leaves this
+ * repository (`getEvent`, `listEvents`, the stored event returned by `appendEvent`) is checked the
+ * same way. A mismatch is an `integrity` error and the event is never returned. `listEvents` fails
+ * as a whole when any event does not verify, as it does for any row the mappers reject.
+ *
+ * Reads never change a row. The only requests this repository sends to the three provenance tables
+ * are inserts, the deletion of an event (with its children by cascade), reads, and the one receipt
+ * update of a pending transaction.
  */
 import type { AnchorTx, ProvenanceEvent, VerificationCheck } from '../../core/model/types';
 import {
@@ -22,7 +30,8 @@ import {
   validateVerificationCheck,
 } from '../../core/model/validate';
 import { deepEqual } from '../../core/model/immutable';
-import { conflict, err, integrity, notFound, ok, type Result } from '../../core/result';
+import { hashCanonicalJson } from '../../core/events';
+import { conflict, err, integrity, notFound, ok, validation, type Result } from '../../core/result';
 import type { ProvenanceRepository } from '../../services/repositories';
 import {
   IN_CHUNK,
@@ -58,6 +67,14 @@ type Child = 'anchor_transactions' | 'verification_checks';
 export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
   const events = () => ctx.client.from('provenance_events');
   const sub = { userId: ctx.userId };
+
+  /** `keccak256(canonical_json)` must equal `event_hash`; otherwise the event is not returned. */
+  function verified(event: ProvenanceEvent): Result<ProvenanceEvent> {
+    const h = hashCanonicalJson(event.canonicalJson, ctx.keccak256);
+    return h.ok && h.value === event.eventHash
+      ? ok(event)
+      : err(integrity('provenance_event', event.id));
+  }
 
   async function eventRow(id: string): Promise<Result<unknown>> {
     const o = await send(ctx, events().select('*').eq('id', id).maybeSingle());
@@ -110,7 +127,9 @@ export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
       const id = String(field(row, 'id'));
       const e = mapped(() => eventFromRows(row, txs.get(id) ?? [], checks.get(id) ?? [], sub), id);
       if (!e.ok) return e;
-      out.push(e.value);
+      const checked = verified(e.value);
+      if (!checked.ok) return checked;
+      out.push(checked.value);
     }
     return ok(out);
   }
@@ -169,9 +188,15 @@ export function createProvenanceRepository(ctx: Ctx): ProvenanceRepository {
       if (!v.ok) return v;
       const row = mapped(() => eventToRow(v.value));
       if (!row.ok) return row;
+      // The client is the only party that can check the hash, so it does so before storing.
+      const computed = hashCanonicalJson(row.value.canonical_json, ctx.keccak256);
+      if (!computed.ok || computed.value !== row.value.event_hash) {
+        return err(validation([{ field: 'eventHash', issue: 'mismatch' }]));
+      }
       const o = await send(ctx, events().insert(row.value).select('*').single());
       if (o.ok) {
-        return mapped(() => eventFromRows(o.data, [], [], sub), row.value.id);
+        const stored = mapped(() => eventFromRows(o.data, [], [], sub), row.value.id);
+        return stored.ok ? verified(stored.value) : stored;
       }
       const code = codeOf(o);
       if (code === '23503') return err(notFound('world', v.value.worldId ?? undefined));

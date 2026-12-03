@@ -1,3 +1,5 @@
+import { hashCanonicalJson } from '../../core/events';
+import { referenceKeccak256 } from '../referenceKeccak';
 import type {
   AnchorTx,
   Hex,
@@ -72,6 +74,16 @@ export function makeScenario(overrides: Partial<NewScenario> = {}): NewScenario 
   };
 }
 
+/**
+ * The real event hash of a canonical JSON text. Events in the fixtures carry genuine hashes
+ * because the cloud repository recomputes `keccak256(canonicalJson)` on write and on every load.
+ */
+export function eventHashOf(canonicalJson: string): Hex {
+  const h = hashCanonicalJson(canonicalJson, referenceKeccak256);
+  if (!h.ok) throw new Error('fixture canonical JSON cannot be hashed');
+  return h.value;
+}
+
 /** `digit` makes the id and event hash unique: makeEvent('1') and makeEvent('2') never collide. */
 export function makeEvent(
   digit = '1',
@@ -84,7 +96,7 @@ export function makeEvent(
     schemaVersion: 1,
     canonicalJson: `{"n":"${digit}"}`,
     salt: `0x${'11'.repeat(32)}`,
-    eventHash: hash(digit),
+    eventHash: eventHashOf(`{"n":"${digit}"}`),
     ...overrides,
   };
 }
