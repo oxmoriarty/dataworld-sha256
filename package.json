@@ -23,6 +23,7 @@
     "check:boundaries": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/check-boundaries.ts",
     "check:secrets": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/check-secrets.ts",
     "check:chunks": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/check-chunks.ts",
+    "check:csp": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/check-csp-dist.ts",
     "scan:dist": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/scan-dist.ts",
     "check:migrations": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/lint-migrations.ts",
     "test:access-control": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/access-control/run.ts",

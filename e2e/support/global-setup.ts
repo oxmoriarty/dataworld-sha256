@@ -15,5 +15,6 @@ export default function globalSetup(): void {
   };
   execFileSync('npm', ['run', 'build'], { stdio: 'inherit', env });
   execFileSync('npm', ['run', 'check:chunks'], { stdio: 'inherit' });
+  execFileSync('npm', ['run', 'check:csp'], { stdio: 'inherit' });
   execFileSync('npm', ['run', 'build:e2e'], { stdio: 'inherit' });
 }
