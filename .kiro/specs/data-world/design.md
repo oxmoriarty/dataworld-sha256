@@ -689,6 +689,7 @@ Principles: only the signed-in user's own objects and rows; only the user's sess
    - **Reserved without object:** row `upload_state = 'reserved'`, `created_at` (server time) older than a one-hour grace period, no object, and no outbox operation on this device for that file. Candidate: delete the row.
    - **Object without metadata:** an object under the user's prefix that has no row. Candidate: delete the object with `remove()`. Objects younger than the grace period are skipped, because their row may be on its way.
    - **Marked uploaded but object missing:** report. Candidate: delete the row or re-upload from a retained local copy if one exists.
+   - **Reserved with object (owner decision, December 2026):** row `upload_state = 'reserved'` older than the grace period whose object exists. Candidate: mark the row uploaded (no deletion). Like the others it changes nothing until the user confirms.
 4. Show the findings with counts. Nothing changes until the user clicks "Clean up selected".
 5. Deletions use the user's session and the Storage API. Each result is reported. The routine is idempotent and safe to interrupt.
 
@@ -1084,3 +1085,24 @@ P12 needs P11 ; P13 needs most ; P14 last
 ```
 
 Core graph and simulation work is never blocked by infrastructure that needs your action: pure modules and UI development use the auth and Supabase test doubles in `src/testing` (never shipped), and the real project is wired in when it exists. The Gmail account and SMTP setup (P15.11 to P15.15), migration administration (P16.16) and privacy and support documentation (P14.2, P14.7) are owner-action or documentation tasks. They never block M3 to M6.
+
+## 16. Owner decisions log (December 2026)
+
+These decisions were made by the owner after Revision 4 was approved. They take precedence over any earlier text they contradict.
+
+1. **Cloud mode is always on.** Signed-in users' worlds are saved to Supabase. There is no build switch to turn cloud saving off (the interim `VITE_CLOUD_WORLDS` switch is removed). Until the sync stages (P17.5 onwards) land, cloud saving is the stage 2 write-through described in 5.12: no device copy, no offline saves, failed saves reported and not queued. After sync, every world is kept on the device and synced to Supabase. Automated tests use the in-repo fake backend.
+2. **The sample world** stays session-only in cloud mode; provenance records are not offered for it (the form is disabled with a reason). "Save a copy of the sample to my account" creates a cloud world that does take records.
+3. **Inspector record creation (R-5.3 AC2)** opens the provenance form prefilled with the entity. The user picks the previous and new state and presses "Create record". There is no one-click creation, because the states are part of the hash.
+4. **No contract override in the verifier.** A bundle naming a contract other than the configured one is rejected with a reason (R-10.1 AC1 allows an override; none is offered).
+5. **Stored-file check, fourth finding:** "reserved with object" is marked uploaded after confirmation (5.11 B).
+6. **Damaged provenance records are skipped and flagged.** A provenance list load returns the records that pass the hash check plus a list of the ids that failed it. A failing record is never shown as valid; the UI shows a warning with the count ("1 record failed its integrity check").
+7. **Persisted scenario results and reports** (used by P16.9, the device cache and the backup):
+   - Result record: `{ id, worldId, scenarioId, datasetHash, computedAt, result }`. Report record: `{ id, worldId, scenarioResultId, createdAt, report }`. These mirror `scenario_results` and `impact_reports` in migration 0001 (a report always links to a result).
+   - `result` and `report` are JSON objects of at most 1 MiB (the column checks), each with a top-level `format: 1`. `Map` and `Set` values from the in-memory types are written as arrays sorted by UTF-16 code units. The JSON content is defined by a core codec with round-trip tests.
+8. **Backup format v1 details (11.1):**
+   - `worldId` is omitted from results and reports in the file (the file holds one world).
+   - Each provenance transaction and verification check carries every field the model validators require (`AnchorTx`, `VerificationCheck`), not only the fields listed in 11.1. On restore every transaction is still forced to `restored: true` with receipt `pending`, and every check to `restored: true`.
+   - Restore assigns new ids to the world, scenarios, results, reports and events and rewrites the links (`scenarioId`, `scenarioResultId`, `worldId`).
+   - `sourceFiles` is not part of v1: the builder never writes it and the validator rejects a file that contains it. A later format version may add it.
+   - `appVersion` is injected at build time as the package version plus the short git commit hash (for example `0.0.0+56a6d91`). It is a label, not a security check.
+
