@@ -277,6 +277,15 @@ export function validateAnchorTx(input: unknown): Result<AnchorTx, ValidationErr
   if (input.restored !== undefined && typeof input.restored !== 'boolean') {
     i.add('restored', 'must_be_boolean');
   }
+  // A restored transaction starts pending until it is independently verified. The receipt can
+  // then only move through updateTransactionReceipt (owner rule; the import cannot claim success).
+  if (
+    input.restored === true &&
+    typeof input.receipt === 'string' &&
+    TERMINAL_RECEIPTS.includes(input.receipt)
+  ) {
+    i.add('receipt', 'restored_must_be_pending');
+  }
   return i.result(input);
 }
 

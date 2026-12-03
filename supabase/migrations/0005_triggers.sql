@@ -16,7 +16,7 @@
 -- allows it only in this named function, only as count(*) filtered on world_id, and only while the
 -- function never mentions user_id or auth.uid().
 
--- 1. bump_revision: worlds and scenarios.
+-- 1. bump_revision: worlds (only once complete, see the trigger below) and scenarios.
 create or replace function public.bump_revision() returns trigger
 language plpgsql
 security invoker
@@ -178,8 +178,12 @@ revoke all on function public.world_import_guard() from public, anon, authentica
 revoke all on function public.anchor_tx_guard() from public, anon, authenticated;
 revoke all on function public.file_state_guard() from public, anon, authenticated;
 
+-- The WHEN clause skips the bump while a world is still uploading, so completing the upload (the
+-- uploading to complete update) leaves revision at 1. Every later update of a complete world
+-- bumps. A client cannot slip a change past this: world_import_guard rejects complete back to
+-- uploading, and revision and updated_at are not in the API roles' UPDATE grant.
 create trigger worlds_bump_revision before update on public.worlds
-  for each row execute function public.bump_revision();
+  for each row when (old.import_status = 'complete') execute function public.bump_revision();
 create trigger scenarios_bump_revision before update on public.scenarios
   for each row execute function public.bump_revision();
 

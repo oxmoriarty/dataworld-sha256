@@ -159,11 +159,23 @@ describe('access matrix (design 4.3)', () => {
         const event = fn === 'world_import_guard_rows' ? 'insert' : 'update';
         expect(s).toMatch(
           new RegExp(
-            `^create trigger \\w+ before ${event} on public\\.${table} for each row execute function `,
+            `^create trigger \\w+ before ${event} on public\\.${table} for each row (when \\(old\\.import_status = ''\\) )?execute function `,
           ),
         );
+        // The only WHEN clause is on the worlds revision bump: completing an upload must not bump.
+        const hasWhen = s.includes(' when (');
+        expect(hasWhen).toBe(s.startsWith('create trigger worlds_bump_revision '));
       }
     });
+  });
+
+  it("skips the worlds revision bump unless the old import_status is 'complete'", () => {
+    // parseSql blanks string literals, so the literal is checked on the raw file text.
+    const raw = fs.readFileSync(path.join(dir, '0005_triggers.sql'), 'utf8');
+    expect(raw).toMatch(
+      /create trigger worlds_bump_revision before update on public\.worlds\s+for each row when \(old\.import_status = 'complete'\) execute function public\.bump_revision\(\);/,
+    );
+    expect(raw.match(/\bwhen \(/gi)?.length).toBe(1);
   });
 
   it('defines every trigger function as security invoker with an empty search_path', () => {

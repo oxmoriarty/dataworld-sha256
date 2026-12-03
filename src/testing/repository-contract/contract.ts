@@ -446,6 +446,50 @@ export function runProvenanceRepositoryContract(name: string, create: Repository
       expect(value(await provenance.getEvent('event-2')).transactions).toHaveLength(0);
     });
 
+    it.each(['success', 'reverted', 'dropped'] as const)(
+      'rejects a restored transaction with receipt %s and stores nothing',
+      async (receipt) => {
+        const { provenance } = await create();
+        value(await provenance.appendEvent(makeEvent('1', { worldId: null })));
+        const rejected = error(
+          await provenance.addTransaction(
+            'event-1',
+            makeTransaction('1', { receipt, blockNumber: '12', restored: true }),
+          ),
+        );
+        expect(rejected.kind).toBe('validation');
+        if (rejected.kind === 'validation') {
+          expect(rejected.issues).toContainEqual({
+            field: 'receipt',
+            issue: 'restored_must_be_pending',
+          });
+        }
+        expect(value(await provenance.getEvent('event-1')).transactions).toEqual([]);
+        // Nothing was stored, so the same id and hash are still free for a pending restore.
+        const stored = value(
+          await provenance.addTransaction('event-1', makeTransaction('1', { restored: true })),
+        );
+        expect(stored).toMatchObject({ receipt: 'pending', restored: true });
+      },
+    );
+
+    it('accepts a restored pending transaction, reads it back restored, and still settles it', async () => {
+      const { provenance } = await create();
+      value(await provenance.appendEvent(makeEvent('1', { worldId: null })));
+      const stored = value(
+        await provenance.addTransaction('event-1', makeTransaction('1', { restored: true })),
+      );
+      expect(stored).toMatchObject({ receipt: 'pending', restored: true });
+      expect(value(await provenance.getEvent('event-1')).transactions).toEqual([stored]);
+      const settled = value(
+        await provenance.updateTransactionReceipt('tx-1', {
+          receipt: 'success',
+          blockNumber: '12',
+        }),
+      );
+      expect(settled).toMatchObject({ receipt: 'success', blockNumber: '12', restored: true });
+    });
+
     it('guards verification recording', async () => {
       const { provenance } = await create();
       value(await provenance.appendEvent(makeEvent('1', { worldId: null })));

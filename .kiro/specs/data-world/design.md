@@ -481,7 +481,7 @@ Per-table privileges for `authenticated`:
 Cascade deletes run as the table owner, so denying direct DELETE on entities and relationships does not block world deletion.
 
 Triggers (all `SECURITY INVOKER`; each has tests):
-1. `bump_revision`: before update on worlds and scenarios: `revision = old.revision + 1`, `updated_at = now()`.
+1. `bump_revision`: before update on scenarios, and on worlds only `when (old.import_status = 'complete')`: `revision = old.revision + 1`, `updated_at = now()`. The update that completes an upload (and any update while uploading) does not bump, so a new world is at revision 1 in every adapter. A complete world cannot return to `uploading` (`world_import_guard`), and `revision` is not in the UPDATE grant, so a client cannot skip a bump on a complete world.
 2. `layout_versioning`: before update on `world_layouts`: `previous_positions = old.positions`, `previous_revision = old.revision`, `revision = old.revision + 1`, `updated_at = now()`.
 3. `block_user_id_change`: before update, reject changes to `user_id`.
 4. `world_import_guard`: before insert on entities and relationships, require the parent world to be `uploading`; before update on worlds, allow `uploading` → `complete` only if actual counts equal declared counts; reject changes to the import columns after `complete`.
@@ -577,17 +577,22 @@ Classification of a failed cloud call, by `classifyCloudError(err)` in `adapters
 
 | Class | Typical signals | Handling |
 |---|---|---|
-| `transient` | network error, timeout, HTTP 5xx, 429 | backoff 1 s, 2 s, 4 s … capped at 5 minutes with jitter; reset on success or `online` |
+| `transient` | network error, timeout, HTTP 408, 429, 5xx other than 502/503/504 | backoff 1 s, 2 s, 4 s … capped at 5 minutes with jitter; reset on success or `online` |
 | `auth` | HTTP 401, JWT expired, refresh failure | pause the outbox; state `needs attention: sign in again`; operations kept; resume for the same user |
 | `capacity` | database or Storage at its platform limit (5.10) | operation `blocked` with reason; no tight retry; retry on user request or every 15 minutes; message per R-14.7 |
 | `too_large` | HTTP 413, "request entity too large" | halve chunk size (floor 25 rows) and retry; if still rejected, `failed` with a specific message |
 | `permanent` | RLS denial (403 / 42501), constraint violation (23xxx), invalid payload | operation `failed`; readable reason; retry, discard (confirm) or export |
 | `unknown` | anything else | treated as `transient` three times, then `failed` |
 
+- Class names and handling today (P16.6 `classifyCloudError`): HTTP 502, 503, 504, PostgREST `PGRST000`-`PGRST002`, connection errors (class 08) and a failed request while the browser is online map to `cloud_unavailable`. 429, 408 and every other 5xx map to `transient`. Both back off the same way; only the user message differs. `offline` is returned only when the caller reports the browser offline and there was no HTTP response.
+- Partial create (P16.6 skeleton): `createWorld` inserts the world as `uploading`, writes entities, then relationships, then completes it. A failure after the world row exists returns the classified error and leaves the world as it is. Reads (`getWorld`, `listWorlds`) return only `complete` worlds, so it is invisible. The skeleton never deletes an `uploading` world, because a completion whose response was lost may have committed. P16.7's resumable upload resumes such a world (compare counts, finish missing chunks, complete) or removes it explicitly, as in the rule below.
 - Uploading worlds: on each sync, a world in `uploading` state with remaining local chunks gets those chunks enqueued. A cloud world in `uploading` state with no local copy, no outbox operations, and older than 24 hours is deleted by the owning client. A world blocked by capacity is never deleted for staleness.
 - Paused or unreachable Supabase: the first failing request after `online` yields `cloud_unavailable`, distinct from `offline`. The same classification applies to Auth refresh failures that are network errors or server errors, so a paused project never turns into `expired` and never seals or purges the cache (3.5, R-13.3 AC9, R-14.8 AC4). While `cloud_unavailable`, the runner backs off as for `transient` and the UI shows "Cloud unavailable. The project may be paused or down."
 - Corrupt outbox record: moved to `quarantined`, listed in the diagnostics panel.
 - Persistent storage and quota handling per R-16.6.
+- Cloud read order: the original import order is not stored (no ordinal column). The cloud repository returns entities and relationships sorted by key (code-unit order). The dataset hash sorts by key too, so hash verification on load is not affected. A view that needs the upload order (CSV preview, export) differs from the local copy.
+- Mapper validation (P16.6, `adapters/cloud/mappers.ts`): the mappers enforce the SQL constraints, which are stricter than the core validators: lower-case hex hashes and addresses, lengths in code points, a 64-hex salt, canonical decimal block-number strings, and no NUL or lone surrogate in text. A violation is a `validation` result before any request. Core is not broadened or tightened to match. Restore (P18) must lower-case addresses before calling the repository.
+- Restored transactions: core `validateAnchorTx` rejects `restored: true` with any receipt other than `pending` (`receipt`, `restored_must_be_pending`) in every adapter, and the cloud mapper repeats the check. A restored transaction starts pending and moves only through `updateTransactionReceipt` after independent verification. Non-restored terminal transactions are stored by insert-pending then update, because the insert policy accepts only `pending`.
 
 ### 5.6 Status derivation (provenance)
 ```

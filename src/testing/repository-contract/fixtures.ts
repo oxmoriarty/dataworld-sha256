@@ -83,7 +83,7 @@ export function makeEvent(
     worldId: 'world-1',
     schemaVersion: 1,
     canonicalJson: `{"n":"${digit}"}`,
-    salt: `0x${'11'.repeat(16)}`,
+    salt: `0x${'11'.repeat(32)}`,
     eventHash: hash(digit),
     ...overrides,
   };
@@ -108,7 +108,8 @@ export function makeVerification(
 ): VerificationCheck {
   return {
     id: `check-${digit}`,
-    checkedAt: 2000,
+    // Distinct per digit: checks with equal times have no defined order in a database.
+    checkedAt: 2000 + (Number.parseInt(digit, 10) || 0),
     chainId: 84532,
     contract: ADDRESS_A,
     submitter: ADDRESS_B,

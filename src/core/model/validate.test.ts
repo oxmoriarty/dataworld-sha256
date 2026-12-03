@@ -156,10 +156,34 @@ describe('validateAnchorTx', () => {
   it('accepts valid transactions', () => {
     expect(validateAnchorTx(makeTransaction('1')).ok).toBe(true);
     expect(
-      validateAnchorTx(
-        makeTransaction('1', { receipt: 'success', blockNumber: '12', restored: true }),
-      ).ok,
+      validateAnchorTx(makeTransaction('1', { receipt: 'success', blockNumber: '12' })).ok,
     ).toBe(true);
+    expect(validateAnchorTx(makeTransaction('1', { restored: true })).ok).toBe(true);
+    expect(
+      validateAnchorTx(makeTransaction('1', { restored: false, receipt: 'reverted' })).ok,
+    ).toBe(true);
+  });
+
+  it.each(['success', 'reverted', 'dropped'] as const)(
+    'rejects a restored transaction with receipt %s, without echoing values',
+    (receipt) => {
+      const r = validateAnchorTx(
+        makeTransaction('1', { receipt, blockNumber: '12', restored: true }),
+      );
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect(r.error.kind).toBe('validation');
+        expect(r.error.issues).toEqual([{ field: 'receipt', issue: 'restored_must_be_pending' }]);
+        expect(JSON.stringify(r.error)).not.toContain('12');
+      }
+    },
+  );
+
+  it('reports only the receipt issue once for a restored transaction with an unknown receipt', () => {
+    const r = validateAnchorTx(makeTransaction('1', { receipt: 'ok' as never, restored: true }));
+    expect(r.ok ? [] : r.error.issues.map((i) => i.issue)).not.toContain(
+      'restored_must_be_pending',
+    );
   });
 
   it.each([

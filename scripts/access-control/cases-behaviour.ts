@@ -59,7 +59,7 @@ const importCases: AccessCase[] = [
         'declared counts were not stored',
       );
       check(typeof after.dataset_hash === 'string', 'dataset_hash was not stored');
-      check(after.revision === 2, 'revision did not increase on completion');
+      check(after.revision === 1, 'completion must not bump the revision');
       await ok(a.client.from('worlds').delete().eq('id', w.worldId), 'delete world');
     },
   },
@@ -190,6 +190,33 @@ const triggerCases: AccessCase[] = [
       await ok(a.client.from('scenarios').update({ name: 's3' }).eq('id', id), 'update scenario 2');
       const s = await one(a, 'scenarios', { id }, 'scenario');
       check(s.revision === 3, 'scenarios.revision is not 3 after two updates');
+    },
+  },
+  {
+    id: 'trigger.world_completion_no_bump',
+    area: 'worlds',
+    description:
+      'Completing an upload leaves revision at 1; the next update of the complete world bumps it to 2',
+    requirements: ['R-14.3', 'R-19.1 AC2'],
+    run: async (ctx) => {
+      const a = ctx.a;
+      const w = await createOpenWorld(ctx, a.client, 'ac completion');
+      const started = await one(a, 'worlds', { id: w.worldId }, 'world uploading');
+      check(
+        started.import_status === 'uploading' && started.revision === 1,
+        'world did not start as uploading at revision 1',
+      );
+      await ok(completeWorld(ctx, a.client, w.worldId, 2, 0), 'complete');
+      const done = await one(a, 'worlds', { id: w.worldId }, 'world complete');
+      check(done.import_status === 'complete', 'import_status is not complete');
+      check(done.revision === 1, 'completion bumped the revision');
+      await ok(
+        a.client.from('worlds').update({ name: 'ac completion renamed' }).eq('id', w.worldId),
+        'rename complete world',
+      );
+      const renamed = await one(a, 'worlds', { id: w.worldId }, 'world renamed');
+      check(renamed.revision === 2, 'a metadata update of a complete world did not bump to 2');
+      await ok(a.client.from('worlds').delete().eq('id', w.worldId), 'delete world');
     },
   },
   {

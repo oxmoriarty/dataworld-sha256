@@ -99,7 +99,10 @@ where n.nspname = 'public' and p.prosecdef;
 --   world_backups_block_user_id_change, world_backups_file_state_guard,
 --   world_layouts_block_user_id_change, world_layouts_layout_versioning,
 --   worlds_block_user_id_change, worlds_bump_revision, worlds_import_guard.
-select c.relname as table_name, t.tgname as trigger_name, t.tgenabled as enabled
+-- The definition of worlds_bump_revision must contain WHEN ((old.import_status = 'complete'::text)):
+-- completing an upload does not bump the revision. No other trigger has a WHEN clause.
+select c.relname as table_name, t.tgname as trigger_name, t.tgenabled as enabled,
+       pg_get_triggerdef(t.oid) as definition
 from pg_trigger t
 join pg_class c on c.oid = t.tgrelid
 join pg_namespace n on n.oid = c.relnamespace
