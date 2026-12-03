@@ -49,10 +49,20 @@ async function drain(
   return ok(out);
 }
 
+/** A one-chunk stream of the bytes. Not `Blob.stream()`, which some environments lack. */
+function streamOf(bytes: Uint8Array<ArrayBuffer>): ReadableStream<Uint8Array<ArrayBuffer>> {
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
+}
+
 export async function gzipBytes(data: Uint8Array): Promise<Uint8Array> {
   const copy = new Uint8Array(data.byteLength);
   copy.set(data);
-  const stream = new Blob([copy]).stream().pipeThrough(new CompressionStream('gzip'));
+  const stream = streamOf(copy).pipeThrough(new CompressionStream('gzip'));
   const out = await drain(stream, Number.MAX_SAFE_INTEGER);
   if (!out.ok) throw new Error('gzip failed');
   return out.value;
@@ -71,7 +81,7 @@ export async function readBackupText(
   if (isGzip(bytes)) {
     const copy = new Uint8Array(bytes.byteLength);
     copy.set(bytes);
-    const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const stream = streamOf(copy).pipeThrough(new DecompressionStream('gzip'));
     const out = await drain(stream, maxBytes);
     if (!out.ok) return out;
     raw = out.value;
