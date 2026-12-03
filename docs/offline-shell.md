@@ -141,7 +141,7 @@ Mutation checks: making every window count as authenticated fails tests 3 and 4;
   message the app sends. In the app, `ServiceWorkerUi` derives that flag from the session store.
 - The runtime-cache gate is in worker memory and a window announces itself; a restarted worker
   does not cache until the window announces again.
-- No IndexedDB cache, outbox, sync, session persistence or logout cache purge (P17.2).
+- Logout with purge deletes the `dw-runtime-*` caches from the page (P17.2); "keep" and "Clear local data" leave them. The session flag sent to the worker turns false when the session ends. No outbox runner, sync or session persistence yet.
 - Protected bundles and samples are not available offline until an authenticated online load of
   the current version has happened. After an update they must be loaded again.
 - Service workers require HTTPS or localhost. The worker is registered in production builds only.

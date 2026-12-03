@@ -83,6 +83,13 @@ describe('wallet store', () => {
     walletActions.disconnect(store);
     expect(store.getState()).toEqual({ status: 'disconnected' });
   });
+
+  it('reset drops the connection', () => {
+    const store = createWalletStore();
+    walletActions.connect(store, '0xabc', 84532);
+    store.reset();
+    expect(store.getState()).toEqual({ status: 'disconnected' });
+  });
 });
 
 describe('sync store', () => {

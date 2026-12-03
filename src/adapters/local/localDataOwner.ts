@@ -1,0 +1,245 @@
+/**
+ * Who owns the local cache (design 3.5.1 and 5.8, R-13.3, R-16.5 to R-16.7).
+ *
+ * - It holds the one open database of the signed-in user and closes it as soon as the session no
+ *   longer belongs to that user (logout, expiry, revocation, password recovery, another user).
+ *   Closing is all that happens then: the database stays on disk, sealed, and is neither read nor
+ *   deleted. The same user opens it again after signing in, with the data intact.
+ * - It deletes a database only in `purge` and `deleteForeignData`, both explicit user actions.
+ * - It finds other accounts' databases from the name list only and deletes them by name.
+ * - Nothing is opened before it is needed, so a session alone creates no database.
+ */
+import { sessionUserId, type SessionState } from '../../state/session';
+import type { ReadableStore } from '../../state/store';
+import {
+  BACKUP_EXPORT_UNAVAILABLE,
+  type BackupExportCapability,
+  type LocalDataService,
+  type PersistenceOutcome,
+  type PurgeResult,
+  type StorageInfo,
+} from '../../services/localData';
+import { createGuardedIndexedDb, IndexedDbBlockedError } from '../storage/guardedIndexedDb';
+import { countOutbox } from './outbox';
+import { openUserDatabase, type UserDatabase } from './openUserDatabase';
+import { userDatabaseName } from './schema';
+
+const DATABASE_PREFIX = 'dataworld:';
+const RUNTIME_CACHE_PREFIX = 'dw-runtime-';
+
+/** The part of `navigator.storage` used here, so tests can pass a stub. */
+export interface StorageManagerLike {
+  estimate?: () => Promise<{ usage?: number; quota?: number }>;
+  persist?: () => Promise<boolean>;
+  persisted?: () => Promise<boolean>;
+}
+
+export interface LocalDataOwnerOptions {
+  readonly session: ReadableStore<SessionState>;
+  /** Defaults to the browser's IndexedDB. Tests pass a fake-indexeddb factory. */
+  readonly factory?: () => IDBFactory;
+  /** Defaults to `navigator.onLine`. */
+  readonly isOnline?: () => boolean;
+  /** Defaults to `navigator.storage`. */
+  readonly storage?: () => StorageManagerLike | undefined;
+  /** Deletes the `dw-runtime-*` caches. Defaults to the Cache API of the page. */
+  readonly clearRuntimeCaches?: () => Promise<void>;
+  readonly backupExport?: BackupExportCapability;
+  readonly now?: () => number;
+}
+
+export interface LocalDataOwner extends LocalDataService {
+  /**
+   * The user's open database, opened on first use. Rejects unless the session belongs to exactly
+   * this user. The handle is closed when the session ends or changes owner.
+   */
+  open: (userId: string) => Promise<UserDatabase>;
+  /** Starts watching the session. Returns a function that stops watching and closes the database. */
+  start: () => () => void;
+}
+
+async function deleteRuntimeCaches(): Promise<void> {
+  const store = (globalThis as { caches?: CacheStorage }).caches;
+  if (!store) return;
+  for (const name of await store.keys()) {
+    if (name.startsWith(RUNTIME_CACHE_PREFIX)) await store.delete(name);
+  }
+}
+
+export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataOwner {
+  const { session } = options;
+  const guarded = createGuardedIndexedDb(session, options.factory);
+  const isOnline = options.isOnline ?? ((): boolean => globalThis.navigator.onLine);
+  const storage =
+    options.storage ??
+    ((): StorageManagerLike | undefined =>
+      (globalThis.navigator as Navigator | undefined)?.storage);
+
+  interface Current {
+    readonly userId: string;
+    readonly ready: Promise<UserDatabase>;
+  }
+  let current: Current | null = null;
+
+  /** Closes the open database (waiting for a pending open) and forgets it. Deletes nothing. */
+  const closeCurrent = async (): Promise<void> => {
+    const old = current;
+    current = null;
+    if (!old) return;
+    try {
+      (await old.ready).close();
+    } catch {
+      // The open failed, so there is no handle to close.
+    }
+  };
+
+  const open = (userId: string): Promise<UserDatabase> => {
+    if (current?.userId === userId) return current.ready;
+    void closeCurrent();
+    const ready = openUserDatabase(userId, {
+      session,
+      ...(options.factory ? { factory: options.factory } : {}),
+      ...(options.now ? { now: options.now } : {}),
+    });
+    const entry: Current = { userId, ready };
+    current = entry;
+    ready.catch(() => {
+      if (current === entry) current = null;
+    });
+    return ready;
+  };
+
+  const cloudUnreachable = (): boolean => {
+    const state = session.getState();
+    return state.status === 'authenticated-offline' || !isOnline();
+  };
+
+  /** Names of every database, or null when the browser cannot list them. */
+  const listNames = async (): Promise<string[] | null> => {
+    try {
+      const list = await guarded.databases();
+      return list.flatMap((info) => (info.name === undefined ? [] : [info.name]));
+    } catch {
+      return null;
+    }
+  };
+
+  const deleteNamed = async (name: string): Promise<PurgeResult> => {
+    try {
+      await guarded.deleteDatabase(name);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, reason: error instanceof IndexedDbBlockedError ? 'blocked' : 'failed' };
+    }
+  };
+
+  const ownsSession = (userId: string): boolean =>
+    userId !== '' && sessionUserId(session.getState()) === userId;
+
+  return {
+    backupExport: options.backupExport ?? BACKUP_EXPORT_UNAVAILABLE,
+    open,
+
+    start() {
+      const sync = (): void => {
+        if (current && sessionUserId(session.getState()) !== current.userId) void closeCurrent();
+      };
+      const unsubscribe = session.subscribe(sync);
+      return () => {
+        unsubscribe();
+        void closeCurrent();
+      };
+    },
+
+    async inspect(userId) {
+      const unreachable = cloudUnreachable();
+      if (!ownsSession(userId)) {
+        return { exists: false, pendingOperations: 0, cloudUnreachable: unreachable };
+      }
+      const names = await listNames();
+      // Without a name list it is unknown whether a database exists. Opening would create one, so
+      // report it as present with an unreadable outbox (warned about) and open nothing.
+      if (names === null) {
+        return { exists: true, pendingOperations: null, cloudUnreachable: unreachable };
+      }
+      const exists = names.includes(userDatabaseName(userId));
+      if (!exists) return { exists: false, pendingOperations: 0, cloudUnreachable: unreachable };
+      try {
+        const database = await open(userId);
+        const pending = database.kind === 'indexeddb' ? await countOutbox(database.db) : null;
+        return { exists: true, pendingOperations: pending, cloudUnreachable: unreachable };
+      } catch {
+        return { exists: true, pendingOperations: null, cloudUnreachable: unreachable };
+      }
+    },
+
+    async purge(userId, purgeOptions = {}) {
+      if (!ownsSession(userId)) return { ok: false, reason: 'no_session' };
+      if (cloudUnreachable() && purgeOptions.confirmCloudUnreachable !== true) {
+        return { ok: false, reason: 'cloud_unreachable_unconfirmed' };
+      }
+      // Close first, then delete (design 5.8). Closing also lets the delete finish at once.
+      await closeCurrent();
+      const result = await deleteNamed(userDatabaseName(userId));
+      if (result.ok && purgeOptions.clearRuntimeCaches === true) {
+        try {
+          await (options.clearRuntimeCaches ?? deleteRuntimeCaches)();
+        } catch {
+          // The caches hold only public application files. A failure must not undo the purge.
+        }
+      }
+      return result;
+    },
+
+    async seal(userId) {
+      if (current?.userId === userId) await closeCurrent();
+    },
+
+    async hasForeignData(userId) {
+      if (!ownsSession(userId)) return false;
+      const own = userDatabaseName(userId);
+      const names = await listNames();
+      return (names ?? []).some((name) => name.startsWith(DATABASE_PREFIX) && name !== own);
+    },
+
+    async deleteForeignData(userId) {
+      if (!ownsSession(userId)) return { ok: false, reason: 'no_session' };
+      const own = userDatabaseName(userId);
+      const names = await listNames();
+      if (names === null) return { ok: false, reason: 'failed' };
+      let failure: PurgeResult = { ok: true };
+      for (const name of names) {
+        if (!name.startsWith(DATABASE_PREFIX) || name === own) continue;
+        const result = await deleteNamed(name);
+        if (!result.ok) failure = result;
+      }
+      return failure;
+    },
+
+    async storageInfo(): Promise<StorageInfo> {
+      const manager = storage();
+      let usage: number | null = null;
+      let quota: number | null = null;
+      let persisted: boolean | null = null;
+      try {
+        const estimate = await manager?.estimate?.();
+        usage = estimate?.usage ?? null;
+        quota = estimate?.quota ?? null;
+        persisted = (await manager?.persisted?.()) ?? null;
+      } catch {
+        // Report what is known.
+      }
+      return { usage, quota, persisted };
+    },
+
+    async requestPersistence(): Promise<PersistenceOutcome> {
+      const manager = storage();
+      if (!manager?.persist) return 'unsupported';
+      try {
+        return (await manager.persist()) ? 'granted' : 'denied';
+      } catch {
+        return 'denied';
+      }
+    },
+  };
+}

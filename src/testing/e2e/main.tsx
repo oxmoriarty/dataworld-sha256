@@ -13,7 +13,7 @@ import { installE2eGraph } from './graphBenchHook';
 
 const { auth, hook } = installE2eAuth(window);
 const session = createAppSession(auth);
-hook.attach(session.controller, session.store, session.logout);
+hook.attach(session.controller, session.store, session.logout, session.localData);
 installE2eCsv(window);
 installE2eGraph(window);
 installE2eExplorer(window);

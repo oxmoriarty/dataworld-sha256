@@ -18,6 +18,7 @@ export function mountApp(session: AppSession): void {
         auth={session.auth}
         logout={session.logout}
         completeReset={session.completeReset}
+        localData={session.localData}
       />
     </StrictMode>,
   );

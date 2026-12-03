@@ -7,6 +7,7 @@ import {
   validateFullName,
   validatePassword,
 } from '../auth/validation';
+import { DataAndStoragePanel } from './DataAndStorage';
 import { Link } from '../router/Link';
 import { buttonClass, FormField } from '../public/FormField';
 import type { AuthProfile } from '../../services/auth';
@@ -245,9 +246,7 @@ export default function AccountView() {
         <h2 id="storage-title" className="text-lg font-semibold">
           Data and Storage
         </h2>
-        <p className="text-fg-muted">
-          Placeholder. Data and storage options are not available yet.
-        </p>
+        <DataAndStoragePanel />
       </section>
 
       <section aria-labelledby="removal-title" className={PANEL}>

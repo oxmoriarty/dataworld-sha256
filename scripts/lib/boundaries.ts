@@ -339,7 +339,12 @@ export function checkBoundaries(
       });
     }
     for (const ref of info.refs) {
-      if (ref.external !== 'idb' || under(rel(file), cfg.idbDir + '/')) continue;
+      if (ref.external !== 'idb') continue;
+      // Under idbDir only `wrap` (and type-only imports) is allowed: `openDB`, `deleteDB` and
+      // `unwrap` would open or delete databases without the session gate of the guarded module.
+      const inIdbDir = under(rel(file), cfg.idbDir + '/');
+      const forbidden = inIdbDir ? ref.valueNames.filter((n) => n !== 'wrap') : ['*'];
+      if (forbidden.length === 0) continue;
       add({
         rule: 'indexeddb-direct-use',
         file: rel(file),
@@ -347,9 +352,10 @@ export function checkBoundaries(
         dependency: 'idb',
         chain: [rel(file)],
         message:
-          `${rel(file)}:${String(ref.line)} imports "${ref.specifier}". ` +
-          `Boundary violated: the idb package is only available under ${cfg.idbDir}/, ` +
-          `and raw IndexedDB only through ${cfg.indexedDbModule}.`,
+          `${rel(file)}:${String(ref.line)} imports "${ref.specifier}"` +
+          (inIdbDir ? ` (${forbidden.join(', ')}). ` : '. ') +
+          `Boundary violated: the idb package is only available under ${cfg.idbDir}/ ` +
+          `and there only as \`wrap\` or type imports. Raw IndexedDB is only available through ${cfg.indexedDbModule}.`,
       });
     }
   }

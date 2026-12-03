@@ -1,5 +1,6 @@
-import type { SessionController } from '../../state';
+import { sessionUserId, type SessionController } from '../../state';
 import type { SessionState, Store } from '../../state';
+import type { UserDatabase } from '../../adapters/local/openUserDatabase';
 import {
   createGuardedIndexedDb,
   type GuardedIndexedDb,
@@ -37,10 +38,13 @@ export interface E2eAuthHook {
   status: () => string;
   /** Tries to open a database through the guarded opener. */
   openDb: (name: string) => Promise<'opened' | 'refused'>;
+  /** Creates the signed-in user's local database with one world and `outbox` pending operations. */
+  seedLocalData: (outbox?: number) => Promise<void>;
   attach: (
     controller: SessionController,
     store: Store<SessionState>,
     logout?: (scope: 'local') => Promise<unknown>,
+    local?: { open: (userId: string) => Promise<UserDatabase> },
   ) => void;
 }
 
@@ -84,6 +88,7 @@ export function installE2eAuth(target: Window): { auth: FakeAuthService; hook: E
   let store: Store<SessionState> | null = null;
   let idb: GuardedIndexedDb | null = null;
   let logoutAction: ((scope: 'local') => Promise<unknown>) | null = null;
+  let local: { open: (userId: string) => Promise<UserDatabase> } | null = null;
   const need = (): SessionController => {
     if (!controller) throw new Error('e2e hook is not attached');
     return controller;
@@ -116,7 +121,18 @@ export function installE2eAuth(target: Window): { auth: FakeAuthService; hook: E
         return 'refused';
       }
     },
-    attach(c, s, logout) {
+    async seedLocalData(outbox = 0) {
+      const id = store ? sessionUserId(store.getState()) : null;
+      if (!local || id === null) throw new Error('no local data or no session');
+      const db = await local.open(id);
+      if (db.kind !== 'indexeddb') throw new Error('IndexedDB is not available');
+      await db.db.put('worlds', { id: 'e2e-world' });
+      for (let i = 0; i < outbox; i += 1) {
+        await db.db.add('outbox', { id: `e2e-op-${String(i)}`, userId: id, state: 'pending' });
+      }
+    },
+    attach(c, s, logout, localData) {
+      local = localData ?? null;
       controller = c;
       logoutAction = logout ?? null;
       store = s;

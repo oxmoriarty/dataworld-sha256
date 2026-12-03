@@ -361,6 +361,31 @@ describe('IndexedDB is reachable only through the guarded opener', () => {
     expect(checkBoundaries(root)).toEqual([]);
   });
 
+  it('allows type-only idb imports under src/adapters/local', () => {
+    const root = makeFixture(
+      baseline({
+        'src/adapters/local/db.ts':
+          "import type { IDBPDatabase } from 'idb';\nimport { wrap, type DBSchema } from 'idb';\nexport const w = wrap;\nexport type D = IDBPDatabase | DBSchema;\n",
+      }),
+    );
+    expect(checkBoundaries(root)).toEqual([]);
+  });
+
+  it.each([
+    ['openDB', "import { openDB } from 'idb';\nexport const o = openDB;\n"],
+    ['deleteDB', "import { deleteDB } from 'idb';\nexport const o = deleteDB;\n"],
+    ['unwrap', "import { unwrap, wrap } from 'idb';\nexport const o = [unwrap, wrap];\n"],
+    ['a namespace import', "import * as idb from 'idb';\nexport const o = idb;\n"],
+    ['a renamed openDB', "import { openDB as open } from 'idb';\nexport const o = open;\n"],
+    ['a re-export', "export { openDB } from 'idb';\n"],
+    ['a dynamic import', "export const o = () => import('idb');\n"],
+  ])('rejects %s from idb under src/adapters/local', (_name, source) => {
+    const root = makeFixture(baseline({ 'src/adapters/local/db.ts': source }));
+    const v = checkBoundaries(root);
+    expect(rules(v)).toEqual(['indexeddb-direct-use']);
+    expect(v[0]?.dependency).toBe('idb');
+  });
+
   it('still rejects raw indexedDB under src/adapters/local', () => {
     const root = makeFixture(
       baseline({ 'src/adapters/local/db.ts': 'export const o = () => indexedDB.open("x");\n' }),

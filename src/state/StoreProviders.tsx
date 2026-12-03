@@ -84,3 +84,11 @@ export function useProtectedStores(): ProtectedStores {
 export function useOptionalProtectedStores(): ProtectedStores | null {
   return useContext(BundleContext);
 }
+
+/** Drops the in-memory stores of the signed-in user and starts empty ones. */
+export function useResetProtectedStores(): () => void {
+  const manager = useContext(ManagerContext);
+  return () => {
+    manager?.reset();
+  };
+}

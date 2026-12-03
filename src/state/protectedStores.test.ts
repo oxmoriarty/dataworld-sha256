@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createProtectedStores, createProtectedStoresManager } from './protectedStores';
 import { createSessionStore, sessionActions } from './session';
+import { walletActions } from './wallet';
 
 function setup() {
   const session = createSessionStore();
@@ -94,5 +95,55 @@ describe('protected stores manager', () => {
     expect(manager.getSnapshot()).toBeNull();
     manager.start();
     expect(manager.getSnapshot()?.userId).toBe('u2');
+  });
+});
+
+describe('wallet state does not outlive a session or a user', () => {
+  function connected() {
+    const { manager, session } = setup();
+    manager.start();
+    session.setState(sessionActions.authenticated('A'));
+    const bundle = manager.getSnapshot();
+    if (!bundle) throw new Error('expected a bundle');
+    walletActions.connect(bundle.wallet, '0xabc', 84532);
+    return { manager, session, wallet: bundle.wallet };
+  }
+
+  it.each([
+    ['logout', sessionActions.unauthenticated()],
+    ['expiry', sessionActions.expired('A')],
+    ['recovery', sessionActions.recovery()],
+    ['a different user', sessionActions.authenticated('B')],
+  ])('is reset on %s', (_name, next) => {
+    const { session, wallet } = connected();
+    session.setState(next);
+    expect(wallet.getState()).toEqual({ status: 'disconnected' });
+  });
+
+  it('the new user starts with a disconnected wallet', () => {
+    const { session, manager } = connected();
+    session.setState(sessionActions.authenticated('B'));
+    expect(manager.getSnapshot()?.wallet.getState()).toEqual({ status: 'disconnected' });
+  });
+
+  it('reset replaces the bundle of the same user with empty stores', () => {
+    const { manager, wallet } = connected();
+    const before = manager.getSnapshot();
+    const listener = vi.fn();
+    manager.subscribe(listener);
+    manager.reset();
+    const after = manager.getSnapshot();
+    expect(after).not.toBe(before);
+    expect(after?.userId).toBe('A');
+    expect(wallet.getState()).toEqual({ status: 'disconnected' });
+    expect(before?.world.isDestroyed()).toBe(true);
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
+  it('reset does nothing without a user', () => {
+    const { manager } = setup();
+    manager.start();
+    manager.reset();
+    expect(manager.getSnapshot()).toBeNull();
   });
 });

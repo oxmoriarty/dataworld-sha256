@@ -28,6 +28,11 @@ export interface ModuleRef {
   external: string | null;
   /** True when a local-looking specifier could not be resolved (the check must fail loudly). */
   unresolved: boolean;
+  /**
+   * Names imported as values (type-only imports and `type` specifiers are left out). `'*'` stands
+   * for every form that cannot be named: namespace, default, side-effect, re-export, dynamic.
+   */
+  valueNames: string[];
 }
 
 export interface GlobalUse {
@@ -218,13 +223,35 @@ export function analyzeFile(
   const globals: GlobalUse[] = [];
   const lineOf = (n: ts.Node): number => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
 
-  const addRef = (specifier: string, kind: EdgeKind, node: ts.Node): void => {
+  const addRef = (
+    specifier: string,
+    kind: EdgeKind,
+    node: ts.Node,
+    valueNames: string[] = ['*'],
+  ): void => {
     refs.push({
       specifier,
       kind,
       line: lineOf(node),
       ...resolveSpecifier(specifier, file, options),
+      valueNames,
     });
+  };
+
+  const importedValueNames = (node: ts.ImportDeclaration): string[] => {
+    const clause = node.importClause;
+    if (!clause) return ['*'];
+    if (clause.phaseModifier === ts.SyntaxKind.TypeKeyword) return [];
+    const names: string[] = [];
+    if (clause.name) names.push('*');
+    const bindings = clause.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings)) names.push('*');
+    else if (bindings) {
+      for (const element of bindings.elements) {
+        if (!element.isTypeOnly) names.push((element.propertyName ?? element.name).text);
+      }
+    }
+    return names;
   };
 
   const visit = (node: ts.Node): void => {
@@ -233,7 +260,12 @@ export function analyzeFile(
       node.moduleSpecifier &&
       ts.isStringLiteral(node.moduleSpecifier)
     ) {
-      addRef(node.moduleSpecifier.text, 'static', node);
+      addRef(
+        node.moduleSpecifier.text,
+        'static',
+        node,
+        ts.isImportDeclaration(node) ? importedValueNames(node) : ['*'],
+      );
     } else if (
       ts.isImportEqualsDeclaration(node) &&
       ts.isExternalModuleReference(node.moduleReference) &&
@@ -259,6 +291,7 @@ export function analyzeFile(
             resolved: null,
             external: null,
             unresolved: true,
+            valueNames: ['*'],
           });
         }
       }

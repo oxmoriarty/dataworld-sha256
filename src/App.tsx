@@ -4,11 +4,13 @@ import {
   type CompleteResetAction,
   type LogoutAction,
 } from './app/auth/SessionActionsContext';
+import { LocalDataProvider } from './app/auth/LocalDataContext';
 import { AuthServiceProvider } from './app/auth/AuthServiceContext';
 import { AuthGate } from './app/AuthGate';
 import { routes } from './app/routes';
 import { ServiceWorkerUi } from './app/pwa/ServiceWorkerUi';
 import type { AuthService } from './services/auth';
+import type { LocalDataService } from './services/localData';
 import {
   ProtectedStoresProvider,
   SessionStoreProvider,
@@ -26,11 +28,13 @@ export function App({
   auth,
   logout,
   completeReset,
+  localData,
 }: {
   session?: Store<SessionState>;
   auth?: AuthService;
   logout?: LogoutAction;
   completeReset?: CompleteResetAction;
+  localData?: LocalDataService;
 }) {
   return (
     <SessionStoreProvider store={session}>
@@ -39,7 +43,9 @@ export function App({
         <AuthServiceProvider auth={auth}>
           <LogoutProvider logout={logout}>
             <CompleteResetProvider completeReset={completeReset}>
-              <AuthGate routes={routes} />
+              <LocalDataProvider localData={localData}>
+                <AuthGate routes={routes} />
+              </LocalDataProvider>
             </CompleteResetProvider>
           </LogoutProvider>
         </AuthServiceProvider>

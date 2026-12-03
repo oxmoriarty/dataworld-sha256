@@ -137,14 +137,15 @@ describe('Account', () => {
     });
   });
 
-  it('has placeholder panels with no actions, an account removal notice and a privacy link', async () => {
+  it('has a placeholder wallet panel, local-only storage actions, an account removal notice and a privacy link', async () => {
     await setup();
     const wallet = screen.getByRole('heading', { name: 'Wallet' }).closest('section');
+    expect(wallet?.querySelectorAll('button, a, input')).toHaveLength(0);
+    expect(wallet?.textContent).toMatch(/Placeholder/);
     const storage = screen.getByRole('heading', { name: 'Data and Storage' }).closest('section');
-    for (const panel of [wallet, storage]) {
-      expect(panel?.querySelectorAll('button, a, input')).toHaveLength(0);
-      expect(panel?.textContent).toMatch(/Placeholder/);
-    }
+    expect(storage?.textContent).toMatch(/unencrypted browser storage/);
+    // Only local actions here. Cloud deletion arrives with P16.14 and is never claimed.
+    expect(storage?.textContent).not.toMatch(/cloud (data )?(is|was|has been) deleted/i);
     expect(screen.getByRole('heading', { name: 'Account removal' })).toBeTruthy();
     expect(screen.getByText(/handled by the administrator/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /delete/i })).toBeNull();

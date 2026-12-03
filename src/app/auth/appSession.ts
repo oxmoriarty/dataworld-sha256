@@ -7,6 +7,7 @@ import {
   type SessionState,
   type Store,
 } from '../../state';
+import { createLocalDataOwner, type LocalDataOwner } from '../../adapters/local/localDataOwner';
 import type { AuthResult, AuthService, LogoutScope } from '../../services/auth';
 import { createAppAuth } from './createAppAuth';
 import { createCrossTabSync } from './crossTab';
@@ -15,6 +16,8 @@ export interface AppSession {
   auth: AuthService;
   store: Store<SessionState>;
   controller: SessionController;
+  /** The local cache of the signed-in user. It closes its database when the session ends. */
+  localData: LocalDataOwner;
   /** Logs out through the controller, then tells the other tabs. The scope is required. */
   logout: (scope: LogoutScope) => Promise<AuthResult<void>>;
   /** Sets the new password in the recovery state and moves the session state. */
@@ -27,6 +30,8 @@ export interface AppSession {
 export function createAppSession(auth: AuthService = createAppAuth()): AppSession {
   const store = createSessionStore(sessionActions.initializing());
   const controller = createSessionController({ auth, network: browserNetworkSource(), store });
+  const owner = createLocalDataOwner({ session: store });
+  const stopOwner = owner.start();
   const crossTab = createCrossTabSync({
     onSignedOut: () => {
       controller.signedOutElsewhere();
@@ -36,6 +41,7 @@ export function createAppSession(auth: AuthService = createAppAuth()): AppSessio
     auth,
     store,
     controller,
+    localData: owner,
     async logout(scope) {
       const result = await controller.logout(scope);
       if (result.ok) crossTab.announceSignedOut();
@@ -45,6 +51,7 @@ export function createAppSession(auth: AuthService = createAppAuth()): AppSessio
     dispose() {
       crossTab.dispose();
       controller.dispose();
+      stopOwner();
     },
   };
 }

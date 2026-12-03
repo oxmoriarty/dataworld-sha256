@@ -55,6 +55,8 @@ export function createProtectedStores(
     wallet,
     sync,
     destroy() {
+      // Wallet state is cleared explicitly before the stores stop accepting writes.
+      wallet.reset();
       for (const store of members) store.destroy();
     },
   };
@@ -64,6 +66,11 @@ export interface ProtectedStoresManager {
   start: () => void;
   stop: () => void;
   getSnapshot: () => ProtectedStores | null;
+  /**
+   * Replaces the bundle of the current user by a new empty one (after "Clear local data"), so
+   * nothing held in memory outlives the deleted cache. Does nothing without a user.
+   */
+  reset: () => void;
   subscribe: (listener: Listener) => () => void;
 }
 
@@ -104,6 +111,13 @@ export function createProtectedStoresManager(
       }
     },
     getSnapshot: () => bundle,
+    reset() {
+      if (!unsubscribeSession || !bundle) return;
+      const old = bundle;
+      bundle = factory(old.userId);
+      old.destroy();
+      emit();
+    },
     subscribe(listener) {
       const entry: Listener = () => {
         listener();

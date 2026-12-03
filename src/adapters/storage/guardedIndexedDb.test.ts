@@ -1,6 +1,12 @@
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 import { createSessionStore, sessionActions } from '../../state/session';
-import { createGuardedIndexedDb, IndexedDbAccessError } from './guardedIndexedDb';
+import {
+  createGuardedIndexedDb,
+  IndexedDbAccessError,
+  IndexedDbBlockedError,
+} from './guardedIndexedDb';
 
 function stubFactory() {
   const open = vi.fn(() => {
@@ -57,5 +63,84 @@ describe('guarded IndexedDB opener', () => {
     const factory = vi.fn<() => IDBFactory>();
     createGuardedIndexedDb(createSessionStore(), factory);
     expect(factory).not.toHaveBeenCalled();
+  });
+});
+
+describe('guarded deleteDatabase and blocked opens', () => {
+  const create = async (factory: IDBFactory, name: string, version = 1) => {
+    const request = factory.open(name, version);
+    return new Promise<IDBDatabase>((resolve) => {
+      request.onsuccess = () => {
+        resolve(request.result);
+      };
+    });
+  };
+
+  it.each([
+    ['initializing', sessionActions.initializing()],
+    ['unauthenticated', sessionActions.unauthenticated()],
+    ['expired', sessionActions.expired('u1')],
+    ['recovery', sessionActions.recovery()],
+  ])('refuses to delete in %s and never touches the factory', async (_name, state) => {
+    const deleteDatabase = vi.fn();
+    const idb = createGuardedIndexedDb(
+      createSessionStore(state),
+      () => ({ deleteDatabase }) as never,
+    );
+    await expect(idb.deleteDatabase('dw')).rejects.toBeInstanceOf(IndexedDbAccessError);
+    expect(deleteDatabase).not.toHaveBeenCalled();
+  });
+
+  it('deletes a database by name with a session, without opening it', async () => {
+    const factory = new IDBFactory();
+    (await create(factory, 'dataworld:x')).close();
+    const open = vi.spyOn(factory, 'open');
+    const idb = createGuardedIndexedDb(
+      createSessionStore(sessionActions.authenticated('u1')),
+      () => factory,
+    );
+    await idb.deleteDatabase('dataworld:x');
+    expect(open).not.toHaveBeenCalled();
+    expect(await factory.databases()).toEqual([]);
+  });
+
+  it('rejects a blocked open instead of waiting forever, and closes the late handle', async () => {
+    const factory = new IDBFactory();
+    const holder = await create(factory, 'dw', 1);
+    // The holder ignores the version change request, so the upgrade is blocked.
+    holder.onversionchange = null;
+    const idb = createGuardedIndexedDb(
+      createSessionStore(sessionActions.authenticated('u1')),
+      () => factory,
+    );
+    await expect(idb.open('dw', 2)).rejects.toBeInstanceOf(IndexedDbBlockedError);
+    holder.close();
+  });
+
+  it('rejects a blocked delete', async () => {
+    const factory = new IDBFactory();
+    const holder = await create(factory, 'dw', 1);
+    const idb = createGuardedIndexedDb(
+      createSessionStore(sessionActions.authenticated('u1')),
+      () => factory,
+    );
+    await expect(idb.deleteDatabase('dw')).rejects.toBeInstanceOf(IndexedDbBlockedError);
+    holder.close();
+  });
+
+  it('a blocked delete from a second connection may still complete once it closes', async () => {
+    const factory = new IDBFactory();
+    const holder = await create(factory, 'dw', 1);
+    holder.onversionchange = null;
+    const idb = createGuardedIndexedDb(
+      createSessionStore(sessionActions.authenticated('u1')),
+      () => factory,
+    );
+    await expect(idb.deleteDatabase('dw')).rejects.toBeInstanceOf(IndexedDbBlockedError);
+    expect((await factory.databases()).map((d) => d.name)).toEqual(['dw']);
+    holder.close();
+    await vi.waitFor(async () => {
+      expect(await factory.databases()).toEqual([]);
+    });
   });
 });
