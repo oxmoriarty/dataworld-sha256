@@ -26,6 +26,11 @@ async function setup() {
   return { connection, viem, registry, publicClient, alice, bob, asAlice, asBob };
 }
 
+/** Hardhat's revert reason for a call that matches no function and the contract has no fallback. */
+const NO_FALLBACK = /function selector was not recognized and there's no fallback/;
+/** Hardhat's revert reason for value sent to a non-payable function. */
+const NOT_PAYABLE = /non-payable function was called with value/;
+
 describe('ProvenanceRegistry', () => {
   it('runs on a simulated network of chain type op (R-11.1 AC6)', async () => {
     const { connection, publicClient } = await setup();
@@ -136,11 +141,15 @@ describe('ProvenanceRegistry', () => {
 
   it('rejects a plain ETH transfer (no receive or fallback function)', async () => {
     const { registry, publicClient, alice } = await setup();
-    await assert.rejects(alice.sendTransaction({ to: registry.address, value: 1n }));
+    await assert.rejects(alice.sendTransaction({ to: registry.address, value: 1n }), NO_FALLBACK);
     // Calldata that matches no function also reverts (no fallback), with and without value.
-    await assert.rejects(alice.sendTransaction({ to: registry.address, data: '0xdeadbeef' }));
+    await assert.rejects(
+      alice.sendTransaction({ to: registry.address, data: '0xdeadbeef' }),
+      NO_FALLBACK,
+    );
     await assert.rejects(
       alice.sendTransaction({ to: registry.address, data: '0xdeadbeef', value: 1n }),
+      NO_FALLBACK,
     );
     assert.equal(await publicClient.getBalance({ address: registry.address }), 0n);
   });
@@ -152,7 +161,10 @@ describe('ProvenanceRegistry', () => {
       functionName: 'anchor',
       args: [HASH_A],
     });
-    await assert.rejects(alice.sendTransaction({ to: registry.address, data, value: 1n }));
+    await assert.rejects(
+      alice.sendTransaction({ to: registry.address, data, value: 1n }),
+      NOT_PAYABLE,
+    );
     assert.equal(await publicClient.getBalance({ address: registry.address }), 0n);
     assert.deepEqual(await registry.read.getAnchor([alice.account.address, HASH_A]), [false, 0n]);
   });

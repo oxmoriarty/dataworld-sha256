@@ -271,6 +271,11 @@ export async function verifyDeployment(input: VerifyInput): Promise<Verification
       receipt.status === 'success',
       `receipt status is ${receipt.status}`,
     );
+    add(
+      'receipt_transaction_hash_matches',
+      receipt.transactionHash.toLowerCase() === txHash,
+      `receipt is for transaction ${receipt.transactionHash}`,
+    );
     const created = receipt.contractAddress
       ? receipt.contractAddress.toLowerCase() === address.toLowerCase()
       : false;

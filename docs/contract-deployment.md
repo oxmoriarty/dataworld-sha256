@@ -96,6 +96,8 @@ npm run verify-deployment -- \
   --rpc-url https://sepolia.base.org
 ```
 
+An RPC URL that contains an API key is saved in your shell history when you type it on the command line. Keep the URL in an environment variable and pass `--rpc-url "$BASE_SEPOLIA_RPC_URL"`: the shell expands the variable, and history stores only the variable name. Set the variable from a password manager or a file that is not in history (for example `read -rs BASE_SEPOLIA_RPC_URL && export BASE_SEPOLIA_RPC_URL`).
+
 Options: `--rpc-url` (default `https://sepolia.base.org`), `--expected-chain-id` (default 84532; only change it for local tests). It needs no key and sends no transaction. It prints one JSON document and exits 0 when every check passes, 1 when a check fails, 2 on bad arguments or a missing artifact (run `npm run build` first). The report prints the RPC host name only, never the full URL, because provider URLs can contain a key.
 
 Checks, in order:
@@ -105,9 +107,10 @@ Checks, in order:
 3. the transaction exists and is a contract creation (no recipient);
 4. the transaction input starts with the compiled creation code;
 5. the receipt status is `success`;
-6. `receipt.contractAddress` equals the given address;
-7. the address has non-empty code;
-8. the runtime code equals the compiled artifact's `deployedBytecode`.
+6. `receipt.transactionHash` equals the given transaction hash;
+7. `receipt.contractAddress` equals the given address;
+8. the address has non-empty code;
+9. the runtime code equals the compiled artifact's `deployedBytecode`.
 
 How the bytecode comparison treats differences: the compiler appends a CBOR metadata trailer (source hash, compiler version) to the code. The script locates it from its length suffix and ignores it on both sides, so a rebuild on another machine with the same source and settings still matches. Everything before the trailer must be byte-identical. If the trailers differ the report says so (`metadataIdentical: false`). Immutable values, which the compiler patches into runtime code, would also be zeroed on both sides using the artifact's `immutableReferences`. This contract has none. Contracts that need unlinked libraries are rejected.
 

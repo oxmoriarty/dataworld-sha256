@@ -86,6 +86,7 @@ describe('verifyDeployment against a local deployment', () => {
         'transaction_is_contract_creation',
         'creation_input_matches_artifact',
         'receipt_status_success',
+        'receipt_transaction_hash_matches',
         'receipt_contract_address_matches',
         'code_non_empty',
         'runtime_bytecode_matches_artifact',
@@ -119,6 +120,25 @@ describe('verifyDeployment against a local deployment', () => {
     assert.equal(report.ok, false);
     assert.ok(failed(report).includes('transaction_exists'));
     assert.ok(failed(report).includes('receipt_status_success'));
+  });
+
+  it('rejects a receipt whose transaction hash is not the requested hash', async () => {
+    const { verify, publicClient } = await setup();
+    const other = `0x${'cd'.repeat(32)}` as Hex;
+    const lying = {
+      getChainId: () => publicClient.getChainId(),
+      getTransaction: (a: { hash: Hex }) => publicClient.getTransaction(a),
+      getCode: (a: { address: Hex }) => publicClient.getCode(a),
+      getBlock: (a: { blockHash: Hex }) => publicClient.getBlock(a),
+      getTransactionReceipt: async (a: { hash: Hex }) => ({
+        ...(await publicClient.getTransactionReceipt(a)),
+        transactionHash: other,
+      }),
+    } as unknown as ChainReader;
+    const report = await verify({ client: lying });
+    assert.equal(report.ok, false);
+    assert.deepEqual(failed(report), ['receipt_transaction_hash_matches']);
+    assert.equal(report.deployment, null);
   });
 
   it('rejects a transaction that is not a contract creation', async () => {
