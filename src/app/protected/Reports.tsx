@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   GLOSSARY,
   buildReport,
@@ -10,6 +10,13 @@ import {
 } from '../../core/report';
 import type { World } from '../../core/model/types';
 import { useProtectedStores, useStoreSelector, type ActiveScenarioRun } from '../../state';
+import {
+  REPORT_NOTE_MESSAGES,
+  openStoredReport,
+  saveReport,
+} from '../../services/scenarios/savedScenarios';
+import type { StoredReport } from '../../core/model/types';
+import { SAVED_WHERE, saveFailureMessage } from '../../services/scenarios/savedText';
 import { secondaryButtonClass } from '../public/FormField';
 import { Link } from '../router/Link';
 import { GlossaryTerm } from '../worlds/GlossaryTerm';
@@ -324,9 +331,100 @@ function ReportBody({ report, names }: { report: ImpactReport; names: Names }) {
   );
 }
 
-function ReportPanel({ world, run }: { world: World; run: ActiveScenarioRun }) {
+function SaveReportButton({
+  world,
+  run,
+  report,
+  onSaved,
+}: {
+  world: World;
+  run: ActiveScenarioRun;
+  report: ImpactReport;
+  onSaved: () => void;
+}) {
   const stores = useProtectedStores();
-  const scenarioId = useStoreSelector(stores.scenario, (s) => s.activeScenarioId);
+  const saved = useStoreSelector(stores.scenario, (s) => s.saved);
+  const forRun = saved?.run === run ? saved : null;
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const reason =
+    forRun === null
+      ? 'Save the scenario in Scenario Lab first. A report is saved with a stored scenario result.'
+      : forRun.resultId === null
+        ? 'The result of this scenario is not stored, so a report cannot be saved with it.'
+        : null;
+  const resultId = forRun?.resultId ?? null;
+  const save = async () => {
+    if (resultId === null) return;
+    setBusy(true);
+    setMessage(null);
+    const out = await saveReport(
+      stores.repositories,
+      { world, scenarioResultId: resultId, report },
+      { newId: () => crypto.randomUUID(), now: () => Date.now() },
+    );
+    setBusy(false);
+    if (out.saved) {
+      setDone(true);
+      setMessage({ kind: 'ok', text: SAVED_WHERE[stores.provenanceStorage] });
+      onSaved();
+    } else {
+      setMessage({
+        kind: 'error',
+        text:
+          out.note === 'too_large'
+            ? REPORT_NOTE_MESSAGES.too_large
+            : out.error
+              ? saveFailureMessage(out.error, 'report')
+              : REPORT_NOTE_MESSAGES.store_failed,
+      });
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className={secondaryButtonClass}
+        disabled={reason !== null || busy || done}
+        aria-describedby={reason ? 'save-report-reason' : undefined}
+        onClick={() => {
+          void save();
+        }}
+      >
+        {done ? 'Report saved' : busy ? 'Saving' : 'Save report'}
+      </button>
+      {reason && (
+        <p id="save-report-reason" className="w-full text-sm text-fg-muted">
+          {reason}
+        </p>
+      )}
+      {message && (
+        <p
+          className="w-full"
+          role={message.kind === 'error' ? 'alert' : 'status'}
+          data-testid="save-report-message"
+        >
+          {message.text}
+        </p>
+      )}
+    </>
+  );
+}
+
+function ReportPanel({
+  world,
+  run,
+  onSaved,
+}: {
+  world: World;
+  run: ActiveScenarioRun;
+  onSaved: () => void;
+}) {
+  const stores = useProtectedStores();
+  const activeScenarioId = useStoreSelector(stores.scenario, (s) => s.activeScenarioId);
+  const saved = useStoreSelector(stores.scenario, (s) => s.saved);
+  const scenarioId = saved?.run === run ? saved.scenarioId : activeScenarioId;
   const generatedAt = generatedAtFor(run);
   const report = useMemo(
     () => buildReport(world, { scenarioId, generatedAt }, run.result),
@@ -362,6 +460,7 @@ function ReportPanel({ world, run }: { world: World; run: ActiveScenarioRun }) {
         >
           Download Markdown
         </button>
+        <SaveReportButton world={world} run={run} report={report} onSaved={onSaved} />
         <Link to={provenanceHref('scenario_report')} className={secondaryButtonClass}>
           Create provenance record from this report
         </Link>
@@ -371,7 +470,71 @@ function ReportPanel({ world, run }: { world: World; run: ActiveScenarioRun }) {
   );
 }
 
+function SavedReports({
+  world,
+  reloadKey,
+  onOpen,
+}: {
+  world: World;
+  reloadKey: number;
+  onOpen: (report: ImpactReport | null, stored: StoredReport) => void;
+}) {
+  const stores = useProtectedStores();
+  const [items, setItems] = useState<readonly StoredReport[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void stores.repositories.reports.listReports(world.id).then((list) => {
+      if (!live) return;
+      setFailed(!list.ok);
+      if (list.ok) setItems(list.value);
+    });
+    return () => {
+      live = false;
+    };
+  }, [stores, world.id, reloadKey]);
+  return (
+    <section
+      aria-labelledby="saved-reports-title"
+      className="space-y-2 print:hidden"
+      data-testid="saved-reports"
+    >
+      <h2 id="saved-reports-title" className="text-lg font-semibold">
+        Saved reports
+      </h2>
+      {failed ? (
+        <p role="alert">Saved reports could not be loaded.</p>
+      ) : items === null ? (
+        <p role="status">Loading saved reports</p>
+      ) : items.length === 0 ? (
+        <p className="text-fg-muted">No saved reports for this world.</p>
+      ) : (
+        <ul className="space-y-1">
+          {items.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center gap-2">
+              <span>Report saved {formatTime(r.createdAt)}</span>
+              <button
+                type="button"
+                className={secondaryButtonClass}
+                aria-label={`Open report saved ${formatTime(r.createdAt)}`}
+                onClick={() => {
+                  const opened = openStoredReport(r);
+                  onOpen(opened.ok ? opened.value : null, r);
+                }}
+              >
+                Open
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export default function ReportsView() {
+  const [savedReload, setSavedReload] = useState(0);
+  const [opened, setOpened] = useState<{ report: ImpactReport | null; at: number } | null>(null);
   const selected = useSelectedWorld();
   const stores = useProtectedStores();
   const activeRun = useStoreSelector(stores.scenario, (s) => s.activeRun);
@@ -406,11 +569,41 @@ export default function ReportsView() {
             <p role="alert">Could not load this world. Try selecting it again.</p>
           ) : selected.status === 'loading' ? (
             <p role="status">Loading world</p>
+          ) : opened ? (
+            <div className="space-y-3">
+              <button
+                type="button"
+                className={secondaryButtonClass}
+                onClick={() => {
+                  setOpened(null);
+                }}
+              >
+                Close saved report
+              </button>
+              {opened.report ? (
+                <>
+                  <p data-testid="saved-report-note">
+                    Saved report from {formatTime(opened.at)}, shown as stored.
+                  </p>
+                  <ReportBody
+                    report={opened.report}
+                    names={new Map(selected.world.entities.map((e) => [e.key, e.name]))}
+                  />
+                </>
+              ) : (
+                <p role="alert">
+                  This saved report could not be read. Its stored data failed an integrity check.
+                </p>
+              )}
+            </div>
           ) : run ? (
             <ReportPanel
               key={`${selected.world.id}@${String(selected.world.revision)}`}
               world={selected.world}
               run={run}
+              onSaved={() => {
+                setSavedReload((n) => n + 1);
+              }}
             />
           ) : (
             <div className="space-y-2" data-testid="no-scenario">
@@ -419,6 +612,15 @@ export default function ReportsView() {
                 Go to Scenario Lab
               </Link>
             </div>
+          )}
+          {selected.status === 'ready' && (
+            <SavedReports
+              world={selected.world}
+              reloadKey={savedReload}
+              onOpen={(report, stored) => {
+                setOpened({ report, at: stored.createdAt });
+              }}
+            />
           )}
         </>
       )}

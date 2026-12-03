@@ -4,7 +4,7 @@
  * The bundled sample is not saved anywhere until the user asks ("Save a copy to my account",
  * R-2.7 AC8), so it lives in a session-only set. Every other world is written through to the
  * cloud. `worlds` and `layouts` are routed by world id: a world held in the session set stays
- * there (including its layout), everything else goes to the cloud. Scenarios and provenance go to
+ * there (including its layout), everything else goes to the cloud. Scenarios, results, reports and provenance go to
  * the cloud directly; no live view calls them yet, and a scenario for a session-only world would be
  * refused by the cloud (no such world). This overlay holds no queue and no copy: a failed cloud
  * write is returned to the caller and nothing is retried here.
@@ -57,6 +57,8 @@ export function createSessionOverlayRepositories(
   return {
     worlds,
     scenarios: cloud.scenarios,
+    results: cloud.results,
+    reports: cloud.reports,
     provenance: cloud.provenance,
     layouts: {
       getLayout: (id) =>
@@ -67,6 +69,10 @@ export function createSessionOverlayRepositories(
           : cloud.layouts.applyLayout(id, moves, rev),
       resetLayout: (id, rev) =>
         inSession(id) ? session.layouts.resetLayout(id, rev) : cloud.layouts.resetLayout(id, rev),
+      restorePreviousLayout: (id, rev) =>
+        inSession(id)
+          ? session.layouts.restorePreviousLayout(id, rev)
+          : cloud.layouts.restorePreviousLayout(id, rev),
     },
   };
 }

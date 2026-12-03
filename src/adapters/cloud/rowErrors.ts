@@ -13,6 +13,8 @@ export type RowTable =
   | 'relationships'
   | 'world_layouts'
   | 'scenarios'
+  | 'scenario_results'
+  | 'impact_reports'
   | 'provenance_events'
   | 'anchor_transactions'
   | 'verification_checks'

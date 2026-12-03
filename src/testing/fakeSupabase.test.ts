@@ -220,7 +220,7 @@ describe('fake PostgREST: constraints', () => {
     const { db } = setup();
     await fails(db.from('worlds').insert({ ...world(W1), nope: 1 }), 'PGRST204');
     await fails(db.from('worlds').select('nope'), '42703');
-    const missing = await fails(db.from('scenario_results').select('*'), 'PGRST205');
+    const missing = await fails(db.from('no_such_table').select('*'), 'PGRST205');
     expect(missing.status).toBe(404);
   });
 });

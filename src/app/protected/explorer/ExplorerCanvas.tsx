@@ -36,9 +36,16 @@ import {
   type LayoutTracking,
 } from '../../../adapters/flow';
 import { buildGraph } from '../../../core/graph';
-import type { World } from '../../../core/model/types';
+import { differingNodes } from '../../../core/layout';
+import type { StoredLayout, World } from '../../../core/model/types';
 import type { Result } from '../../../core/result';
 import type { ScenarioResult } from '../../../core/simulation';
+import {
+  resetLayout as resetLayoutWithRebase,
+  restorePrevious,
+  saveMoves,
+  type LayoutSaveOutcome,
+} from '../../../services/layout/saveLayout';
 import type { LayoutRepository } from '../../../services/repositories';
 import { navigate, useLocation } from '../../router/history';
 import { provenanceHref } from '../../worlds/provenanceParams';
@@ -87,6 +94,8 @@ const nameOf = (world: World, key: string): string =>
 /** Zoom used when centring on a search result: the current zoom, but never below this. */
 export const CENTRE_MIN_ZOOM = 1;
 export const CENTRE_DURATION_MS = 300;
+
+const LAYOUT_CHANGED_ELSEWHERE = 'Layout changed elsewhere. Reload to merge.';
 
 export interface ExplorerCanvasProps {
   readonly world: World;
@@ -153,22 +162,39 @@ function ExplorerCanvasInner({
       if (alive.current) setLayoutError('Layout changes could not be saved.');
     });
   }, []);
-  const handleSaved = useCallback(
-    (result: Result<{ revision: number; positions: LayoutTracking['baseOverrides'] }>) => {
-      if (!alive.current) return;
-      if (!result.ok) {
-        setLayoutError(
-          result.error.kind === 'conflict'
-            ? 'The layout changed elsewhere. Reload the page to see the latest layout.'
-            : 'Layout changes could not be saved.',
-        );
-        return;
-      }
+  /** The layout before the latest saved change, for "Restore previous layout". */
+  const [previous, setPrevious] = useState<StoredLayout['previous']>(undefined);
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [layoutNotice, setLayoutNotice] = useState<string | null>(null);
+  const handleSaved = useCallback((result: Result<StoredLayout>) => {
+    if (!alive.current) return;
+    if (!result.ok) {
+      setLayoutError(
+        result.error.kind === 'conflict'
+          ? LAYOUT_CHANGED_ELSEWHERE
+          : 'Layout changes could not be saved.',
+      );
+      return;
+    }
+    setLayoutError(null);
+    setPrevious(result.value.previous);
+    return result.value;
+  }, []);
+  /** The result of a save with rebase. Returns the saved layout, or reports why there is none. */
+  const handleOutcome = useCallback((outcome: LayoutSaveOutcome) => {
+    if (!alive.current) return;
+    if (outcome.kind === 'saved') {
       setLayoutError(null);
-      return result.value;
-    },
-    [],
-  );
+      setPrevious(outcome.layout.previous);
+      return outcome.layout;
+    }
+    setLayoutError(
+      outcome.kind === 'changed_elsewhere'
+        ? LAYOUT_CHANGED_ELSEWHERE
+        : 'Layout changes could not be saved.',
+    );
+    return undefined;
+  }, []);
 
   useEffect(() => {
     if (!layouts) return;
@@ -453,8 +479,8 @@ function ExplorerCanvasInner({
       enqueue(async () => {
         const snapshot = trackingRef.current.localMoves;
         if (Object.keys(snapshot).length === 0) return;
-        const saved = handleSaved(
-          await layouts.applyLayout(world.id, snapshot, trackingRef.current.baseRevision),
+        const saved = handleOutcome(
+          await saveMoves(layouts, world.id, snapshot, trackingRef.current.baseRevision),
         );
         if (!saved) return;
         // Moves made while saving stay pending on top of the saved layout.
@@ -466,7 +492,7 @@ function ExplorerCanvasInner({
         setTracking(next);
       });
     },
-    [layouts, world.id, enqueue, handleSaved, setTracking],
+    [layouts, world.id, enqueue, handleOutcome, setTracking],
   );
   const onResetLayout = useCallback(() => {
     const had = hasOverrides(trackingRef.current);
@@ -474,13 +500,44 @@ function ExplorerCanvasInner({
     setDragging({});
     if (!layouts || !had) return;
     enqueue(async () => {
-      const saved = handleSaved(
-        await layouts.resetLayout(world.id, trackingRef.current.baseRevision),
+      const saved = handleOutcome(
+        await resetLayoutWithRebase(layouts, world.id, trackingRef.current.baseRevision),
       );
       if (!saved) return;
       setTracking(applySaved(trackingRef.current, saved));
     });
-  }, [layouts, world.id, enqueue, handleSaved, setTracking]);
+  }, [layouts, world.id, enqueue, handleOutcome, setTracking]);
+  const differing = useMemo(
+    () => (previous ? differingNodes(tracking.baseOverrides, previous.positions) : []),
+    [tracking.baseOverrides, previous],
+  );
+  const onRestorePrevious = useCallback(() => {
+    setRestoreOpen(false);
+    if (!layouts) return;
+    enqueue(async () => {
+      const outcome = await restorePrevious(layouts, world.id, trackingRef.current.baseRevision);
+      const saved = handleOutcome(outcome);
+      if (!saved) {
+        if (outcome.kind === 'changed_elsewhere') {
+          // Nothing was written. Show the current layout, so a new confirmation can follow.
+          const current = await layouts.getLayout(world.id);
+          if (current.ok && alive.current) {
+            setPrevious(current.value.previous);
+            setTracking({
+              ...applySaved(trackingRef.current, current.value),
+              localMoves: trackingRef.current.localMoves,
+            });
+          }
+        }
+        return;
+      }
+      setTracking({
+        ...applySaved(trackingRef.current, saved),
+        localMoves: trackingRef.current.localMoves,
+      });
+      setLayoutNotice('Previous layout restored.');
+    });
+  }, [layouts, world.id, enqueue, handleOutcome, setTracking]);
   const onPaneClick = useCallback(() => {
     setSelectedKey(null);
   }, []);
@@ -522,10 +579,56 @@ function ExplorerCanvasInner({
           >
             Reset layout
           </button>
+          {layouts && (
+            <button
+              type="button"
+              onClick={() => {
+                setLayoutNotice(null);
+                setRestoreOpen(true);
+              }}
+              disabled={previous === undefined}
+              className="rounded-md border border-border px-3 py-1 text-sm disabled:opacity-50"
+            >
+              Restore previous layout
+            </button>
+          )}
           <ExplorerHelp />
           <span className="text-sm text-fg-muted">Drag a node with the pointer to move it.</span>
         </div>
         {layoutError && <p role="alert">{layoutError}</p>}
+        {layoutNotice && <p role="status">{layoutNotice}</p>}
+        {restoreOpen && previous && (
+          <div
+            role="group"
+            aria-label="Restore previous layout"
+            data-testid="restore-layout"
+            className="space-y-2 rounded-md border border-border bg-surface-subtle p-3"
+          >
+            <p>
+              Restoring the previous layout changes the position of {differing.length}{' '}
+              {differing.length === 1 ? 'node' : 'nodes'}. The layout you have now is kept as the
+              previous layout, so you can undo this.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onRestorePrevious}
+                className="rounded-md border border-border px-3 py-1 text-sm"
+              >
+                Restore
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRestoreOpen(false);
+                }}
+                className="rounded-md border border-border px-3 py-1 text-sm"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
         <ExplorerSearch entities={searchable} onChoose={onChoose} />
         <ExplorerFilters
           counts={counts}

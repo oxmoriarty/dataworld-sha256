@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { useEffect } from 'react';
@@ -281,5 +281,105 @@ describe('Reports view', () => {
       rules: { 'color-contrast': { enabled: false } },
     });
     expect(results.violations.map((v) => v.id)).toEqual([]);
+  });
+});
+
+describe('Reports saving', () => {
+  const HASH = `0x${'d'.repeat(64)}` as const;
+  const hashed: NewWorld = { ...small, datasetHash: HASH };
+
+  async function shownRun(save: boolean) {
+    setup();
+    await screen.findByTestId('no-world');
+    const world = await add(hashed);
+    const r = run(world, ['a']);
+    if (save) {
+      const { saveScenario } = await import('../../services/scenarios/savedScenarios');
+      const out = await saveScenario(
+        current().repositories,
+        { world, name: 'Alpha off', disrupted: ['a'], flowTypes: ['supplies'], result: r.result },
+        { newId: () => crypto.randomUUID(), now: () => 1_700_000_000_000 },
+      );
+      if (!out.ok) throw new Error('save');
+      act(() => {
+        scenarioActions.setActiveRun(current().scenario, r);
+        scenarioActions.setSaved(current().scenario, {
+          run: r,
+          scenarioId: out.value.scenario.id,
+          resultId: out.value.result?.id ?? null,
+        });
+      });
+    } else {
+      act(() => {
+        scenarioActions.setActiveRun(current().scenario, r);
+      });
+    }
+    return world;
+  }
+
+  it('disables Save report with a reason until the scenario is saved', async () => {
+    await shownRun(false);
+    const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Save report' });
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText(/Save the scenario in Scenario Lab first/)).toBeTruthy();
+  });
+
+  it('saves the report against the stored result, lists it, and reopens it as stored', async () => {
+    const user = userEvent.setup();
+    const world = await shownRun(true);
+    await user.click(await screen.findByRole('button', { name: 'Save report' }));
+    expect((await screen.findByTestId('save-report-message')).textContent).toContain(
+      'Saved for this session only',
+    );
+    const list = await screen.findByTestId('saved-reports');
+    const open = await within(list).findByRole('button', { name: /^Open report saved/ });
+    const stored = await current().repositories.reports.listReports(world.id);
+    expect(stored.ok && stored.value).toHaveLength(1);
+    expect(stored.ok && stored.value[0]?.report.format).toBe(1);
+    await user.click(open);
+    expect((await screen.findByTestId('saved-report-note')).textContent).toContain(
+      'shown as stored',
+    );
+    expect(screen.getByTestId('report-scenario-id').textContent).not.toBe('');
+    await user.click(screen.getByRole('button', { name: 'Close saved report' }));
+    expect(await screen.findByTestId('report-downloads')).toBeTruthy();
+  });
+
+  it('lists saved reports even when no scenario is active', async () => {
+    const user = userEvent.setup();
+    const world = await shownRun(true);
+    await user.click(await screen.findByRole('button', { name: 'Save report' }));
+    await screen.findByTestId('save-report-message');
+    act(() => {
+      scenarioActions.resetRun(current().scenario);
+    });
+    await screen.findByTestId('no-scenario');
+    expect(
+      await within(screen.getByTestId('saved-reports')).findAllByRole('listitem'),
+    ).toHaveLength(1);
+    expect(world.id).toBe('small');
+  });
+
+  it('says a report could not be read when its stored data fails the integrity check', async () => {
+    const user = userEvent.setup();
+    const world = await shownRun(true);
+    const saved = current().scenario.getState().saved;
+    await current().repositories.reports.saveReport({
+      id: 'bad-report',
+      worldId: world.id,
+      scenarioResultId: saved?.resultId ?? '',
+      createdAt: 1_700_000_000_000,
+      report: { format: 1, nonsense: true },
+    });
+    // Saving a good report reloads the list, which now holds both. The older one is the bad one.
+    await user.click(await screen.findByRole('button', { name: 'Save report' }));
+    const list = await screen.findByTestId('saved-reports');
+    await waitFor(() => {
+      expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    });
+    const [oldest] = within(list).getAllByRole('button', { name: /^Open report saved/ });
+    if (!oldest) throw new Error('no saved report');
+    await user.click(oldest);
+    expect((await screen.findByRole('alert')).textContent).toContain('integrity check');
   });
 });

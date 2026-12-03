@@ -29,4 +29,12 @@ export interface LayoutRepository {
    * compare-and-set as `applyLayout`. Errors: `not_found` (resource `world`); `conflict`.
    */
   resetLayout(worldId: string, expectedRevision: number): Promise<Result<StoredLayout>>;
+
+  /**
+   * Saves the immediately previous positions as a new revision (design 5.9, R-17.4 AC5). The
+   * layout it replaces becomes the new `previous`, so a second restore undoes the first.
+   * Errors: `not_found` (resource `world`); `conflict` (`revision_mismatch`, or `invalid_transition`
+   * when no previous layout exists).
+   */
+  restorePreviousLayout(worldId: string, expectedRevision: number): Promise<Result<StoredLayout>>;
 }

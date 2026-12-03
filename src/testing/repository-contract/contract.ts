@@ -12,6 +12,8 @@ import {
   eventHashOf,
   makeEvent,
   makeScenario,
+  makeStoredReport,
+  makeStoredResult,
   makeTransaction,
   makeVerification,
   makeWorld,
@@ -801,12 +803,269 @@ export function runLayoutRepositoryContract(name: string, create: RepositoryFact
       expect(value(await two.layouts.getLayout('world-1')).revision).toBe(0);
     });
 
+    it('restores the previous layout as a new revision and keeps the replaced one as previous', async () => {
+      const { worlds, layouts } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await layouts.applyLayout('world-1', { a: [1, 2] }, 0));
+      value(await layouts.applyLayout('world-1', { a: [5, 6], b: [7, 8] }, 1));
+      const restored = value(await layouts.restorePreviousLayout('world-1', 2));
+      expect(restored.positions).toEqual({ a: [1, 2] });
+      expect(restored.revision).toBe(3);
+      expect(restored.previous).toEqual({
+        positions: { a: [5, 6], b: [7, 8] },
+        revision: 2,
+      });
+      // A second restore undoes the first. Only one step is kept.
+      const again = value(await layouts.restorePreviousLayout('world-1', 3));
+      expect(again.positions).toEqual({ a: [5, 6], b: [7, 8] });
+      expect(again.revision).toBe(4);
+      expect(value(await layouts.getLayout('world-1'))).toEqual(again);
+    });
+
+    it('restores the layout that a reset replaced', async () => {
+      const { worlds, layouts } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await layouts.applyLayout('world-1', { a: [1, 2] }, 0));
+      value(await layouts.resetLayout('world-1', 1));
+      expect(value(await layouts.restorePreviousLayout('world-1', 2)).positions).toEqual({
+        a: [1, 2],
+      });
+    });
+
+    it('refuses to restore when there is nothing previous, the revision is stale, or the world is missing', async () => {
+      const { worlds, layouts } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      expect(error(await layouts.restorePreviousLayout('world-1', 0))).toMatchObject({
+        kind: 'conflict',
+        resource: 'layout',
+        reason: 'invalid_transition',
+      });
+      value(await layouts.applyLayout('world-1', { a: [1, 2] }, 0));
+      expect(error(await layouts.restorePreviousLayout('world-1', 1))).toMatchObject({
+        kind: 'conflict',
+        reason: 'invalid_transition',
+      });
+      value(await layouts.applyLayout('world-1', { b: [1, 1] }, 1));
+      expect(error(await layouts.restorePreviousLayout('world-1', 1))).toMatchObject({
+        kind: 'conflict',
+        reason: 'revision_mismatch',
+      });
+      expect(error(await layouts.restorePreviousLayout('nope', 0)).kind).toBe('not_found');
+      expect(value(await layouts.getLayout('world-1')).revision).toBe(2);
+    });
+
+    it('keeps both moves when two clients move different nodes from the same base', async () => {
+      const { worlds, layouts } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await layouts.applyLayout('world-1', { a: [1, 1] }, 0));
+      // Both clients last saw revision 1. Client one saves first.
+      value(await layouts.applyLayout('world-1', { b: [2, 2] }, 1));
+      expect(error(await layouts.applyLayout('world-1', { c: [3, 3] }, 1)).kind).toBe('conflict');
+      // Client two rebases onto the current revision. Its move is applied on top of the stored layout.
+      const current = value(await layouts.getLayout('world-1'));
+      const saved = value(await layouts.applyLayout('world-1', { c: [3, 3] }, current.revision));
+      expect(saved.positions).toEqual({ a: [1, 1], b: [2, 2], c: [3, 3] });
+    });
+
+    it('lets the write accepted later win for a node moved by two clients', async () => {
+      const { worlds, layouts } = await create();
+      value(await worlds.createWorld(makeWorld()));
+      value(await layouts.applyLayout('world-1', { a: [1, 1] }, 0));
+      value(await layouts.applyLayout('world-1', { a: [2, 2] }, 1));
+      const current = value(await layouts.getLayout('world-1'));
+      const saved = value(await layouts.applyLayout('world-1', { a: [3, 3] }, current.revision));
+      expect(saved.positions).toEqual({ a: [3, 3] });
+      expect(saved.previous?.positions).toEqual({ a: [2, 2] });
+    });
+
     it('returns JSON-serializable values', async () => {
       const { worlds, layouts } = await create();
       value(await worlds.createWorld(makeWorld()));
       value(await layouts.applyLayout('world-1', { a: [1.5, -2] }, 0));
       const got = value(await layouts.getLayout('world-1'));
       expect(json(got)).toEqual(got);
+    });
+  });
+}
+
+async function withScenario(create: RepositoryFactory) {
+  const set = await create();
+  value(await set.worlds.createWorld(makeWorld()));
+  value(await set.scenarios.createScenario(makeScenario()));
+  return set;
+}
+
+export function runResultRepositoryContract(name: string, create: RepositoryFactory): void {
+  describe(`${name} ScenarioResultRepository contract`, () => {
+    it('saves, gets and lists results of a scenario oldest first', async () => {
+      const { results, scenarios } = await withScenario(create);
+      value(await scenarios.createScenario(makeScenario({ id: 'scenario-2' })));
+      const newer = makeStoredResult({ id: 'result-2', computedAt: 9000 });
+      const older = makeStoredResult({ id: 'result-1', computedAt: 1000 });
+      const other = makeStoredResult({ id: 'result-3', scenarioId: 'scenario-2' });
+      expect(value(await results.saveResult(newer))).toEqual(newer);
+      value(await results.saveResult(older));
+      value(await results.saveResult(other));
+      expect(value(await results.getResult('result-2'))).toEqual(newer);
+      const list = value(await results.listResults('scenario-1'));
+      expect(list.map((r) => r.id)).toEqual(['result-1', 'result-2']);
+      expect(json(list)).toEqual(list);
+      expect(value(await results.listResults('scenario-2')).map((r) => r.id)).toEqual(['result-3']);
+    });
+
+    it('is idempotent for equal content and reports different content as integrity', async () => {
+      const { results } = await withScenario(create);
+      const first = value(await results.saveResult(makeStoredResult()));
+      expect(value(await results.saveResult(makeStoredResult()))).toEqual(first);
+      expect(
+        error(await results.saveResult(makeStoredResult({ result: { format: 1, other: true } }))),
+      ).toMatchObject({ kind: 'integrity', resource: 'scenario_result' });
+      expect(error(await results.saveResult(makeStoredResult({ computedAt: 5001 }))).kind).toBe(
+        'integrity',
+      );
+      expect(value(await results.getResult('result-1'))).toEqual(first);
+      expect(value(await results.listResults('scenario-1'))).toHaveLength(1);
+    });
+
+    it('returns not_found for a missing scenario, a scenario of another world and a missing result', async () => {
+      const { results, worlds } = await withScenario(create);
+      expect(
+        error(await results.saveResult(makeStoredResult({ scenarioId: 'nope' }))),
+      ).toMatchObject({ kind: 'not_found', resource: 'scenario' });
+      value(await worlds.createWorld(makeWorld({ id: 'world-2' })));
+      expect(
+        error(await results.saveResult(makeStoredResult({ worldId: 'world-2' }))),
+      ).toMatchObject({ kind: 'not_found', resource: 'scenario' });
+      expect(error(await results.getResult('nope'))).toMatchObject({
+        kind: 'not_found',
+        resource: 'scenario_result',
+      });
+      expect(error(await results.listResults('nope'))).toMatchObject({
+        kind: 'not_found',
+        resource: 'scenario',
+      });
+    });
+
+    it('validates the record, the format and the size without echoing values', async () => {
+      const { results } = await withScenario(create);
+      const secret = 'SECRET-VALUE-456';
+      const bad = [
+        makeStoredResult({ result: { format: 2, secret } }),
+        makeStoredResult({ result: [] as never }),
+        makeStoredResult({ result: { secret } }),
+        makeStoredResult({ datasetHash: secret as never }),
+        makeStoredResult({ computedAt: -1 }),
+        makeStoredResult({ result: { format: 1, big: 'x'.repeat(1048576) } }),
+      ];
+      for (const record of bad) {
+        const e = error(await results.saveResult(record));
+        expect(e.kind).toBe('validation');
+        expect(JSON.stringify(e)).not.toContain(secret);
+      }
+      expect(value(await results.listResults('scenario-1'))).toEqual([]);
+    });
+
+    it('removes results and their reports with the scenario or the world', async () => {
+      const { results, reports, scenarios, worlds } = await withScenario(create);
+      value(await results.saveResult(makeStoredResult()));
+      value(await reports.saveReport(makeStoredReport()));
+      value(await scenarios.deleteScenario('scenario-1'));
+      expect(error(await results.getResult('result-1')).kind).toBe('not_found');
+      expect(error(await reports.getReport('report-1')).kind).toBe('not_found');
+      value(await scenarios.createScenario(makeScenario()));
+      value(await results.saveResult(makeStoredResult()));
+      value(await reports.saveReport(makeStoredReport()));
+      value(await worlds.deleteWorld('world-1'));
+      expect(error(await results.getResult('result-1')).kind).toBe('not_found');
+      expect(error(await reports.getReport('report-1')).kind).toBe('not_found');
+    });
+
+    it('does not let callers change stored results', async () => {
+      const { results } = await withScenario(create);
+      const input = makeStoredResult();
+      const stored = value(await results.saveResult(input));
+      tryMutate(stored, 'computedAt');
+      tryMutate(stored.result, 'format');
+      (input.result as { note: string }).note = 'changed';
+      expect(value(await results.getResult('result-1'))).toEqual(makeStoredResult());
+    });
+  });
+}
+
+export function runReportRepositoryContract(name: string, create: RepositoryFactory): void {
+  describe(`${name} ReportRepository contract`, () => {
+    it('saves, gets and lists reports of a world oldest first', async () => {
+      const { results, reports, worlds } = await withScenario(create);
+      value(await results.saveResult(makeStoredResult()));
+      const second = makeStoredReport({ id: 'report-2', createdAt: 9000 });
+      const first = makeStoredReport();
+      expect(value(await reports.saveReport(second))).toEqual(second);
+      value(await reports.saveReport(first));
+      expect(value(await reports.getReport('report-1'))).toEqual(first);
+      const list = value(await reports.listReports('world-1'));
+      expect(list.map((r) => r.id)).toEqual(['report-1', 'report-2']);
+      expect(json(list)).toEqual(list);
+      value(await worlds.createWorld(makeWorld({ id: 'world-2' })));
+      expect(value(await reports.listReports('world-2'))).toEqual([]);
+    });
+
+    it('is idempotent for equal content and reports different content as integrity', async () => {
+      const { results, reports } = await withScenario(create);
+      value(await results.saveResult(makeStoredResult()));
+      const first = value(await reports.saveReport(makeStoredReport()));
+      expect(value(await reports.saveReport(makeStoredReport()))).toEqual(first);
+      expect(
+        error(await reports.saveReport(makeStoredReport({ report: { format: 1, other: 1 } }))),
+      ).toMatchObject({ kind: 'integrity', resource: 'impact_report' });
+      expect(value(await reports.getReport('report-1'))).toEqual(first);
+    });
+
+    it('requires a stored result of the same world', async () => {
+      const { results, reports, worlds } = await withScenario(create);
+      expect(error(await reports.saveReport(makeStoredReport()))).toMatchObject({
+        kind: 'not_found',
+        resource: 'scenario_result',
+      });
+      value(await results.saveResult(makeStoredResult()));
+      value(await worlds.createWorld(makeWorld({ id: 'world-2' })));
+      expect(
+        error(await reports.saveReport(makeStoredReport({ worldId: 'world-2' }))),
+      ).toMatchObject({ kind: 'not_found', resource: 'scenario_result' });
+      expect(error(await reports.getReport('nope'))).toMatchObject({
+        kind: 'not_found',
+        resource: 'impact_report',
+      });
+      expect(error(await reports.listReports('nope'))).toMatchObject({
+        kind: 'not_found',
+        resource: 'world',
+      });
+    });
+
+    it('validates the record, the format and the size without echoing values', async () => {
+      const { results, reports } = await withScenario(create);
+      value(await results.saveResult(makeStoredResult()));
+      const secret = 'SECRET-VALUE-789';
+      const bad = [
+        makeStoredReport({ report: { format: 2, secret } }),
+        makeStoredReport({ report: { secret } }),
+        makeStoredReport({ report: null as never }),
+        makeStoredReport({ createdAt: 1.5 }),
+        makeStoredReport({ report: { format: 1, big: 'x'.repeat(1048576) } }),
+      ];
+      for (const record of bad) {
+        const e = error(await reports.saveReport(record));
+        expect(e.kind).toBe('validation');
+        expect(JSON.stringify(e)).not.toContain(secret);
+      }
+      expect(value(await reports.listReports('world-1'))).toEqual([]);
+    });
+
+    it('removes a report with its result', async () => {
+      const { results, reports, scenarios } = await withScenario(create);
+      value(await results.saveResult(makeStoredResult()));
+      value(await reports.saveReport(makeStoredReport()));
+      value(await scenarios.deleteScenario('scenario-1'));
+      expect(value(await reports.listReports('world-1'))).toEqual([]);
     });
   });
 }
@@ -820,6 +1079,8 @@ function sameContentAs(digit: string): Pick<NewProvenanceEvent, 'canonicalJson' 
 export function runRepositoryContracts(name: string, create: RepositoryFactory): void {
   runWorldRepositoryContract(name, create);
   runScenarioRepositoryContract(name, create);
+  runResultRepositoryContract(name, create);
+  runReportRepositoryContract(name, create);
   runLayoutRepositoryContract(name, create);
   runProvenanceRepositoryContract(name, create);
 }

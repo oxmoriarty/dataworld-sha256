@@ -32,6 +32,8 @@ function createDeferredSet(): RepositorySet {
   return {
     worlds: deferred(inner.worlds),
     scenarios: deferred(inner.scenarios),
+    results: deferred(inner.results),
+    reports: deferred(inner.reports),
     layouts: deferred(inner.layouts),
     provenance: deferred(inner.provenance),
   };

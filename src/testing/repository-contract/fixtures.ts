@@ -6,6 +6,8 @@ import type {
   NewProvenanceEvent,
   NewScenario,
   NewWorld,
+  StoredReport,
+  StoredScenarioResult,
   VerificationCheck,
 } from '../../core/model/types';
 
@@ -127,6 +129,31 @@ export function makeVerification(
     submitter: ADDRESS_B,
     blockNumber: '123',
     result: 'match',
+    ...overrides,
+  };
+}
+
+export function makeStoredResult(
+  overrides: Partial<StoredScenarioResult> = {},
+): StoredScenarioResult {
+  return {
+    id: 'result-1',
+    worldId: 'world-1',
+    scenarioId: 'scenario-1',
+    datasetHash: hash('a'),
+    computedAt: 5000,
+    result: { format: 1, disrupted: ['a'], note: 'x' },
+    ...overrides,
+  };
+}
+
+export function makeStoredReport(overrides: Partial<StoredReport> = {}): StoredReport {
+  return {
+    id: 'report-1',
+    worldId: 'world-1',
+    scenarioResultId: 'result-1',
+    createdAt: 6000,
+    report: { format: 1, title: 'Report' },
     ...overrides,
   };
 }

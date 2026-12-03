@@ -21,6 +21,7 @@
  * - Privileges and RLS: no table privilege for anon (401, 42501); per-table column grants for
  *   `authenticated`; select/update/delete see only the caller's rows; insert with another
  *   `user_id` is refused (42501); policy conditions on `worlds` and `anchor_transactions` inserts.
+ * - scenario_results and impact_reports (insert-only in practice, delete by cascade or owner).
  * - Triggers: bump_revision (worlds only once complete), layout_versioning, block_user_id_change, world_import_guard (rows and
  *   completion counts), anchor_tx_guard, file_state_guard.
  * - source_files, world_backups and app_notices with their checks, grants and policies. app_notices
@@ -33,7 +34,7 @@
  * - Test back doors `tamper` and `remove`, which change stored rows the way an administrator or
  *   corruption could (bypassing grants, RLS and triggers). The application cannot do this.
  *
- * What it does NOT emulate: auth.users and its cascade; scenario_results, impact_reports,
+ * What it does NOT emulate: auth.users and its cascade;
  * Storage (`fakeStorage.ts` re-states the Storage policies of migration 0006); collations (text sorts by UTF-16 code unit);
  * statement timeouts; concurrent transactions (requests run one at a time); URL length limits;
  * `Prefer` headers; PostgREST's coercion of non-string JSON scalars into text columns (the fake is
@@ -527,6 +528,71 @@ const TABLES: readonly TableDef[] = [
       },
     ],
     grants: { select: true, insert: true, update: ['name', 'changes', 'flow_types'], delete: true },
+  },
+  {
+    name: 'scenario_results',
+    cols: [
+      col('id', 'uuid', { notNull: true }),
+      col('scenario_id', 'uuid', { notNull: true }),
+      col('world_id', 'uuid', { notNull: true }),
+      userId,
+      col('dataset_hash', 'text', { notNull: true }),
+      col('result', 'jsonb', { notNull: true }),
+      col('computed_at', 'timestamptz', { notNull: true, default: NOW }),
+    ],
+    pk: ['id'],
+    uniques: [{ name: 'scenario_results_id_world_user_key', cols: ['id', 'world_id', 'user_id'] }],
+    checks: [
+      {
+        name: 'scenario_results_dataset_hash_format',
+        ok: (r) => typeof r.dataset_hash === 'string' && /^0x[0-9a-f]{64}$/.test(r.dataset_hash),
+      },
+      { name: 'scenario_results_result_object', ok: (r) => isObj(r.result) },
+      {
+        name: 'scenario_results_result_size',
+        ok: (r) => bytes(pgJsonbText(r.result)) <= 1048576,
+      },
+    ],
+    fks: [
+      {
+        name: 'scenario_results_scenario_fkey',
+        cols: ['scenario_id', 'world_id', 'user_id'],
+        refTable: 'scenarios',
+        refCols: ['id', 'world_id', 'user_id'],
+        onDelete: 'cascade',
+      },
+    ],
+    grants: { select: true, insert: true, update: [], delete: true },
+  },
+  {
+    name: 'impact_reports',
+    cols: [
+      col('id', 'uuid', { notNull: true }),
+      col('scenario_result_id', 'uuid', { notNull: true }),
+      col('world_id', 'uuid', { notNull: true }),
+      userId,
+      col('report', 'jsonb', { notNull: true }),
+      col('created_at', 'timestamptz', { notNull: true, default: NOW }),
+    ],
+    pk: ['id'],
+    uniques: [],
+    checks: [
+      { name: 'impact_reports_report_object', ok: (r) => isObj(r.report) },
+      {
+        name: 'impact_reports_report_size',
+        ok: (r) => bytes(pgJsonbText(r.report)) <= 1048576,
+      },
+    ],
+    fks: [
+      {
+        name: 'impact_reports_result_fkey',
+        cols: ['scenario_result_id', 'world_id', 'user_id'],
+        refTable: 'scenario_results',
+        refCols: ['id', 'world_id', 'user_id'],
+        onDelete: 'cascade',
+      },
+    ],
+    grants: { select: true, insert: true, update: [], delete: true },
   },
   {
     name: 'provenance_events',

@@ -8,13 +8,23 @@ import {
   defaultFlowTypes as chooseFlowTypes,
   flowTypeMismatch,
 } from '../../core/simulation';
-import { scenarioActions, useProtectedStores, useStoreSelector } from '../../state';
+import {
+  scenarioActions,
+  useProtectedStores,
+  useStoreSelector,
+  type ActiveScenarioRun,
+} from '../../state';
 import { useLocation } from '../router/history';
 import { Link } from '../router/Link';
 import { LimitationsBlock } from '../worlds/LimitationsBlock';
 import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
 import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { useScenarioResetShortcut } from '../worlds/useScenarioResetShortcut';
+import {
+  SavedScenariosList,
+  SaveScenarioPanel,
+  type OpenedScenario,
+} from './scenario/SavedScenarios';
 
 /** Rows shown in a result list before the rest is summarised as a count. */
 const LIST_LIMIT = 100;
@@ -88,6 +98,7 @@ function ScenarioPanel({ world, isSynthetic }: { world: World; isSynthetic: bool
   const [flowTypes, setFlowTypes] = useState<readonly string[]>(run?.flowTypes ?? defaultFlowTypes);
   const [filter, setFilter] = useState('');
   const [announcement, setAnnouncement] = useState('');
+  const [savedReload, setSavedReload] = useState(0);
   const pendingFocus = useRef<'result' | 'selection' | null>(null);
   const noScenarioRef = useRef<HTMLParagraphElement>(null);
   const selectionHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -133,6 +144,28 @@ function ScenarioPanel({ world, isSynthetic }: { world: World; isSynthetic: bool
       });
     },
     [built, stores, world],
+  );
+
+  const openSaved = useCallback(
+    (opened: OpenedScenario) => {
+      const nextRun: ActiveScenarioRun = {
+        worldId: world.id,
+        worldRevision: world.revision,
+        disrupted: opened.disrupted,
+        flowTypes: [...opened.flowTypes],
+        result: opened.result,
+      };
+      scenarioActions.setActiveRun(stores.scenario, nextRun);
+      scenarioActions.setSaved(stores.scenario, {
+        run: nextRun,
+        scenarioId: opened.scenario.id,
+        resultId: opened.resultId,
+      });
+      setSelected(opened.disrupted);
+      setFlowTypes(opened.flowTypes);
+      setAnnouncement(`Opened ${opened.scenario.name}.`);
+    },
+    [stores, world],
   );
 
   const reset = useCallback(() => {
@@ -343,6 +376,13 @@ function ScenarioPanel({ world, isSynthetic }: { world: World; isSynthetic: bool
               />
             </div>
           )}
+          <SaveScenarioPanel
+            world={world}
+            run={run}
+            onSaved={() => {
+              setSavedReload((n) => n + 1);
+            }}
+          />
           <div data-testid="scenario-compare">
             <h3 className="font-medium">Before and after</h3>
             <ul className="list-disc pl-6">
@@ -402,6 +442,8 @@ function ScenarioPanel({ world, isSynthetic }: { world: World; isSynthetic: bool
           No scenario is active. Select entities and run.
         </p>
       )}
+
+      <SavedScenariosList world={world} reloadKey={savedReload} onOpen={openSaved} />
 
       <LimitationsBlock excludedTypes={excluded} isSynthetic={isSynthetic} titleId="limits-title" />
     </div>

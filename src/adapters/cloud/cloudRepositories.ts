@@ -11,6 +11,7 @@ import { createCtx, type CloudRepositoryOptions } from './cloudSupport';
 import { createLayoutRepository } from './cloudLayoutRepository';
 import { createProvenanceRepository } from './cloudProvenanceRepository';
 import { createScenarioRepository } from './cloudScenarioRepository';
+import { createReportRepository, createScenarioResultRepository } from './cloudRecordRepositories';
 import { createWorldRepository, type CloudWorldRepository } from './cloudWorldRepository';
 import { createSourceFileStore } from './cloudSourceFileStore';
 import {
@@ -33,6 +34,8 @@ export function createCloudRepositories(options: CloudRepositoryOptions): CloudR
   return {
     worlds: createWorldRepository(ctx),
     scenarios: createScenarioRepository(ctx),
+    results: createScenarioResultRepository(ctx),
+    reports: createReportRepository(ctx),
     layouts: createLayoutRepository(ctx),
     provenance: createProvenanceRepository(ctx),
   };

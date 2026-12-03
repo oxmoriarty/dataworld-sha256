@@ -47,9 +47,17 @@ export function uuidFor(id: string): string {
   return uuid;
 }
 
-const ID_FIELDS = new Set(['id', 'worldId']);
+const ID_FIELDS = new Set(['id', 'worldId', 'scenarioId', 'scenarioResultId']);
 /** Subtrees that hold user data (entity keys, attribute maps), never ids. */
-const DATA_FIELDS = new Set(['entities', 'relationships', 'positions', 'attributes', 'changes']);
+const DATA_FIELDS = new Set([
+  'entities',
+  'relationships',
+  'positions',
+  'attributes',
+  'changes',
+  'result',
+  'report',
+]);
 
 function walk(value: unknown, map: (s: string) => string): unknown {
   if (Array.isArray(value)) return (value as unknown[]).map((v) => walk(v, map));
@@ -85,6 +93,8 @@ export function aliasIds(set: RepositorySet): RepositorySet {
   return {
     worlds: aliasObject(set.worlds),
     scenarios: aliasObject(set.scenarios),
+    results: aliasObject(set.results),
+    reports: aliasObject(set.reports),
     layouts: aliasObject(set.layouts),
     provenance: aliasObject(set.provenance),
   };

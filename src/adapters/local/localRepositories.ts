@@ -11,6 +11,7 @@
  */
 import type { IDBPDatabase, IDBPTransaction } from 'idb';
 import { eventHashMatches, hashCanonicalJson, type Keccak256 } from '../../core/events';
+import { mergeMoves } from '../../core/layout';
 import { deepEqual, frozenCopy } from '../../core/model/immutable';
 import type {
   AnchorTx,
@@ -21,6 +22,8 @@ import type {
   Scenario,
   ScenarioChange,
   StoredLayout,
+  StoredReport,
+  StoredScenarioResult,
   VerificationCheck,
   World,
   WorldSummary,
@@ -33,6 +36,8 @@ import {
   validateNewWorld,
   validateReceiptUpdate,
   validateScenarioPatch,
+  validateStoredReport,
+  validateStoredScenarioResult,
   validateVerificationCheck,
   validateWorldMetadataPatch,
 } from '../../core/model/validate';
@@ -67,10 +72,15 @@ const WORLD_STORES: StoreName[] = [
   STORE.relationships,
   STORE.layouts,
   STORE.scenarios,
+  STORE.scenarioResults,
+  STORE.reports,
   STORE.events,
   STORE.meta,
 ];
 const SCENARIO_STORES: StoreName[] = [STORE.worlds, STORE.entities, STORE.scenarios, STORE.meta];
+const SCENARIO_DELETE_STORES: StoreName[] = [STORE.scenarios, STORE.scenarioResults, STORE.reports];
+const RESULT_STORES: StoreName[] = [STORE.scenarios, STORE.scenarioResults];
+const REPORT_STORES: StoreName[] = [STORE.worlds, STORE.scenarioResults, STORE.reports];
 const LAYOUT_STORES: StoreName[] = [STORE.worlds, STORE.entities, STORE.layouts];
 const EVENT_STORES: StoreName[] = [
   STORE.worlds,
@@ -89,6 +99,8 @@ type VerificationRecord = VerificationCheck &
   LocalMeta & { readonly eventId: string; readonly seq: number };
 type ItemRecord<T> = T & LocalMeta & { readonly worldId: string; readonly index: number };
 type LayoutRecord = StoredLayout & LocalMeta;
+type ResultRecord = StoredScenarioResult & LocalMeta;
+type ReportRecord = StoredReport & LocalMeta;
 
 function without<T extends object>(value: T, keys: readonly string[]): T {
   const out = { ...value } as Record<string, unknown>;
@@ -281,7 +293,13 @@ export function createLocalRepositories(
         if ((await getOne(tx, STORE.worlds, id)) === undefined) return err(notFound('world', id));
         await tx.objectStore(STORE.worlds).delete(id);
         await tx.objectStore(STORE.layouts).delete(id);
-        for (const store of [STORE.entities, STORE.relationships, STORE.scenarios] as const) {
+        for (const store of [
+          STORE.entities,
+          STORE.relationships,
+          STORE.scenarios,
+          STORE.scenarioResults,
+          STORE.reports,
+        ] as const) {
           const keys = await tx.objectStore(store).index('byWorld').getAllKeys(id);
           for (const k of keys) await tx.objectStore(store).delete(k);
         }
@@ -354,12 +372,110 @@ export function createLocalRepositories(
       });
     },
     deleteScenario: (id) =>
-      run([STORE.scenarios], async (tx) => {
+      run(SCENARIO_DELETE_STORES, async (tx) => {
         if ((await getOne(tx, STORE.scenarios, id)) === undefined) {
           return err(notFound('scenario', id));
         }
         await tx.objectStore(STORE.scenarios).delete(id);
+        // Results of the scenario and the reports built on them go with it (on delete cascade).
+        const results = (await tx.objectStore(STORE.scenarioResults).getAll()) as ResultRecord[];
+        for (const r of results.filter((x) => x.scenarioId === id)) {
+          await tx.objectStore(STORE.scenarioResults).delete(r.id);
+          const reports = await getByWorld<ReportRecord>(tx, STORE.reports, r.worldId);
+          for (const rep of reports.filter((x) => x.scenarioResultId === r.id)) {
+            await tx.objectStore(STORE.reports).delete(rep.id);
+          }
+        }
         return ok(undefined);
+      }),
+  };
+
+  const byTimeThenId =
+    <T extends { id: string }>(time: (x: T) => number) =>
+    (a: T, b: T): number =>
+      time(a) - time(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+  const results: RepositorySet['results'] = {
+    saveResult: (input) => {
+      const v = validateStoredScenarioResult(input);
+      if (!v.ok) return Promise.resolve(v);
+      const rec = v.value;
+      return run(RESULT_STORES, async (tx) => {
+        const sc = await getOne<ScenarioRecord>(tx, STORE.scenarios, rec.scenarioId);
+        if (sc?.worldId !== rec.worldId) return err(notFound('scenario', rec.scenarioId));
+        const prior = await getOne<ResultRecord>(tx, STORE.scenarioResults, rec.id);
+        if (prior) {
+          const stripped = without(prior, META_KEYS);
+          return deepEqual(stripped, rec)
+            ? ok(frozenCopy<StoredScenarioResult>(stripped))
+            : err(integrity('scenario_result', rec.id));
+        }
+        const stored = frozenCopy<StoredScenarioResult>(rec);
+        await tx.objectStore(STORE.scenarioResults).put({ ...stored, ...DRAFT });
+        return ok(stored);
+      });
+    },
+    getResult: (id) =>
+      run([STORE.scenarioResults], async (tx) => {
+        const rec = await getOne<ResultRecord>(tx, STORE.scenarioResults, id);
+        return rec
+          ? ok(frozenCopy<StoredScenarioResult>(without(rec, META_KEYS)))
+          : err(notFound('scenario_result', id));
+      }),
+    listResults: (scenarioId) =>
+      run(RESULT_STORES, async (tx) => {
+        const sc = await getOne<ScenarioRecord>(tx, STORE.scenarios, scenarioId);
+        if (!sc) return err(notFound('scenario', scenarioId));
+        const all = await getByWorld<ResultRecord>(tx, STORE.scenarioResults, sc.worldId);
+        return ok(
+          all
+            .filter((r) => r.scenarioId === scenarioId)
+            .sort(byTimeThenId((r) => r.computedAt))
+            .map((r) => frozenCopy<StoredScenarioResult>(without(r, META_KEYS))),
+        );
+      }),
+  };
+
+  const reports: RepositorySet['reports'] = {
+    saveReport: (input) => {
+      const v = validateStoredReport(input);
+      if (!v.ok) return Promise.resolve(v);
+      const rec = v.value;
+      return run(REPORT_STORES, async (tx) => {
+        const result = await getOne<ResultRecord>(tx, STORE.scenarioResults, rec.scenarioResultId);
+        if (result?.worldId !== rec.worldId) {
+          return err(notFound('scenario_result', rec.scenarioResultId));
+        }
+        const prior = await getOne<ReportRecord>(tx, STORE.reports, rec.id);
+        if (prior) {
+          const stripped = without(prior, META_KEYS);
+          return deepEqual(stripped, rec)
+            ? ok(frozenCopy<StoredReport>(stripped))
+            : err(integrity('impact_report', rec.id));
+        }
+        const stored = frozenCopy<StoredReport>(rec);
+        await tx.objectStore(STORE.reports).put({ ...stored, ...DRAFT });
+        return ok(stored);
+      });
+    },
+    getReport: (id) =>
+      run([STORE.reports], async (tx) => {
+        const rec = await getOne<ReportRecord>(tx, STORE.reports, id);
+        return rec
+          ? ok(frozenCopy<StoredReport>(without(rec, META_KEYS)))
+          : err(notFound('impact_report', id));
+      }),
+    listReports: (worldId) =>
+      run([STORE.worlds, STORE.reports], async (tx) => {
+        if ((await getOne(tx, STORE.worlds, worldId)) === undefined) {
+          return err(notFound('world', worldId));
+        }
+        const all = await getByWorld<ReportRecord>(tx, STORE.reports, worldId);
+        return ok(
+          all
+            .sort(byTimeThenId((r) => r.createdAt))
+            .map((r) => frozenCopy<StoredReport>(without(r, META_KEYS))),
+        );
       }),
   };
 
@@ -409,7 +525,7 @@ export function createLocalRepositories(
         if (issues.length > 0) return err(validation(issues));
         const cur = await readLayout(tx, worldId);
         if (cur.revision !== expectedRevision) return err(conflict('layout', 'revision_mismatch'));
-        return ok(await writeLayout(tx, cur, { ...cur.positions, ...v.value }));
+        return ok(await writeLayout(tx, cur, mergeMoves(cur.positions, v.value)));
       });
     },
     resetLayout: (worldId, expectedRevision) =>
@@ -420,6 +536,16 @@ export function createLocalRepositories(
         const cur = await readLayout(tx, worldId);
         if (cur.revision !== expectedRevision) return err(conflict('layout', 'revision_mismatch'));
         return ok(await writeLayout(tx, cur, {}));
+      }),
+    restorePreviousLayout: (worldId, expectedRevision) =>
+      run(LAYOUT_STORES, async (tx) => {
+        if ((await getOne(tx, STORE.worlds, worldId)) === undefined) {
+          return err(notFound('world', worldId));
+        }
+        const cur = await readLayout(tx, worldId);
+        if (cur.revision !== expectedRevision) return err(conflict('layout', 'revision_mismatch'));
+        if (!cur.previous) return err(conflict('layout', 'invalid_transition'));
+        return ok(await writeLayout(tx, cur, cur.previous.positions));
       }),
   };
 
@@ -601,5 +727,5 @@ export function createLocalRepositories(
     },
   };
 
-  return { worlds, scenarios, layouts, provenance };
+  return { worlds, scenarios, results, reports, layouts, provenance };
 }

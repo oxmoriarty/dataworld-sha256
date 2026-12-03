@@ -58,7 +58,12 @@ describe('world store', () => {
 describe('scenario store', () => {
   it('applies actions', () => {
     const store = createScenarioStore();
-    expect(store.getState()).toEqual({ scenarios: [], activeScenarioId: null, activeRun: null });
+    expect(store.getState()).toEqual({
+      scenarios: [],
+      activeScenarioId: null,
+      activeRun: null,
+      saved: null,
+    });
     scenarioActions.setScenarios(store, [{ id: 's1' } as Scenario]);
     scenarioActions.setActiveScenario(store, 's1');
     expect(store.getState().scenarios).toHaveLength(1);

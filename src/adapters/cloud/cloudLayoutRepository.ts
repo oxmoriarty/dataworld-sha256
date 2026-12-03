@@ -4,9 +4,10 @@
  * One row per world. The first write is an `insert` (revision 1 by default). Later writes are
  * `update ... where world_id = ? and revision = ?`; the `layout_versioning` trigger keeps the
  * previous positions and increments the revision. The merge of local moves into the stored
- * positions happens here against the revision the caller names, not in SQL. (The rebase of
- * conflicting moves is P16.9, in `core/layout`.)
+ * positions happens here against the revision the caller names, not in SQL. The merge is
+ * `core/layout` `mergeMoves`; the rebase loop (3 attempts) is `writeWithRebase` in the caller.
  */
+import { mergeMoves } from '../../core/layout';
 import type { StoredLayout, StoredPositions } from '../../core/model/types';
 import { validateLayoutMoves } from '../../core/model/validate';
 import { conflict, err, notFound, ok, validation, type Result } from '../../core/result';
@@ -23,7 +24,6 @@ import {
   type Ctx,
 } from './cloudSupport';
 import { layoutFromRow, layoutToRow } from './mappers';
-import { nullProto, setOwn } from './rowCodec';
 
 type Stored = { readonly layout: StoredLayout; readonly row: unknown } | null;
 
@@ -102,10 +102,7 @@ export function createLayoutRepository(ctx: Ctx): LayoutRepository {
       if ((current?.revision ?? 0) !== expectedRevision) {
         return err(conflict('layout', 'revision_mismatch'));
       }
-      const merged = nullProto<readonly [number, number]>();
-      for (const [k, p] of Object.entries(current?.positions ?? {})) setOwn(merged, k, p);
-      for (const k of keys) setOwn(merged, k, v.value[k] ?? [0, 0]);
-      return write(worldId, current, merged);
+      return write(worldId, current, mergeMoves(current?.positions ?? {}, v.value));
     },
 
     async resetLayout(worldId, expectedRevision) {
@@ -116,6 +113,17 @@ export function createLayoutRepository(ctx: Ctx): LayoutRepository {
         return err(conflict('layout', 'revision_mismatch'));
       }
       return write(worldId, current, {});
+    },
+
+    async restorePreviousLayout(worldId, expectedRevision) {
+      const stored = await load(worldId);
+      if (!stored.ok) return stored;
+      const current = stored.value?.layout ?? null;
+      if ((current?.revision ?? 0) !== expectedRevision) {
+        return err(conflict('layout', 'revision_mismatch'));
+      }
+      if (current?.previous === undefined) return err(conflict('layout', 'invalid_transition'));
+      return write(worldId, current, current.previous.positions);
     },
   };
 }

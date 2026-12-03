@@ -454,3 +454,102 @@ describe('Scenario Lab', () => {
     expect((await axe.run(container)).violations).toEqual([]);
   });
 });
+
+describe('Scenario Lab saving', () => {
+  const HASH = `0x${'c'.repeat(64)}` as const;
+  const hashed: NewWorld = { ...small, datasetHash: HASH };
+
+  async function runAlpha(user: ReturnType<typeof userEvent.setup>) {
+    setup();
+    await screen.findByTestId('no-world');
+    const world = await add(hashed);
+    await screen.findByRole('button', { name: 'Run scenario' });
+    await pick(user, /Alpha \(a\)/);
+    await user.click(screen.getByRole('button', { name: 'Run scenario' }));
+    await screen.findByTestId('scenario-result');
+    return world;
+  }
+
+  it('saves the run as a scenario with its stored result and lists it', async () => {
+    const user = userEvent.setup();
+    const world = await runAlpha(user);
+    const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Scenario name' });
+    expect(name.value).toBe('Offline: Alpha');
+    await user.click(screen.getByRole('button', { name: 'Save scenario' }));
+    const message = await screen.findByTestId('save-scenario-message');
+    expect(message.textContent).toContain('Saved for this session only');
+    const list = await screen.findByTestId('saved-scenarios');
+    await within(list).findByText('Offline: Alpha (1 disrupted)');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Scenario saved' }).disabled).toBe(
+      true,
+    );
+    const scenarios = await current().repositories.scenarios.listScenarios(world.id);
+    expect(scenarios.ok && scenarios.value).toHaveLength(1);
+    const saved = current().scenario.getState().saved;
+    expect(saved?.resultId).toBeTruthy();
+    const stored = await current().repositories.results.getResult(saved?.resultId ?? '');
+    expect(stored.ok && stored.value.datasetHash).toBe(HASH);
+  });
+
+  it('opens a saved scenario after a reset and recomputes it without a data problem', async () => {
+    const user = userEvent.setup();
+    await runAlpha(user);
+    await user.click(screen.getByRole('button', { name: 'Save scenario' }));
+    await screen.findByText('Offline: Alpha (1 disrupted)');
+    await user.click(screen.getByRole('button', { name: 'Reset scenario' }));
+    await screen.findByTestId('no-scenario');
+    await user.click(screen.getByRole('button', { name: 'Open Offline: Alpha' }));
+    const summary = await screen.findByTestId('result-summary');
+    expect(summary.textContent).toBe('1 disrupted, 1 affected, 1 relationships affected.');
+    expect((await screen.findByTestId('saved-scenarios-status')).textContent).toBe(
+      'Opened Offline: Alpha.',
+    );
+    expect(current().scenario.getState().saved?.scenarioId).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('reports a stored result that differs from the recomputed one as a data problem', async () => {
+    const user = userEvent.setup();
+    const world = await runAlpha(user);
+    await user.click(screen.getByRole('button', { name: 'Save scenario' }));
+    await screen.findByText('Offline: Alpha (1 disrupted)');
+    const scenario = current().scenario.getState().saved;
+    // A later stored result with other content than this scenario computes.
+    await current().repositories.results.saveResult({
+      id: 'result-late',
+      worldId: world.id,
+      scenarioId: scenario?.scenarioId ?? '',
+      datasetHash: HASH,
+      computedAt: Date.now() + 100000,
+      result: { format: 1, other: true },
+    });
+    await user.click(screen.getByRole('button', { name: 'Reset scenario' }));
+    await user.click(screen.getByRole('button', { name: 'Open Offline: Alpha' }));
+    const status = await screen.findByTestId('saved-scenarios-status');
+    expect(status.textContent).toContain('data problem');
+    expect(screen.getByTestId('result-summary')).toBeTruthy();
+  });
+
+  it('saves the scenario alone, with a message, when the world has no dataset fingerprint', async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByTestId('no-world');
+    await add(small);
+    await screen.findByRole('button', { name: 'Run scenario' });
+    await pick(user, /Alpha \(a\)/);
+    await user.click(screen.getByRole('button', { name: 'Run scenario' }));
+    await user.click(await screen.findByRole('button', { name: 'Save scenario' }));
+    const message = await screen.findByTestId('save-scenario-message');
+    expect(message.textContent).toContain('its result was not stored');
+    expect(current().scenario.getState().saved?.resultId).toBeNull();
+  });
+
+  it('reports a refused save without echoing details', async () => {
+    const user = userEvent.setup();
+    await runAlpha(user);
+    await user.clear(screen.getByRole('textbox', { name: 'Scenario name' }));
+    await user.click(screen.getByRole('button', { name: 'Save scenario' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Enter a name for the scenario.');
+    expect(current().scenario.getState().saved).toBeNull();
+  });
+});

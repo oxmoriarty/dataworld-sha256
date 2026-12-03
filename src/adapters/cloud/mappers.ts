@@ -9,14 +9,14 @@
  * (`user_id default auth.uid()`, triggers for `revision`). Read rows must carry `user_id`.
  *
  * Tables with no core model yet are intentionally not mapped here (no invented types):
- * scenario_results and impact_reports (P16.9), source_files and world_backups (P16.11 and
- * P16.14), app_notices (P16.13).
+ * source_files and world_backups (P16.11 and P16.14), app_notices (P16.13).
  */
 import type {
   Address,
   AnchorTx,
   Entity,
   Hex,
+  JsonObject,
   NewProvenanceEvent,
   NewScenario,
   NewWorld,
@@ -30,6 +30,8 @@ import type {
   ScenarioPatch,
   StoredLayout,
   StoredPositions,
+  StoredReport,
+  StoredScenarioResult,
   TerminalReceipt,
   VerificationCheck,
   World,
@@ -67,6 +69,8 @@ import {
 import { readSink, writeSink, type FailSink, type RowTable } from './rowErrors';
 
 const CHAIN_ID = 84532;
+/** `octet_length(result::text)` and `octet_length(report::text)` checks of migration 0001. */
+const RECORD_JSONB_MAX_BYTES = 1048576;
 const EVENT_TYPES: readonly ProvenanceEventType[] = [
   'scenario_report',
   'entity_state_change',
@@ -502,6 +506,85 @@ export function scenarioFromRow(row: unknown, opts: ReadOptions = {}): Scenario 
     changes: changesValue(s, 'changes', column(s, r, 'changes')),
     flowTypes: stringArray(s, 'flow_types', column(s, r, 'flow_types')),
     revision: int(s, 'revision', column(s, r, 'revision'), 1),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// scenario_results, impact_reports (design 16.7)
+// ---------------------------------------------------------------------------------------------
+
+/** The `result` and `report` columns: a JSON object, `format` 1, at most 1 MiB as `jsonb::text`. */
+function recordJson(s: FailSink, name: string, v: unknown): JsonObject {
+  if (!isRecord(v)) return s.fail(name, 'wrong_type');
+  if (ownValue(v, 'format').value !== 1) return s.fail(name, 'invalid_value');
+  if (jsonbTextBytes(v) > RECORD_JSONB_MAX_BYTES) return s.fail(name, 'size_limit');
+  return v as JsonObject;
+}
+
+export interface ScenarioResultInsertRow {
+  readonly id: string;
+  readonly scenario_id: string;
+  readonly world_id: string;
+  readonly dataset_hash: Hex;
+  readonly result: JsonObject;
+  readonly computed_at: string;
+}
+
+export function scenarioResultToRow(r: StoredScenarioResult): ScenarioResultInsertRow {
+  const s = writeSink('scenario_results');
+  return {
+    id: uuid(s, 'id', r.id),
+    scenario_id: uuid(s, 'scenario_id', r.scenarioId),
+    world_id: uuid(s, 'world_id', r.worldId),
+    dataset_hash: hex(s, 'dataset_hash', r.datasetHash, 32),
+    result: recordJson(s, 'result', r.result),
+    computed_at: msToTimestamp(s, 'computed_at', r.computedAt),
+  };
+}
+
+export function scenarioResultFromRow(row: unknown, opts: ReadOptions = {}): StoredScenarioResult {
+  const s = readSink('scenario_results');
+  const r = rowRecord(s, row);
+  owner(s, r, opts);
+  return {
+    id: uuid(s, 'id', column(s, r, 'id')),
+    worldId: uuid(s, 'world_id', column(s, r, 'world_id')),
+    scenarioId: uuid(s, 'scenario_id', column(s, r, 'scenario_id')),
+    datasetHash: hex(s, 'dataset_hash', column(s, r, 'dataset_hash'), 32),
+    computedAt: timestampToMs(s, 'computed_at', column(s, r, 'computed_at')),
+    result: recordJson(s, 'result', column(s, r, 'result')),
+  };
+}
+
+export interface ReportInsertRow {
+  readonly id: string;
+  readonly scenario_result_id: string;
+  readonly world_id: string;
+  readonly report: JsonObject;
+  readonly created_at: string;
+}
+
+export function reportToRow(r: StoredReport): ReportInsertRow {
+  const s = writeSink('impact_reports');
+  return {
+    id: uuid(s, 'id', r.id),
+    scenario_result_id: uuid(s, 'scenario_result_id', r.scenarioResultId),
+    world_id: uuid(s, 'world_id', r.worldId),
+    report: recordJson(s, 'report', r.report),
+    created_at: msToTimestamp(s, 'created_at', r.createdAt),
+  };
+}
+
+export function reportFromRow(row: unknown, opts: ReadOptions = {}): StoredReport {
+  const s = readSink('impact_reports');
+  const r = rowRecord(s, row);
+  owner(s, r, opts);
+  return {
+    id: uuid(s, 'id', column(s, r, 'id')),
+    worldId: uuid(s, 'world_id', column(s, r, 'world_id')),
+    scenarioResultId: uuid(s, 'scenario_result_id', column(s, r, 'scenario_result_id')),
+    createdAt: timestampToMs(s, 'created_at', column(s, r, 'created_at')),
+    report: recordJson(s, 'report', column(s, r, 'report')),
   };
 }
 

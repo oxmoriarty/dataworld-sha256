@@ -101,8 +101,8 @@ credentials, SQL, URLs or stack data. There are no backend-specific codes.
 
 ## Repository interfaces
 
-All three interfaces live in `src/services/repositories`, together with
-`RepositorySet { worlds, scenarios, provenance }`. Every method returns `Promise<Result<...>>`.
+The interfaces live in `src/services/repositories`, together with
+`RepositorySet { worlds, scenarios, results, reports, layouts, provenance }`. Every method returns `Promise<Result<...>>`.
 
 Shared assumptions:
 
@@ -113,7 +113,8 @@ Shared assumptions:
 - Provenance is insert-only. No method edits an event.
 - Re-inserting identical content under an existing id succeeds and returns the stored value
   (design 5.4). Different content under that id gives `integrity`.
-- No layout, simulation result or report methods exist yet.
+- Stored results and reports are immutable and carry a `format: 1` JSON body of at most 1 MiB
+  (design 16.7). The JSON is written and read by the core codec `src/core/records`.
 
 ### WorldRepository
 
@@ -125,7 +126,7 @@ Shared assumptions:
 | `updateWorldMetadata(id, patch, expectedRevision)` | `WorldSummary`                     | `validation`; `not_found`; `conflict` (`revision_mismatch`) |
 | `deleteWorld(id)`                                  | `void`                             | `not_found`                                                 |
 
-Deleting a world deletes its scenarios. Its provenance events are kept with `worldId` set to
+Deleting a world deletes its scenarios, results, reports and layout. Its provenance events are kept with `worldId` set to
 `null`.
 
 ### ScenarioRepository
@@ -137,6 +138,30 @@ Deleting a world deletes its scenarios. Its provenance events are kept with `wor
 | `listScenarios(worldId)`                      | `Scenario[]` in creation order | `not_found` (`world`)                                                                                                                    |
 | `updateScenario(id, patch, expectedRevision)` | `Scenario`                     | `validation` (including unknown entity keys); `not_found`; `conflict` (`revision_mismatch`)                                              |
 | `deleteScenario(id)`                          | `void`                         | `not_found`                                                                                                                              |
+
+### ScenarioResultRepository and ReportRepository
+
+| Method                    | Returns                                | Errors                                                                                                                                         |
+| ------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `saveResult(record)`      | `StoredScenarioResult`                 | `validation` (shape, `format`, size); `not_found` (`scenario`, also for a scenario of another world); `integrity` (same id, different content) |
+| `getResult(id)`           | `StoredScenarioResult`                 | `not_found` (`scenario_result`)                                                                                                                |
+| `listResults(scenarioId)` | `StoredScenarioResult[]`, oldest first | `not_found` (`scenario`)                                                                                                                       |
+| `saveReport(record)`      | `StoredReport`                         | `validation`; `not_found` (`scenario_result`, also for a result of another world); `integrity` (same id, different content)                    |
+| `getReport(id)`           | `StoredReport`                         | `not_found` (`impact_report`)                                                                                                                  |
+| `listReports(worldId)`    | `StoredReport[]`, oldest first         | `not_found` (`world`)                                                                                                                          |
+
+Identical content saved again returns the stored record. Results and reports go with their
+scenario or world. The size is measured as PostgreSQL prints `jsonb::text`, so a body the
+repository accepts passes the column check.
+
+### LayoutRepository
+
+`getLayout`, `applyLayout(worldId, moves, expectedRevision)`, `resetLayout(worldId,
+expectedRevision)` and `restorePreviousLayout(worldId, expectedRevision)`. Every write is a
+compare-and-set on `revision`; `applyLayout` puts the moves on top of the stored positions
+(`core/layout` `mergeMoves`). The caller retries a stale write with `writeWithRebase` (3 attempts,
+`src/services/layout/saveLayout.ts`). `restorePreviousLayout` saves the previous positions as a new
+revision; `conflict` (`invalid_transition`) means there is no previous layout.
 
 ### ProvenanceRepository
 

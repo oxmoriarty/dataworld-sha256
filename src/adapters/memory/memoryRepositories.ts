@@ -8,6 +8,7 @@
  * copies, so callers can neither mutate stored data nor be affected by later changes to inputs.
  */
 import { eventHashMatches, hashCanonicalJson, type Keccak256 } from '../../core/events';
+import { mergeMoves } from '../../core/layout';
 import { deepEqual, frozenCopy } from '../../core/model/immutable';
 import type {
   AnchorTx,
@@ -15,6 +16,8 @@ import type {
   Scenario,
   ScenarioChange,
   StoredLayout,
+  StoredReport,
+  StoredScenarioResult,
   World,
   WorldSummary,
 } from '../../core/model/types';
@@ -26,6 +29,8 @@ import {
   validateNewWorld,
   validateReceiptUpdate,
   validateScenarioPatch,
+  validateStoredReport,
+  validateStoredScenarioResult,
   validateVerificationCheck,
   validateWorldMetadataPatch,
 } from '../../core/model/validate';
@@ -35,8 +40,10 @@ import type {
   FailedProvenanceRecord,
   LayoutRepository,
   ProvenanceRepository,
+  ReportRepository,
   RepositorySet,
   ScenarioRepository,
+  ScenarioResultRepository,
   WorldRepository,
 } from '../../services/repositories';
 
@@ -55,6 +62,8 @@ interface State {
   readonly scenarios: Map<string, Scenario>;
   readonly events: Map<string, ProvenanceEvent>;
   readonly layouts: Map<string, StoredLayout>;
+  readonly results: Map<string, StoredScenarioResult>;
+  readonly reports: Map<string, StoredReport>;
 }
 
 function withoutKeys<T extends object, K extends keyof T>(
@@ -126,6 +135,7 @@ function worldRepository(s: State): WorldRepository {
       if (!s.worlds.delete(id)) return Promise.resolve(err(notFound('world', id)));
       s.layouts.delete(id);
       for (const [sid, sc] of s.scenarios) if (sc.worldId === id) s.scenarios.delete(sid);
+      dropRecordsOfWorld(s, id);
       for (const [eid, ev] of s.events) {
         if (ev.worldId === id) s.events.set(eid, frozenCopy({ ...ev, worldId: null }));
       }
@@ -181,8 +191,101 @@ function scenarioRepository(s: State): ScenarioRepository {
       s.scenarios.set(id, next);
       return Promise.resolve(ok(next));
     },
-    deleteScenario: (id) =>
-      Promise.resolve(s.scenarios.delete(id) ? ok(undefined) : err(notFound('scenario', id))),
+    deleteScenario: (id) => {
+      if (!s.scenarios.delete(id)) return Promise.resolve(err(notFound('scenario', id)));
+      for (const [rid, r] of s.results) if (r.scenarioId === id) dropResult(s, rid);
+      return Promise.resolve(ok(undefined));
+    },
+  };
+}
+
+/** Removes a result and the reports that depend on it (on delete cascade). */
+function dropResult(s: State, id: string): void {
+  s.results.delete(id);
+  for (const [rid, r] of s.reports) if (r.scenarioResultId === id) s.reports.delete(rid);
+}
+
+function dropRecordsOfWorld(s: State, worldId: string): void {
+  for (const [rid, r] of s.results) if (r.worldId === worldId) s.results.delete(rid);
+  for (const [rid, r] of s.reports) if (r.worldId === worldId) s.reports.delete(rid);
+}
+
+const byTimeThenId =
+  <T extends { id: string }>(time: (x: T) => number) =>
+  (a: T, b: T): number =>
+    time(a) - time(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+function resultRepository(s: State): ScenarioResultRepository {
+  return {
+    saveResult: (input) => {
+      const v = validateStoredScenarioResult(input);
+      if (!v.ok) return Promise.resolve(v);
+      const sc = s.scenarios.get(v.value.scenarioId);
+      if (sc?.worldId !== v.value.worldId) {
+        return Promise.resolve(err(notFound('scenario', v.value.scenarioId)));
+      }
+      const prior = s.results.get(v.value.id);
+      if (prior) {
+        return Promise.resolve(
+          deepEqual(prior, v.value) ? ok(prior) : err(integrity('scenario_result', v.value.id)),
+        );
+      }
+      const stored = frozenCopy<StoredScenarioResult>(v.value);
+      s.results.set(stored.id, stored);
+      return Promise.resolve(ok(stored));
+    },
+    getResult: (id) => {
+      const r = s.results.get(id);
+      return Promise.resolve(r ? ok(r) : err(notFound('scenario_result', id)));
+    },
+    listResults: (scenarioId) => {
+      if (!s.scenarios.has(scenarioId)) {
+        return Promise.resolve(err(notFound('scenario', scenarioId)));
+      }
+      return Promise.resolve(
+        ok(
+          [...s.results.values()]
+            .filter((r) => r.scenarioId === scenarioId)
+            .sort(byTimeThenId((r) => r.computedAt)),
+        ),
+      );
+    },
+  };
+}
+
+function reportRepository(s: State): ReportRepository {
+  return {
+    saveReport: (input) => {
+      const v = validateStoredReport(input);
+      if (!v.ok) return Promise.resolve(v);
+      const result = s.results.get(v.value.scenarioResultId);
+      if (result?.worldId !== v.value.worldId) {
+        return Promise.resolve(err(notFound('scenario_result', v.value.scenarioResultId)));
+      }
+      const prior = s.reports.get(v.value.id);
+      if (prior) {
+        return Promise.resolve(
+          deepEqual(prior, v.value) ? ok(prior) : err(integrity('impact_report', v.value.id)),
+        );
+      }
+      const stored = frozenCopy<StoredReport>(v.value);
+      s.reports.set(stored.id, stored);
+      return Promise.resolve(ok(stored));
+    },
+    getReport: (id) => {
+      const r = s.reports.get(id);
+      return Promise.resolve(r ? ok(r) : err(notFound('impact_report', id)));
+    },
+    listReports: (worldId) => {
+      if (!s.worlds.has(worldId)) return Promise.resolve(err(notFound('world', worldId)));
+      return Promise.resolve(
+        ok(
+          [...s.reports.values()]
+            .filter((r) => r.worldId === worldId)
+            .sort(byTimeThenId((r) => r.createdAt)),
+        ),
+      );
+    },
   };
 }
 
@@ -225,7 +328,7 @@ function layoutRepository(s: State): LayoutRepository {
       if (cur.revision !== expectedRevision) {
         return Promise.resolve(err(conflict('layout', 'revision_mismatch')));
       }
-      return Promise.resolve(ok(write(cur, { ...cur.positions, ...v.value })));
+      return Promise.resolve(ok(write(cur, mergeMoves(cur.positions, v.value))));
     },
     resetLayout: (worldId, expectedRevision) => {
       if (!s.worlds.has(worldId)) return Promise.resolve(err(notFound('world', worldId)));
@@ -234,6 +337,15 @@ function layoutRepository(s: State): LayoutRepository {
         return Promise.resolve(err(conflict('layout', 'revision_mismatch')));
       }
       return Promise.resolve(ok(write(cur, {})));
+    },
+    restorePreviousLayout: (worldId, expectedRevision) => {
+      if (!s.worlds.has(worldId)) return Promise.resolve(err(notFound('world', worldId)));
+      const cur = currentLayout(s, worldId);
+      if (cur.revision !== expectedRevision) {
+        return Promise.resolve(err(conflict('layout', 'revision_mismatch')));
+      }
+      if (!cur.previous) return Promise.resolve(err(conflict('layout', 'invalid_transition')));
+      return Promise.resolve(ok(write(cur, cur.previous.positions)));
     },
   };
 }
@@ -401,10 +513,14 @@ export function createInMemoryRepositories(options: InMemoryOptions = {}): Repos
     scenarios: new Map(),
     events: new Map(),
     layouts: new Map(),
+    results: new Map(),
+    reports: new Map(),
   };
   return {
     worlds: worldRepository(state),
     scenarios: scenarioRepository(state),
+    results: resultRepository(state),
+    reports: reportRepository(state),
     layouts: layoutRepository(state),
     provenance: provenanceRepository(state),
   };

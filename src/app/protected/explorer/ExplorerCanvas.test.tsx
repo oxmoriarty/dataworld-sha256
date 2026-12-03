@@ -391,6 +391,123 @@ describe('ExplorerCanvas layout overrides', () => {
       expect(stored.ok && stored.value.positions).toEqual({});
     });
   });
+
+  it('rebases a drag onto a layout another device saved first', async () => {
+    const repos = createInMemoryRepositories();
+    const sample = {
+      ...world,
+      schemaVersion: 1,
+      flowTypes: [],
+      sourceLabel: 's',
+      isSynthetic: true,
+      entities: world.entities.map((e) => ({ ...e, attributes: {} })),
+      relationships: world.relationships.map((r) => ({ ...r, attributes: {} })),
+    } as unknown as World;
+    await repos.worlds.createWorld(sample);
+    render(<ExplorerCanvas world={sample} layouts={repos.layouts} />);
+    await waitFor(async () => {
+      expect((await repos.layouts.getLayout('w')).ok).toBe(true);
+    });
+    // Another device stores a move of b while this one still holds revision 0.
+    await repos.layouts.applyLayout('w', { b: [7, 7] }, 0);
+    act(() => {
+      drag('a', 120, 80);
+    });
+    await waitFor(async () => {
+      const now = await repos.layouts.getLayout('w');
+      expect(now.ok && Object.keys(now.value.positions).sort()).toEqual(['a', 'b']);
+    });
+    const now = await repos.layouts.getLayout('w');
+    expect(now.ok && now.value.positions.b).toEqual([7, 7]);
+  });
+});
+
+describe('ExplorerCanvas restore previous layout', () => {
+  const sample = {
+    ...world,
+    schemaVersion: 1,
+    flowTypes: [],
+    sourceLabel: 's',
+    isSynthetic: true,
+    entities: world.entities.map((e) => ({ ...e, attributes: {} })),
+    relationships: world.relationships.map((r) => ({ ...r, attributes: {} })),
+  } as unknown as World;
+
+  async function stored() {
+    const repos = createInMemoryRepositories();
+    await repos.worlds.createWorld(sample);
+    await repos.layouts.applyLayout('w', { a: [10, 10] }, 0);
+    await repos.layouts.applyLayout('w', { a: [50, 50], b: [1, 1] }, 1);
+    return repos;
+  }
+
+  it('is disabled until a previous layout exists', async () => {
+    const repos = createInMemoryRepositories();
+    await repos.worlds.createWorld(sample);
+    render(<ExplorerCanvas world={sample} layouts={repos.layouts} />);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Restore previous layout' }).disabled,
+    ).toBe(true);
+  });
+
+  it('asks first, names how many nodes differ, then saves the previous positions as a new revision', async () => {
+    const repos = await stored();
+    render(<ExplorerCanvas world={sample} layouts={repos.layouts} />);
+    const open = screen.getByRole<HTMLButtonElement>('button', { name: 'Restore previous layout' });
+    await waitFor(() => {
+      expect(open.disabled).toBe(false);
+    });
+    fireEvent.click(open);
+    const group = screen.getByTestId('restore-layout');
+    expect(group.textContent).toContain('changes the position of 2 nodes');
+    // Nothing is written before the confirmation.
+    const before = await repos.layouts.getLayout('w');
+    expect(before.ok && before.value.revision).toBe(2);
+    fireEvent.click(within(group).getByRole('button', { name: 'Restore' }));
+    await waitFor(async () => {
+      const now = await repos.layouts.getLayout('w');
+      expect(now.ok && now.value.positions).toEqual({ a: [10, 10] });
+      expect(now.ok && now.value.revision).toBe(3);
+    });
+    expect((await screen.findByText('Previous layout restored.')).getAttribute('role')).toBe(
+      'status',
+    );
+  });
+
+  it('writes nothing on Cancel', async () => {
+    const repos = await stored();
+    render(<ExplorerCanvas world={sample} layouts={repos.layouts} />);
+    const open = screen.getByRole<HTMLButtonElement>('button', { name: 'Restore previous layout' });
+    await waitFor(() => {
+      expect(open.disabled).toBe(false);
+    });
+    fireEvent.click(open);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('restore-layout')).toBeNull();
+    const now = await repos.layouts.getLayout('w');
+    expect(now.ok && now.value.revision).toBe(2);
+  });
+
+  it('reports "changed elsewhere" and writes nothing when the layout moved after loading', async () => {
+    const repos = await stored();
+    render(<ExplorerCanvas world={sample} layouts={repos.layouts} />);
+    const open = screen.getByRole<HTMLButtonElement>('button', { name: 'Restore previous layout' });
+    await waitFor(() => {
+      expect(open.disabled).toBe(false);
+    });
+    // Another device saves after this one loaded.
+    await repos.layouts.applyLayout('w', { b: [9, 9] }, 2);
+    fireEvent.click(open);
+    fireEvent.click(
+      within(screen.getByTestId('restore-layout')).getByRole('button', { name: 'Restore' }),
+    );
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Layout changed elsewhere. Reload to merge.',
+    );
+    const now = await repos.layouts.getLayout('w');
+    expect(now.ok && now.value.revision).toBe(3);
+    expect(now.ok && now.value.positions).toEqual({ a: [50, 50], b: [9, 9] });
+  });
 });
 
 describe('ExplorerCanvas keyboard and help', () => {

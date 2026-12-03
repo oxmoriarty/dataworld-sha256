@@ -16,14 +16,31 @@ export interface ActiveScenarioRun {
   readonly result: ScenarioResult;
 }
 
+/**
+ * Where a run was saved (R-6.9, R-7.5). It belongs to one run: once the run is replaced or reset,
+ * the reference no longer matches `activeRun` and is ignored. `resultId` is null when only the
+ * scenario could be stored (the result was too large).
+ */
+export interface SavedRunRef {
+  readonly run: ActiveScenarioRun;
+  readonly scenarioId: string;
+  readonly resultId: string | null;
+}
+
 export interface ScenarioState {
   readonly scenarios: readonly Scenario[];
   readonly activeScenarioId: string | null;
   readonly activeRun: ActiveScenarioRun | null;
+  readonly saved: SavedRunRef | null;
 }
 
 export function createScenarioStore(): Store<ScenarioState> {
-  return createStore<ScenarioState>({ scenarios: [], activeScenarioId: null, activeRun: null });
+  return createStore<ScenarioState>({
+    scenarios: [],
+    activeScenarioId: null,
+    activeRun: null,
+    saved: null,
+  });
 }
 
 export const scenarioActions = {
@@ -35,6 +52,9 @@ export const scenarioActions = {
   },
   setActiveRun: (store: Store<ScenarioState>, activeRun: ActiveScenarioRun | null): void => {
     store.setState((s) => ({ ...s, activeRun }));
+  },
+  setSaved: (store: Store<ScenarioState>, saved: SavedRunRef | null): void => {
+    store.setState((s) => ({ ...s, saved }));
   },
   /** Drops the active run. Does nothing when there is none. */
   resetRun: (store: Store<ScenarioState>): void => {

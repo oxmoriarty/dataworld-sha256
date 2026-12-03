@@ -72,6 +72,8 @@ export const RESOURCE_OF_TABLE: Record<RowTable, ResourceKind> = {
   relationships: 'world',
   world_layouts: 'layout',
   scenarios: 'scenario',
+  scenario_results: 'scenario_result',
+  impact_reports: 'impact_report',
   provenance_events: 'provenance_event',
   anchor_transactions: 'anchor_transaction',
   verification_checks: 'verification_check',
