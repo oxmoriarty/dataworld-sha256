@@ -23,11 +23,14 @@
  * caller reports no pending work (a local copy, outbox operations, a capacity block) is deleted,
  * and only while it is still `uploading`. `deleteWorld` also works on an `uploading` world.
  *
- * Reads return only `complete` worlds. Entities and relationships come back ordered by key (code-unit
- * order, sorted here because the database collation differs). Their original import order is not
- * stored in the schema.
+ * Read (P16.8). `getWorld` and `listWorlds` return only `complete` worlds. Entities and
+ * relationships are fetched in pages of 1,000 ordered by key and sorted here by code unit (the
+ * database collation differs); their original import order is not stored. `getWorld` recomputes
+ * the dataset hash from what it fetched and compares it with the stored one; a mismatch (or data
+ * that cannot be hashed) is an `integrity` error and the world is never returned. `listWorlds`
+ * loads no entities, so it checks nothing against the hash.
  */
-import { computeDatasetHash } from '../../core/events';
+import { computeDatasetHash, verifyDatasetHash } from '../../core/events';
 import { deepEqual } from '../../core/model/immutable';
 import type { NewWorld, World, WorldSummary } from '../../core/model/types';
 import { validateNewWorld, validateWorldMetadataPatch } from '../../core/model/validate';
@@ -147,7 +150,7 @@ export function createWorldRepository(ctx: Ctx): CloudWorldRepository {
     if (!entities.ok) return entities;
     const relationships = await children('relationships', id);
     if (!relationships.ok) return relationships;
-    return mapped(
+    const world = mapped(
       () =>
         fromRows(
           { world: row.value, entities: entities.value, relationships: relationships.value },
@@ -155,6 +158,13 @@ export function createWorldRepository(ctx: Ctx): CloudWorldRepository {
         ),
       id,
     );
+    if (!world.ok) return world;
+    // R-14.4 AC4, R-8.5 AC2: recompute the hash of what was fetched. A world that does not match
+    // its stored hash (or cannot be hashed) is never returned, so nothing can be derived from it.
+    const stored = world.value.datasetHash;
+    if (stored === undefined) return err(integrity('world', id));
+    const verified = verifyDatasetHash(world.value, stored, ctx.keccak256);
+    return verified.ok && verified.value ? world : err(integrity('world', id));
   }
 
   /** Compares the world stored under `rows.world.id` with the input, and reports what it holds. */
