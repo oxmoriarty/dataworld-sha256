@@ -1105,4 +1105,10 @@ These decisions were made by the owner after Revision 4 was approved. They take 
    - Restore assigns new ids to the world, scenarios, results, reports and events and rewrites the links (`scenarioId`, `scenarioResultId`, `worldId`).
    - `sourceFiles` is not part of v1: the builder never writes it and the validator rejects a file that contains it. A later format version may add it.
    - `appVersion` is injected at build time as the package version plus the short git commit hash (for example `0.0.0+56a6d91`). It is a label, not a security check.
+9. **Layout positions in backups are rounded to whole numbers** (the checksum uses the integer-only canonical JSON). The builder reports a position outside the safe integer range as a named per-node `out_of_range` issue, not a generic checksum failure. The validator rejects fractional positions.
+10. **`exportedAt` is epoch milliseconds**, like the model's other times. Event `createdAt` stays as stored.
+11. **Skip and flag applies to every list load**, not only provenance hash mismatches: provenance rows the mappers reject, and saved scenario results and reports that fail validation or decoding, are left out of the list and reported with their id and a reason. A rejected record is never shown as valid.
+12. **Offline banner wording** must not promise device copies before sync exists; in stage 2 it says that saving needs a connection.
+13. **Re-selecting a world after a failed load retries the load.**
+14. **Precache size:** the startup precache includes the cloud builder and the chain library (about 340 kB more). Accepted for now; trimming it is a later optimisation.
 
