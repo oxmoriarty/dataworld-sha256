@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { unreadableRecordsText } from './provenance/wording';
-import { unreadableReportsText, unreadableResultsText } from './unreadableWording';
+import { unreadableRecordsText } from '../../app/protected/provenance/wording';
+import { unreadableReportsText, unreadableResultsText } from './savedText';
 
 describe('unreadable record warnings', () => {
   it('uses the singular for one and the count for several', () => {

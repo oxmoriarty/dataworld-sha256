@@ -17,8 +17,11 @@ import {
   type ActiveScenarioRun,
 } from '../../../state';
 import { secondaryButtonClass } from '../../public/FormField';
-import { SAVED_WHERE, saveFailureMessage } from '../../../services/scenarios/savedText';
-import { unreadableResultsText } from '../unreadableWording';
+import {
+  SAVED_WHERE,
+  saveFailureMessage,
+  unreadableResultsText,
+} from '../../../services/scenarios/savedText';
 
 const deps = () => ({ newId: () => crypto.randomUUID(), now: () => Date.now() });
 const NAME_MAX = 120;

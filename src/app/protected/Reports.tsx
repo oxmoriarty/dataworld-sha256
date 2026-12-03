@@ -16,7 +16,11 @@ import {
   saveReport,
 } from '../../services/scenarios/savedScenarios';
 import type { StoredReport } from '../../core/model/types';
-import { SAVED_WHERE, saveFailureMessage } from '../../services/scenarios/savedText';
+import {
+  SAVED_WHERE,
+  saveFailureMessage,
+  unreadableReportsText,
+} from '../../services/scenarios/savedText';
 import { secondaryButtonClass } from '../public/FormField';
 import { Link } from '../router/Link';
 import { GlossaryTerm } from '../worlds/GlossaryTerm';
@@ -25,7 +29,6 @@ import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { explorerEntityHref } from '../worlds/entityParam';
 import { provenanceHref } from '../worlds/provenanceParams';
 import { downloadTextFile } from '../worlds/downloadFile';
-import { unreadableReportsText } from './unreadableWording';
 
 /** Rows shown in a report list before the rest is summarised as a count. */
 const LIST_LIMIT = 100;
