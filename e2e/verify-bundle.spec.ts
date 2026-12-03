@@ -12,6 +12,11 @@ import { E2E_DIST, copyBuild, startSite, type TestSite } from './support/server'
  * FakeAuthService provides the session and the registry address is the dummy address baked in by
  * `vite.config.ts`. The public RPC URL is intercepted and answers canned `eth_*` results. Every
  * Supabase-looking endpoint is blocked, and the test asserts that none was requested.
+ *
+ * The "no Supabase requests" assertions are not proof on their own. They confirm runtime behaviour
+ * in the e2e build only, for the flows below. The real guard is the import-boundary rule
+ * (`verifier-imports-cloud` in `scripts/lib/boundaries.ts`) and its reachability test in
+ * `scripts/boundaries.repo.test.ts`: verifier code cannot import the cloud adapter or Supabase.
  */
 test.use({ serviceWorkers: 'block' });
 
@@ -185,7 +190,9 @@ test('verifies a bundle while logged in, with every Supabase endpoint blocked', 
   ]);
   expect(traffic.rpc[3]?.params[1]).toBe(`0x${BLOCK_NUMBER.toString(16)}`);
 
-  // Zero Supabase data requests: none left the page, none reached the server, none was blocked.
+  // No Supabase data requests in this run: none left the page, none reached the server, none was
+  // blocked. This confirms runtime behaviour in the e2e build only; the import-boundary rule is
+  // the guard.
   expect(traffic.blockedSupabase).toEqual([]);
   expect(supabaseRequestsSeenByServer()).toEqual([]);
   expect(traffic.external).toEqual([]);

@@ -36,10 +36,12 @@ id, name, email or world id has no place to go (R-10.3 AC3). Other rules:
    meaning text of R-10.2. The word "Verified" comes from `statusLabel` only
    (`verifyResultLabel` in `src/core/events/status.ts`).
 
-No Supabase request is made. The verifier files may not import `src/adapters/cloud` or
-`@supabase/*` (boundary rule `verifier-imports-cloud`, plus a reachability test in
-`scripts/boundaries.repo.test.ts`), and `e2e/verify-bundle.spec.ts` blocks every
-Supabase-looking endpoint and asserts none was requested.
+The verifier makes no Supabase request. The guard for this is the import-boundary rule: the
+verifier files may not import `src/adapters/cloud` or `@supabase/*` (boundary rule
+`verifier-imports-cloud`, plus a reachability test in `scripts/boundaries.repo.test.ts`). Code that
+cannot reach the Supabase client cannot call it. `e2e/verify-bundle.spec.ts` blocks every
+Supabase-looking endpoint and asserts that none was requested. That check is not proof on its own:
+it confirms the runtime behaviour in the e2e build only, for the endpoints and flows it exercises.
 
 Transaction hashes listed in a bundle are not displayed: they are claims of the file, not values
 read from a wallet, the RPC or the contract (R-8.7 AC8).
