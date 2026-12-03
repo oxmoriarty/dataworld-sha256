@@ -1,4 +1,4 @@
-import { CloudOff, RefreshCw, TriangleAlert } from 'lucide-react';
+import { CloudOff, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import {
   createSyncStore,
@@ -7,7 +7,11 @@ import {
   useStoreSelector,
   type ProtectedStores,
 } from '../../state';
+import { useOnline } from '../connectivity';
 import { secondaryButtonClass } from '../public/FormField';
+import { SyncDiagnostics, SYNC_DETAILS_ID } from './SyncDiagnostics';
+import { SYNC_STATE_ICON } from './syncIcons';
+import { attentionReason, changes, type SyncStateKind } from './syncDisplay';
 
 // Stand-ins so the hooks run unconditionally when there is no bundle.
 const EMPTY_SYNC = createSyncStore();
@@ -19,8 +23,9 @@ export function syncChipText(input: {
   readonly pending: number;
   readonly attention: number;
   readonly lastSyncedAt: number | null;
+  /** A short fixed reason for "needs attention", for example "cloud storage full". */
+  readonly reason?: string | null;
 }): string {
-  const changes = (n: number): string => `${String(n)} change${n === 1 ? '' : 's'}`;
   if (input.status === 'syncing') return 'Sync: syncing';
   if (input.status === 'offline') {
     return input.pending > 0
@@ -32,28 +37,73 @@ export function syncChipText(input: {
       ? `Sync: cloud unavailable, ${changes(input.pending)} saved on this device`
       : 'Sync: cloud unavailable';
   }
-  if (input.attention > 0) return `Sync: needs attention (${String(input.attention)})`;
+  if (input.attention > 0) {
+    const why = input.reason ? `: ${input.reason}` : '';
+    return `Sync: needs attention${why} (${String(input.attention)})`;
+  }
   if (input.pending > 0) return `Sync: ${changes(input.pending)} waiting to sync`;
   return input.lastSyncedAt === null ? 'Sync: not synced yet' : 'Sync: synced';
 }
 
-function DeviceSyncChip({ stores, chipClass }: { stores: ProtectedStores; chipClass: string }) {
+function chipKind(
+  status: 'idle' | 'syncing' | 'offline' | 'cloud_unavailable',
+  pending: number,
+  attention: number,
+  lastSyncedAt: number | null,
+): SyncStateKind {
+  if (status === 'syncing') return 'syncing';
+  if (status === 'offline') return 'offline';
+  if (status === 'cloud_unavailable') return 'cloud_unavailable';
+  if (attention > 0) return 'attention';
+  if (pending > 0) return 'pending';
+  return lastSyncedAt === null ? 'not_synced_yet' : 'synced';
+}
+
+function DeviceSyncChip({
+  stores,
+  chipClass,
+  open,
+  onToggle,
+}: {
+  stores: ProtectedStores;
+  chipClass: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
   const status = useStoreSelector(stores.sync, (s) => s.status);
   const pending = useStoreSelector(stores.sync, (s) => s.pendingOperations);
   const attention = useStoreSelector(stores.sync, (s) => s.attentionOperations);
   const lastSyncedAt = useStoreSelector(stores.sync, (s) => s.lastSyncedAt);
+  const reason = useStoreSelector(stores.sync, (s) => attentionReason(s.operations));
   const [busy, setBusy] = useState(false);
-  const offline = status === 'offline';
-  const Icon = status === 'syncing' ? RefreshCw : attention > 0 ? TriangleAlert : CloudOff;
-  const text = syncChipText({ status, pending, attention, lastSyncedAt });
+  // The browser's own report counts as well as the last run: the button is disabled the moment the
+  // connection drops, before any run has noticed.
+  const browserOnline = useOnline();
+  const offline = status === 'offline' || !browserOnline;
+  const Icon = SYNC_STATE_ICON[chipKind(status, pending, attention, lastSyncedAt)];
+  const text = syncChipText({
+    status: !browserOnline && status !== 'syncing' ? 'offline' : status,
+    pending,
+    attention,
+    lastSyncedAt,
+    reason,
+  });
   return (
     <>
       <p role="status" className={chipClass}>
-        <Icon aria-hidden="true" size={16} />
-        {text}
-        {lastSyncedAt === null ? null : (
-          <span className="sr-only">. Last synced {new Date(lastSyncedAt).toLocaleString()}</span>
-        )}
+        <button
+          type="button"
+          className="inline-flex items-center gap-2 rounded-md"
+          aria-expanded={open}
+          aria-controls={SYNC_DETAILS_ID}
+          aria-label={`${text}${
+            lastSyncedAt === null ? '' : `. Last synced ${new Date(lastSyncedAt).toLocaleString()}`
+          }. Show details`}
+          onClick={onToggle}
+        >
+          <Icon aria-hidden="true" size={16} />
+          {text}
+        </button>
       </p>
       <button
         type="button"
@@ -80,10 +130,18 @@ function DeviceSyncChip({ stores, chipClass }: { stores: ProtectedStores; chipCl
 
 /**
  * The header's sync indicator and "Sync now" button. Without device sync (unit tests, a browser
- * that cannot store data) nothing is synced and the chip says so. The full status display with
- * per-world states and diagnostics is P17.8.
+ * that cannot store data) nothing is synced and the chip says so. The chip is a button that opens
+ * the details (`SyncDiagnostics`); the owner of `open` renders them where there is room.
  */
-export function SyncStatus({ chipClass }: { chipClass: string }) {
+export function SyncStatus({
+  chipClass,
+  open = false,
+  onToggle = () => undefined,
+}: {
+  chipClass: string;
+  open?: boolean;
+  onToggle?: () => void;
+}) {
   const stores = useOptionalProtectedStores();
   if (!stores?.deviceSync) {
     return (
@@ -93,7 +151,14 @@ export function SyncStatus({ chipClass }: { chipClass: string }) {
       </p>
     );
   }
-  return <DeviceSyncChip stores={stores} chipClass={chipClass} />;
+  return <DeviceSyncChip stores={stores} chipClass={chipClass} open={open} onToggle={onToggle} />;
+}
+
+/** The details panel, or nothing when there is no device sync. */
+export function SyncDetails({ open }: { open: boolean }) {
+  const stores = useOptionalProtectedStores();
+  if (!open || !stores?.deviceSync) return null;
+  return <SyncDiagnostics stores={stores} />;
 }
 
 /** Tells the user which worlds were deleted in the cloud while this device still had changes for them. */

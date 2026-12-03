@@ -86,6 +86,45 @@ describe('stores that keep worlds on the device and sync them', () => {
     stores.destroy();
   });
 
+  it('shows offline at once when the browser goes offline, and syncs when it returns', async () => {
+    const d = device();
+    const stores = d.make();
+    value(await stores.repositories.worlds.createWorld(makeWorld({ id: W1 })));
+    await settle(() => stores.sync.getState().lastSyncedAt !== null);
+    d.online.value = false;
+    window.dispatchEvent(new Event('offline'));
+    expect(stores.sync.getState().status).toBe('offline');
+    d.online.value = true;
+    window.dispatchEvent(new Event('online'));
+    await settle(() => stores.sync.getState().status === 'idle');
+    stores.destroy();
+  });
+
+  it('syncs when the tab becomes visible after 60 seconds hidden, and not after less', async () => {
+    const d = device();
+    const stores = d.make();
+    value(await stores.repositories.worlds.createWorld(makeWorld({ id: W1 })));
+    await settle(() => stores.sync.getState().lastSyncedAt !== null);
+    const first = stores.sync.getState().lastSyncedAt ?? 0;
+    const state = vi.spyOn(document, 'visibilityState', 'get');
+    const clock = vi.spyOn(Date, 'now');
+    const at = (ms: number, visibility: 'hidden' | 'visible') => {
+      clock.mockReturnValue(ms);
+      state.mockReturnValue(visibility);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const base = first + 1000;
+    at(base, 'hidden');
+    at(base + 59_000, 'visible');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(stores.sync.getState().lastSyncedAt).toBe(first);
+    at(base + 100_000, 'hidden');
+    at(base + 161_000, 'visible');
+    await settle(() => (stores.sync.getState().lastSyncedAt ?? 0) > first);
+    vi.restoreAllMocks();
+    stores.destroy();
+  });
+
   it('shows a world another device saved, after the pull, and opens it offline', async () => {
     const backend = createFakeCloudBackend();
     const first = device(backend);

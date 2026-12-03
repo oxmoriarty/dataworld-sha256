@@ -2,10 +2,11 @@
  * Keeps one signed-in user's device and account in step (design 5.3, 5.12 stage 3): pushes the
  * outbox, pulls the cloud into the device cache, and reports the minimal state the UI needs.
  *
- * Triggers here: at start (login), when the browser comes back online, a moment after a local
- * change, and `syncNow` ("Sync now"). The full set of triggers and the status display come with
- * P17.8, and leader election across tabs with P17.16: each tab runs its own controller, which is
- * safe because every operation is idempotent.
+ * Triggers (R-17.2): at start (login), when the browser comes back online, when the tab becomes
+ * visible after at least 60 seconds hidden, a moment after a local change, and `syncNow` ("Sync
+ * now"). The browser's `offline` event shows the offline state at once. Leader election across tabs
+ * comes with P17.16: each tab runs its own controller, which is safe because every operation is
+ * idempotent.
  *
  * A change made while offline is kept on the device and counted as pending. Nothing here claims a
  * save reached the account: `lastSyncedAt` and an empty queue are the only signs of that.
@@ -18,6 +19,7 @@ import { countQueue, locationOfDeviceWorld } from '../services/sync/status';
 import { worldsDeletedInCloud } from '../services/sync/deletedInCloud';
 import { removeAbandonedUploads } from '../services/sync/abandonedUploads';
 import { syncActions, type SyncState } from './sync';
+import { viewOperations } from './syncDiagnostics';
 import type { Store } from './store';
 import { worldActions, type WorldListItem, type WorldState } from './world';
 
@@ -60,6 +62,8 @@ export interface SyncController {
 }
 
 const DEFAULT_DEBOUNCE_MS = 500;
+/** How long the tab must have been hidden before becoming visible starts a sync (R-17.2). */
+export const VISIBLE_SYNC_AFTER_MS = 60_000;
 
 export function createSyncController(options: SyncControllerOptions): SyncController {
   const { sync, world, isOnline } = options;
@@ -87,6 +91,7 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
           attentionOperations: 0,
           lastSyncedAt: syncedWithoutDevice,
           deletedInCloud: [],
+          operations: [],
         });
       }
       return;
@@ -105,6 +110,7 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       attentionOperations: counts.attention,
       lastSyncedAt,
       deletedInCloud: deleted,
+      operations: viewOperations(ops, now()),
     });
     if (!listed.ok) return;
     const stateOf = new Map(states.map((s) => [s.id, s]));
@@ -235,10 +241,25 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
   const syncNow = (): Promise<boolean> => trigger(true);
 
   const target = globalThis as Partial<
-    Pick<typeof globalThis, 'addEventListener' | 'removeEventListener'>
+    Pick<typeof globalThis, 'addEventListener' | 'removeEventListener' | 'document'>
   >;
   const onOnline = (): void => {
     void trigger(true);
+  };
+  const onOffline = (): void => {
+    if (live() && sync.getState().status !== 'syncing') syncActions.setStatus(sync, 'offline');
+  };
+  let hiddenAt: number | null = null;
+  const onVisibility = (): void => {
+    const doc = target.document;
+    if (!doc || !live()) return;
+    if (doc.visibilityState === 'hidden') {
+      hiddenAt = now();
+      return;
+    }
+    const wasHiddenFor = hiddenAt === null ? 0 : now() - hiddenAt;
+    hiddenAt = null;
+    if (wasHiddenFor >= VISIBLE_SYNC_AFTER_MS && isOnline()) void syncNow();
   };
 
   return {
@@ -259,6 +280,8 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
     },
     start(startOptions) {
       target.addEventListener?.('online', onOnline);
+      target.addEventListener?.('offline', onOffline);
+      target.document?.addEventListener('visibilitychange', onVisibility);
       void refresh().then(() => (startOptions?.initialSync === false ? false : syncNow()));
     },
     pause() {
@@ -276,6 +299,8 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       timer = null;
       scheduleRetry(null);
       target.removeEventListener?.('online', onOnline);
+      target.removeEventListener?.('offline', onOffline);
+      target.document?.removeEventListener('visibilitychange', onVisibility);
     },
   };
 }

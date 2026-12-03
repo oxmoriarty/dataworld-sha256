@@ -1,4 +1,5 @@
 import { createStore, type Store } from './store';
+import type { OperationView } from './syncDiagnostics';
 
 export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'cloud_unavailable';
 
@@ -10,8 +11,8 @@ export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'cloud_unavailable';
 export type SyncHold = 'retrying' | 'auth_required' | null;
 
 /**
- * The minimal sync state the UI needs to be truthful (design 5.12 stage 3). The full status
- * display and the diagnostics panel come with P17.8.
+ * The sync state the UI needs to be truthful (design 5.12). The diagnostics panel reads
+ * `operations`.
  */
 export interface SyncState {
   readonly status: SyncStatus;
@@ -29,6 +30,8 @@ export interface SyncState {
    * device, although their content never changes (design 5.4). Nothing was overwritten.
    */
   readonly integrity: readonly string[];
+  /** The queue as the diagnostics panel shows it: no payloads and no stored error text. */
+  readonly operations: readonly OperationView[];
 }
 
 export function createSyncStore(): Store<SyncState> {
@@ -40,6 +43,7 @@ export function createSyncStore(): Store<SyncState> {
     deletedInCloud: [],
     hold: null,
     integrity: [],
+    operations: [],
   });
 }
 
@@ -61,7 +65,7 @@ export const syncActions = {
     store: Store<SyncState>,
     snapshot: Pick<
       SyncState,
-      'pendingOperations' | 'attentionOperations' | 'lastSyncedAt' | 'deletedInCloud'
+      'pendingOperations' | 'attentionOperations' | 'lastSyncedAt' | 'deletedInCloud' | 'operations'
     >,
   ): void => {
     store.setState((s) => ({ ...s, ...snapshot }));

@@ -143,6 +143,7 @@ describe('sync store', () => {
       deletedInCloud: [],
       hold: null,
       integrity: [],
+      operations: [],
     });
     syncActions.setStatus(store, 'offline');
     syncActions.setPendingOperations(store, 3);
@@ -152,6 +153,7 @@ describe('sync store', () => {
       attentionOperations: 2,
       lastSyncedAt: 5,
       deletedInCloud: ['w'],
+      operations: [],
     });
     expect(store.getState()).toEqual({
       status: 'offline',
@@ -161,6 +163,7 @@ describe('sync store', () => {
       deletedInCloud: ['w'],
       hold: null,
       integrity: [],
+      operations: [],
     });
     syncActions.setHold(store, 'auth_required');
     expect(store.getState().hold).toBe('auth_required');

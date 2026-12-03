@@ -1,5 +1,6 @@
 import { Link } from '../router/Link';
 import { LocationBadge, SyntheticLabel } from './LocationBadge';
+import { WorldSyncState } from './WorldSyncState';
 import { useSelectedWorld } from './useSelectedWorld';
 import { WorldLoadError } from './WorldLoadError';
 
@@ -24,6 +25,7 @@ export function SelectedWorldView({ title, description }: { title: string; descr
           <h2 className="text-lg font-semibold">{selected.item.summary.name}</h2>
           <p className="flex flex-wrap items-center gap-2">
             <LocationBadge location={selected.item.location} />
+            <WorldSyncState worldId={selected.item.summary.id} location={selected.item.location} />
             {selected.item.summary.isSynthetic && <SyntheticLabel />}
           </p>
           {selected.status === 'ready' ? (

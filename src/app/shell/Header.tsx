@@ -1,4 +1,5 @@
 import { Wallet } from 'lucide-react';
+import { useState } from 'react';
 import { WorldSwitcher } from '../worlds/WorldSwitcher';
 import { Link } from '../router/Link';
 import { useLocation } from '../router/history';
@@ -9,7 +10,7 @@ import { SessionBanner } from './SessionBanner';
 import { SyncConflicts } from '../sync/ConflictDialog';
 import { IntegrityNotice } from '../sync/IntegrityNotice';
 import { OperationIssues } from '../sync/OperationIssues';
-import { DeletedInCloudNotice, SyncStatus } from './SyncStatus';
+import { DeletedInCloudNotice, SyncDetails, SyncStatus } from './SyncStatus';
 
 export type ShellVariant = 'public' | 'app';
 
@@ -26,6 +27,7 @@ const chipClass =
 
 export function Header({ variant }: { variant: ShellVariant }) {
   const { pathname } = useLocation();
+  const [syncOpen, setSyncOpen] = useState(false);
   const items = variant === 'app' ? appNav : publicNav;
   return (
     <header className="on-dark bg-canvas-900 text-fg-inverse print:hidden">
@@ -39,7 +41,13 @@ export function Header({ variant }: { variant: ShellVariant }) {
         {variant === 'app' && (
           <div className="flex flex-wrap items-center gap-2">
             <WorldSwitcher chipClass={chipClass} />
-            <SyncStatus chipClass={chipClass} />
+            <SyncStatus
+              chipClass={chipClass}
+              open={syncOpen}
+              onToggle={() => {
+                setSyncOpen((v) => !v);
+              }}
+            />
             <p className={chipClass}>
               <Wallet aria-hidden="true" size={16} />
               Wallet: not connected
@@ -73,6 +81,7 @@ export function Header({ variant }: { variant: ShellVariant }) {
       {variant === 'app' && (
         <div className="bg-surface-subtle text-fg">
           <SessionBanner />
+          <SyncDetails open={syncOpen} />
           <DeletedInCloudNotice />
           <SyncConflicts />
           <OperationIssues />

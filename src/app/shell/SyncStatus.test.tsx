@@ -11,6 +11,9 @@ describe('sync chip text', () => {
     expect(syncChipText({ ...base, pending: 1 })).toBe('Sync: 1 change waiting to sync');
     expect(syncChipText({ ...base, pending: 3 })).toBe('Sync: 3 changes waiting to sync');
     expect(syncChipText({ ...base, attention: 2 })).toBe('Sync: needs attention (2)');
+    expect(syncChipText({ ...base, attention: 1, reason: 'cloud storage full' })).toBe(
+      'Sync: needs attention: cloud storage full (1)',
+    );
   });
 
   it('says where an offline change is kept, and never that it reached the account', () => {

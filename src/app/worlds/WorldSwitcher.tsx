@@ -7,6 +7,7 @@ import {
   type ProtectedStores,
 } from '../../state';
 import { LocationBadge, SyntheticLabel } from './LocationBadge';
+import { WorldSyncState } from './WorldSyncState';
 import { WorldManager } from './WorldManager';
 
 /** Header control. Renders the "none selected" chip when there is no protected bundle. */
@@ -99,6 +100,7 @@ function Switcher({ stores, chipClass }: { stores: ProtectedStores; chipClass: s
                   <span className="font-medium">{item.summary.name}</span>
                   <span className="flex flex-wrap gap-1">
                     <LocationBadge location={item.location} />
+                    <WorldSyncState worldId={item.summary.id} location={item.location} />
                     {item.summary.isSynthetic && <SyntheticLabel />}
                   </span>
                 </button>
