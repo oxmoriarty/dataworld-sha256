@@ -44,6 +44,7 @@ follows relative imports, `paths` aliases, `import type`, `export ... from`, `ex
 | `core-network-global`          | Same scope: no `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and similar, and no Node network built-ins (`node:http`, `node:https`, `node:net` ...).                                                             |
 | `public-imports-protected`     | `src/app/public/**` must not import `src/app/protected/**`, directly (any import kind) or through static imports of shared modules. A shared module that only lazy-loads protected views (the route table) is allowed.   |
 | `verifier-imports-cloud`       | The standalone verifier (`src/app/protected/Verify.tsx`, `src/app/protected/verify/`, `src/services/verifier/`, `src/core/verifier/`) must not reach `src/adapters/cloud/**` or `@supabase/*`, directly or transitively. |
+| `wallet-auth-independence`     | Wallet modules (`src/adapters/chain/wallet*`, `eip1193.ts`, `src/state/wallet.ts`) and auth modules (`src/services/auth/`, `src/app/auth/`, `src/adapters/cloud/auth/`) must not import each other directly (R-9.5 AC4). |
 | `testing-reachable-from-entry` | Nothing in `src/testing/**`, and no `*.test.*` or `*.spec.*` file, may be reachable from the production entry points (the `<script src>` modules in `index.html`), through static or dynamic imports.                    |
 | `indexeddb-direct-use`         | `indexedDB` (also `window.`/`globalThis.`) and the `idb` package may appear only in `src/adapters/storage/guardedIndexedDb.ts`, which refuses to open or list databases without a session (P15.4).                       |
 | `unresolved-import`            | An import that cannot be resolved, or a computed `import(x)`, fails the check instead of being skipped.                                                                                                                  |
@@ -183,7 +184,8 @@ the client lazily, so the build and offline shell need no configuration.
   is pinned exactly, plus `isows` 1.0.7 which has `ws` as a peer).
 - **Why it does not affect the app today.** `ws` is a Node WebSocket implementation used by viem's
   `webSocket` transport. The app has no WebSocket server, uses only viem's `keccak256`, and `ws`
-  is not in `dist/` (checked by grep, see the P11.2 report). viem is not yet in the browser bundle.
+  is not in `dist/` (checked by grep, see the P11.2 report). viem entered the browser build with
+  P12.3; see the reassessment below.
 - **Investigation (npm registry, P11.2).** Patched `ws` is 8.23.0 (8.23.1 is latest 8.x, Node >=10).
   viem `latest` is 2.58.8, the version we pin, so no 2.x release depends on a patched `ws`. The only
   viem without a `ws` dependency is `3.0.0-next.16` (pre-release, major, TypeScript `>=5.9.0`), which
@@ -191,5 +193,21 @@ the client lazily, so the build and offline shell need no configuration.
   (peer `viem ^2.47.6`). `npm audit` offers only a downgrade to viem 0.2.1, which is unusable. An
   npm `overrides` entry forcing `ws` 8.23.x is technically possible but replaces a dependency of a
   package we have not tested that way, so it was not applied.
-- **Reassess** before viem is imported by anything in the browser build (P10/P11 UI wiring): check
-  for a viem 2.x release with a patched `ws`, and re-run `npm audit --omit=dev` and `scan:dist`.
+- **Reassessed when viem entered the browser build (P12.3).** The bundle does not contain `ws`.
+  Evidence: after `npm run build` and `npm run build:e2e`, no file in `dist/` or `dist-e2e/`
+  contains `isows`, `Sec-WebSocket`, `permessage-deflate` or `WebSocketServer`, and the viem chunk
+  (`chain-lib-*.js`, with the `Verify` route chunk) has no `WebSocket` reference at all. The only
+  `WebSocket` strings in the output belong to `@supabase/realtime-js` in the entry chunk, which
+  is unrelated to this advisory. Reasons: app code uses viem's `http` transport only
+  (`src/adapters/chain/publicClient.ts`), and `src/adapters/chain/httpOnly.test.ts` fails if app
+  code references `webSocket`, `ipc`, `ws`, `isows` or `WebSocket`; viem's `webSocket` transport
+  is not imported, so tree shaking drops it; and `isows` resolves to the browser's native
+  `WebSocket` (`"browser": "./_esm/native.js"`), never to `ws`. The advisory therefore stays a
+  Node-side dependency finding (`npm audit` still lists it). Re-check this after any viem upgrade
+  and whenever a new transport or `viem/utils/rpc` import is added.
+- **Chunking.** viem and its dependencies (`ox`, `abitype`, `@noble/*`, `@scure/*`) are emitted
+  as the `chain-lib` chunk (`CHAIN_LIBRARY_CHUNK` in `vite.config.ts`, 287 kB, 88 kB gzip), reached
+  only from the lazily loaded `/app/verify` chunk. It is not in the entry's static closure and not
+  in the service worker precache. Without that group, viem's own lazy chunks (`ccip`,
+  `secp256k1`) imported the protected `Verify` chunk statically and `check:chunks` failed.
+  `scripts/boundaries.repo.test.ts` asserts the entry's static closure never imports `viem`.

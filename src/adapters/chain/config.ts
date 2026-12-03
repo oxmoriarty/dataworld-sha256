@@ -16,16 +16,18 @@ import { isAddress } from 'viem';
 import { err, ok, type Result } from '../../core/result';
 import type { Address } from '../../core/model';
 import { chainError, type ChainError } from './errors';
+import { BASE_SEPOLIA_CHAIN_ID, DEFAULT_BASE_RPC_URL } from './constants';
 
 export const REGISTRY_ADDRESS_VAR = 'VITE_REGISTRY_ADDRESS';
 export const BASE_RPC_URL_VAR = 'VITE_BASE_RPC_URL';
 
-export const BASE_SEPOLIA_CHAIN_ID = 84532;
-/** Hex form used by `wallet_switchEthereumChain` (EIP-3326). */
-export const BASE_SEPOLIA_CHAIN_ID_HEX = '0x14a34';
-export const BASE_SEPOLIA_NAME = 'Base Sepolia';
-export const DEFAULT_BASE_RPC_URL = 'https://sepolia.base.org';
-export const BASE_SEPOLIA_EXPLORER_URL = 'https://sepolia.basescan.org';
+export {
+  BASE_SEPOLIA_CHAIN_ID,
+  BASE_SEPOLIA_CHAIN_ID_HEX,
+  BASE_SEPOLIA_EXPLORER_URL,
+  BASE_SEPOLIA_NAME,
+  DEFAULT_BASE_RPC_URL,
+} from './constants';
 
 export interface ChainConfig {
   readonly chainId: typeof BASE_SEPOLIA_CHAIN_ID;

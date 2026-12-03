@@ -19,7 +19,7 @@ import {
   BASE_SEPOLIA_EXPLORER_URL,
   BASE_SEPOLIA_NAME,
   DEFAULT_BASE_RPC_URL,
-} from './config';
+} from './constants';
 import {
   firstAccount,
   parseHexQuantity,

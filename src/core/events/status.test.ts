@@ -7,6 +7,7 @@ import {
   deriveStatus,
   previousCheckLabel,
   statusLabel,
+  verifyResultLabel,
   type EventStatus,
   type TxStatus,
 } from './status';
@@ -185,6 +186,12 @@ describe('"Verified" text gating', () => {
         const d = deriveStatus({ transactions: txs, verifications: checks });
         expect(statusLabel(d).includes('Verified')).toBe(d.status === 'verified');
       }
+    }
+  });
+
+  it('verifyResultLabel yields the word only for a match', () => {
+    for (const result of ['match', 'mismatch', 'not_found', 'error'] as const) {
+      expect(verifyResultLabel({ result }).includes('Verified')).toBe(result === 'match');
     }
   });
 

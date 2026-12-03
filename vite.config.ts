@@ -101,6 +101,27 @@ function sampleFiles(): Plugin {
   };
 }
 
+/**
+ * viem and its dependencies get their own chunk. Without it the bundler puts viem's lazy chunks
+ * (`ccip`, `secp256k1`) in a shared position that imports the route chunk statically, which the
+ * chunk check (`npm run check:chunks`) rejects because the route chunk is a protected chunk.
+ */
+const CHAIN_LIBRARY_CHUNK: Exclude<
+  NonNullable<NonNullable<UserConfig['build']>['rolldownOptions']>['output'],
+  unknown[] | undefined
+> = {
+  codeSplitting: {
+    groups: [
+      // Vite's dynamic-import helper is shared with the entry. Keep it out of the library chunk.
+      { name: 'vite-helpers', test: /vite[\\/]preload-helper/, priority: 10 },
+      {
+        name: 'chain-lib',
+        test: /node_modules[\\/](?:viem|ox|abitype|isows|@noble|@scure)[\\/]/,
+      },
+    ],
+  },
+};
+
 /** Not a real deployment. e2e specs serve canned RPC answers for this address. */
 const E2E_REGISTRY_ADDRESS = '0x00000000000000000000000000000000000e2e01';
 
@@ -115,7 +136,11 @@ export default defineConfig(({ mode }) => {
       define: {
         'import.meta.env.VITE_REGISTRY_ADDRESS': JSON.stringify(E2E_REGISTRY_ADDRESS),
       },
-      build: { sourcemap: false, outDir: 'dist-e2e' },
+      build: {
+        sourcemap: false,
+        outDir: 'dist-e2e',
+        rolldownOptions: { output: CHAIN_LIBRARY_CHUNK },
+      },
     };
   }
   return productionConfig();
@@ -147,6 +172,6 @@ function productionConfig(): UserConfig {
         },
       }),
     ],
-    build: { sourcemap: false },
+    build: { sourcemap: false, rolldownOptions: { output: CHAIN_LIBRARY_CHUNK } },
   };
 }

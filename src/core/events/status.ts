@@ -12,6 +12,7 @@
  *   is returned in `history` with its original time and result.
  */
 import type { AnchorTx, Receipt, TerminalReceipt, VerificationCheck } from '../model/types';
+import type { VerifyResult } from './verify';
 
 export type TxStatus = 'local' | 'submitted' | 'confirmed' | 'failed';
 export type EventStatus = TxStatus | 'verified';
@@ -115,4 +116,21 @@ export function statusLabel(derived: Pick<DerivedStatus, 'status'>): string {
 export function previousCheckLabel(check: VerificationCheck, dateText: string): string {
   if (check.result === 'match') return `Previously verified on ${dateText} (from backup)`;
   return `Previously checked on ${dateText} (from backup): ${check.result}`;
+}
+
+/**
+ * Label for the result of one verification run. A match reuses `statusLabel`, so this file stays
+ * the only producer of the word "Verified"; every other result has its own neutral text.
+ */
+export function verifyResultLabel(result: Pick<VerifyResult, 'result'>): string {
+  switch (result.result) {
+    case 'match':
+      return statusLabel({ status: 'verified' });
+    case 'mismatch':
+      return 'Does not match';
+    case 'not_found':
+      return 'Not found on chain';
+    case 'error':
+      return 'Could not check';
+  }
 }
