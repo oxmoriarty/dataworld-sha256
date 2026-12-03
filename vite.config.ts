@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin, type UserConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { appVersion } from './scripts/lib/app-version.ts';
 import { CHUNK_GRAPH_FILE } from './scripts/lib/chunk-check.ts';
 import { selectPublicShell, type ChunkInfo } from './scripts/lib/shell-manifest.ts';
 
@@ -134,6 +135,7 @@ export default defineConfig(({ mode }) => {
       // A dummy registry address, so chain features are configured in browser tests. The RPC URL
       // keeps its default; specs intercept it. The production build never sets either here.
       define: {
+        __APP_VERSION__: JSON.stringify(appVersion()),
         'import.meta.env.VITE_REGISTRY_ADDRESS': JSON.stringify(E2E_REGISTRY_ADDRESS),
       },
       build: {
@@ -148,6 +150,7 @@ export default defineConfig(({ mode }) => {
 
 function productionConfig(): UserConfig {
   return {
+    define: { __APP_VERSION__: JSON.stringify(appVersion()) },
     plugins: [
       react(),
       tailwindcss(),
