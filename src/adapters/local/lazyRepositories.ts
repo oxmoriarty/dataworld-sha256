@@ -96,7 +96,7 @@ export function createLazyRepositories(resolve: ResolveDatabase): RepositorySet 
     reports: lazy(
       'reports',
       ['getReport', 'listReports'],
-      ['saveReport'],
+      ['saveReport', 'deleteReport'],
       resolve,
       empty,
       lifecycle,

@@ -278,6 +278,10 @@ function reportRepository(s: State): ReportRepository {
       const r = s.reports.get(id);
       return Promise.resolve(r ? ok(r) : err(notFound('impact_report', id)));
     },
+    deleteReport: (id) => {
+      if (!s.reports.delete(id)) return Promise.resolve(err(notFound('impact_report', id)));
+      return Promise.resolve(ok(undefined));
+    },
     listReports: (worldId) => {
       if (!s.worlds.has(worldId)) return Promise.resolve(err(notFound('world', worldId)));
       return Promise.resolve(

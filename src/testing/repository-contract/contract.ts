@@ -1143,6 +1143,21 @@ export function runReportRepositoryContract(
       expect(value(await reports.listReports('world-1'))).toEqual({ reports: [], failed: [] });
     });
 
+    it('deletes one report and keeps its result and the other reports', async () => {
+      const { results, reports } = await withScenario(create);
+      value(await results.saveResult(makeStoredResult()));
+      value(await reports.saveReport(makeStoredReport()));
+      value(await reports.saveReport(makeStoredReport({ id: 'report-2', createdAt: 9000 })));
+      value(await reports.deleteReport('report-1'));
+      expect(error(await reports.getReport('report-1')).kind).toBe('not_found');
+      expect(value(await reports.listReports('world-1')).reports.map((r) => r.id)).toEqual([
+        'report-2',
+      ]);
+      expect(value(await results.getResult('result-1')).id).toBe('result-1');
+      expect(error(await reports.deleteReport('report-1')).kind).toBe('not_found');
+      expect(error(await reports.deleteReport('nope')).kind).toBe('not_found');
+    });
+
     it('removes a report with its result', async () => {
       const { results, reports, scenarios } = await withScenario(create);
       value(await results.saveResult(makeStoredResult()));

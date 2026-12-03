@@ -22,6 +22,7 @@ import {
   isUuid,
   mapped,
   readableId,
+  rowsOf,
   send,
   worldExists,
   type Ctx,
@@ -123,6 +124,13 @@ export function createReportRepository(ctx: Ctx): ReportRepository {
     },
 
     getReport: byId,
+
+    async deleteReport(id) {
+      if (!isUuid(id)) return err(notFound('impact_report', id));
+      const o = await send(ctx, table().delete().eq('id', id).select('id'));
+      if (!o.ok) return fail(o);
+      return rowsOf(o.data).length === 0 ? err(notFound('impact_report', id)) : ok(undefined);
+    },
 
     async listReports(worldId) {
       const exists = await worldExists(ctx, worldId);

@@ -472,6 +472,14 @@ export function createLocalRepositories(
           ? ok(frozenCopy<StoredReport>(without(rec, META_KEYS)))
           : err(notFound('impact_report', id));
       }),
+    deleteReport: (id) =>
+      run([STORE.reports], async (tx) => {
+        if ((await getOne(tx, STORE.reports, id)) === undefined) {
+          return err(notFound('impact_report', id));
+        }
+        await tx.objectStore(STORE.reports).delete(id);
+        return ok(undefined);
+      }),
     listReports: (worldId) =>
       run([STORE.worlds, STORE.reports], async (tx) => {
         if ((await getOne(tx, STORE.worlds, worldId)) === undefined) {
