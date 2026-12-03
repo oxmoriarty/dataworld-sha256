@@ -6,6 +6,10 @@
  * - A write asks `resolve(true)`, which opens the database and creates it on first use.
  * - Any failure (session ended, storage error) becomes an `unavailable` result. Nothing throws.
  *
+ * - After `disposeLazyRepositories`, writes fail as `unavailable` and reads answer empty. Neither
+ *   opens nor creates a database, so a save queued before the bundle was destroyed cannot bring
+ *   back a database that was cleared.
+ *
  * The method lists are explicit. A test checks that they cover every method of the repositories,
  * so a method added later cannot be left out unnoticed.
  */
@@ -16,6 +20,18 @@ import type { UserDatabase } from './openUserDatabase';
 
 export type ResolveDatabase = (create: boolean) => Promise<UserDatabase | null>;
 
+/** Set by `disposeLazyRepositories`. Read by every call of the repositories it belongs to. */
+interface Lifecycle {
+  disposed: boolean;
+}
+const lifecycles = new WeakMap<RepositorySet, Lifecycle>();
+
+/** Makes the repositories refuse writes and answer reads empty, without touching any database. */
+export function disposeLazyRepositories(repositories: RepositorySet): void {
+  const lifecycle = lifecycles.get(repositories);
+  if (lifecycle) lifecycle.disposed = true;
+}
+
 type Call = (...args: unknown[]) => Promise<unknown>;
 
 function lazy<K extends keyof RepositorySet>(
@@ -24,12 +40,16 @@ function lazy<K extends keyof RepositorySet>(
   writes: readonly (keyof RepositorySet[K])[],
   resolve: ResolveDatabase,
   empty: RepositorySet,
+  lifecycle: Lifecycle,
 ): RepositorySet[K] {
   const out: Record<string, Call> = {};
   const add = (name: keyof RepositorySet[K], create: boolean): void => {
     out[name as string] = async (...args) => {
       try {
-        const database = await resolve(create);
+        if (lifecycle.disposed && create) return err(unavailable());
+        const database = lifecycle.disposed ? null : await resolve(create);
+        // A destroyed bundle must not write, even if the database was resolved before disposal.
+        if (lifecycle.disposed && create) return err(unavailable());
         const source = database ? database.repositories : empty;
         const target = source[key] as unknown as Record<string, Call>;
         const method = target[name as string];
@@ -47,13 +67,15 @@ function lazy<K extends keyof RepositorySet>(
 
 export function createLazyRepositories(resolve: ResolveDatabase): RepositorySet {
   const empty = createInMemoryRepositories();
-  return {
+  const lifecycle: Lifecycle = { disposed: false };
+  const set: RepositorySet = {
     worlds: lazy(
       'worlds',
       ['getWorld', 'listWorlds'],
       ['createWorld', 'updateWorldMetadata', 'deleteWorld'],
       resolve,
       empty,
+      lifecycle,
     ),
     scenarios: lazy(
       'scenarios',
@@ -61,8 +83,16 @@ export function createLazyRepositories(resolve: ResolveDatabase): RepositorySet 
       ['createScenario', 'updateScenario', 'deleteScenario'],
       resolve,
       empty,
+      lifecycle,
     ),
-    layouts: lazy('layouts', ['getLayout'], ['applyLayout', 'resetLayout'], resolve, empty),
+    layouts: lazy(
+      'layouts',
+      ['getLayout'],
+      ['applyLayout', 'resetLayout'],
+      resolve,
+      empty,
+      lifecycle,
+    ),
     provenance: lazy(
       'provenance',
       ['getEvent', 'listEvents'],
@@ -75,6 +105,9 @@ export function createLazyRepositories(resolve: ResolveDatabase): RepositorySet 
       ],
       resolve,
       empty,
+      lifecycle,
     ),
   };
+  lifecycles.set(set, lifecycle);
+  return set;
 }

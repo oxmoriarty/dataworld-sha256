@@ -24,7 +24,7 @@ import {
   type StorageInfo,
 } from '../../services/localData';
 import { createGuardedIndexedDb, IndexedDbBlockedError } from '../storage/guardedIndexedDb';
-import { createLazyRepositories } from './lazyRepositories';
+import { createLazyRepositories, disposeLazyRepositories } from './lazyRepositories';
 import { countOutbox } from './outbox';
 import { openUserDatabase, type UserDatabase } from './openUserDatabase';
 import { STORE, userDatabaseName } from './schema';
@@ -86,6 +86,13 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
     readonly ready: Promise<UserDatabase>;
   }
   let current: Current | null = null;
+  /**
+   * Databases another tab is deleting. The deletion finishes after our connection closes, so a read
+   * that found the name listed would open it and recreate it empty. Reads answer empty until the
+   * name is gone. A write (`open`) is a deliberate use and clears the flag.
+   */
+  const deletedElsewhere = new Set<string>();
+  const clearedListeners = new Set<(userId: string) => void>();
   /** Names of databases whose delete is queued behind another tab's connection. */
   const pendingDeletes = new Map<string, Promise<PurgeResult>>();
 
@@ -105,15 +112,23 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
     if (pendingDeletes.has(userDatabaseName(userId))) {
       return Promise.reject(new Error('The local data is being cleared.'));
     }
+    deletedElsewhere.delete(userDatabaseName(userId));
     if (current?.userId === userId) return current.ready;
     void closeCurrent();
     const ready = openUserDatabase(userId, {
       session,
       ...(options.factory ? { factory: options.factory } : {}),
       ...(options.now ? { now: options.now } : {}),
-      onVersionChangeClose: () => {
-        // Another tab (or a purge) deleted or upgraded the database and the browser closed ours.
-        if (current === entry) current = null;
+      onVersionChangeClose: ({ deleted }) => {
+        // Another tab deleted or upgraded the database and the browser closed ours. Our own purge
+        // closes and forgets the handle first, so it never gets here (`current !== entry`).
+        const live = current === entry;
+        if (live) current = null;
+        // Only a deletion of this signed-in user's own database is reported. An upgrade is not.
+        if (live && deleted) deletedElsewhere.add(userDatabaseName(userId));
+        if (live && deleted && ownsSession(userId)) {
+          for (const listener of [...clearedListeners]) listener(userId);
+        }
       },
     });
     const entry: Current = { userId, ready };
@@ -146,6 +161,10 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
     if (current?.userId === userId) return current.ready;
     if (!ownsSession(userId)) return null;
     const names = await listNames();
+    if (deletedElsewhere.has(name)) {
+      if (names !== null && !names.includes(name)) deletedElsewhere.delete(name);
+      return null;
+    }
     if (names !== null) return names.includes(name) ? open(userId) : null;
     // No name list in this browser: ask for this user's own database only, creating nothing.
     return (await ownExists()) === true ? open(userId) : null;
@@ -188,6 +207,13 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
   return {
     backupExport: options.backupExport ?? BACKUP_EXPORT_UNAVAILABLE,
     open,
+
+    onClearedElsewhere(listener) {
+      clearedListeners.add(listener);
+      return () => {
+        clearedListeners.delete(listener);
+      };
+    },
 
     start() {
       const sync = (): void => {
@@ -278,6 +304,8 @@ export function createLocalDataOwner(options: LocalDataOwnerOptions): LocalDataO
 
     repositoriesFor: (userId) =>
       createLazyRepositories((create) => (create ? open(userId) : openIfExists(userId))),
+
+    releaseRepositories: disposeLazyRepositories,
 
     async isPersistent(userId) {
       try {

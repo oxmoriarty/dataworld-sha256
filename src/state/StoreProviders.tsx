@@ -1,7 +1,9 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -13,12 +15,27 @@ import {
   type ProtectedStores,
   type ProtectedStoresManager,
 } from './protectedStores';
-import { createSessionStore, type SessionState } from './session';
+import { createSessionStore, sessionUserId, type SessionState } from './session';
 import type { Store } from './store';
 
 const SessionContext = createContext<Store<SessionState> | null>(null);
 const ManagerContext = createContext<ProtectedStoresManager | null>(null);
 const BundleContext = createContext<ProtectedStores | null>(null);
+
+/** The local data of the signed-in user was deleted by another tab of this browser. */
+export interface ClearedElsewhereNotice {
+  readonly visible: boolean;
+  readonly dismiss: () => void;
+}
+const NoticeContext = createContext<ClearedElsewhereNotice>({
+  visible: false,
+  dismiss: () => undefined,
+});
+
+/** For the shell: whether to show "cleared in another tab", and how to dismiss it. */
+export function useClearedElsewhereNotice(): ClearedElsewhereNotice {
+  return useContext(NoticeContext);
+}
 
 export function SessionStoreProvider({
   store,
@@ -58,6 +75,9 @@ export function ProtectedStoresProvider({
     ),
   );
 
+  /** The user whose local data another tab deleted. Null when there is nothing to tell. */
+  const [clearedFor, setClearedFor] = useState<string | null>(null);
+
   useEffect(() => {
     manager.start();
     return () => {
@@ -65,10 +85,45 @@ export function ProtectedStoresProvider({
     };
   }, [manager]);
 
+  useEffect(() => {
+    if (!localData) return;
+    // Another tab deleted this user's database. Drop everything held in memory from it (worlds,
+    // selection, runs, layout tracking) through the same reset as "Clear local data", so no later
+    // edit can write into a world that no longer exists, and say so. Only the signed-in user's
+    // own bundle is reset.
+    return localData.onClearedElsewhere((userId) => {
+      if (
+        manager.getSnapshot()?.userId !== userId ||
+        sessionUserId(session.getState()) !== userId
+      ) {
+        return;
+      }
+      manager.reset();
+      setClearedFor(userId);
+    });
+  }, [localData, manager, session]);
+
+  useEffect(() => {
+    // Signing out (or another user) takes precedence: the notice never outlives the session it is about.
+    const forget = (): void => {
+      setClearedFor((shown) =>
+        shown !== null && sessionUserId(session.getState()) !== shown ? null : shown,
+      );
+    };
+    return session.subscribe(forget);
+  }, [session]);
+
+  const dismiss = useCallback(() => {
+    setClearedFor(null);
+  }, []);
+  const notice = useMemo(() => ({ visible: clearedFor !== null, dismiss }), [clearedFor, dismiss]);
+
   const bundle = useSyncExternalStore(manager.subscribe, manager.getSnapshot, manager.getSnapshot);
   return (
     <ManagerContext value={manager}>
-      <BundleContext value={bundle}>{children}</BundleContext>
+      <BundleContext value={bundle}>
+        <NoticeContext value={notice}>{children}</NoticeContext>
+      </BundleContext>
     </ManagerContext>
   );
 }

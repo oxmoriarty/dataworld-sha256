@@ -65,6 +65,13 @@ export const BACKUP_EXPORT_UNAVAILABLE: BackupExportCapability = {
 
 export interface LocalDataService {
   readonly backupExport: BackupExportCapability;
+  /**
+   * Calls `listener` with the user id when another tab deleted that signed-in user's own database
+   * while this tab had it open. Not called for this tab's own purge, for a schema upgrade by
+   * another tab, for another user's database, or when the session no longer belongs to the user.
+   * Returns a function that removes the listener.
+   */
+  onClearedElsewhere: (listener: (userId: string) => void) => () => void;
   /** Looks for the user's database by name and counts its outbox. Never creates a database. */
   inspect: (userId: string) => Promise<LocalDataStatus>;
   /**
@@ -94,6 +101,11 @@ export interface LocalDataService {
    * belongs to this user.
    */
   repositoriesFor: (userId: string) => RepositorySet | null;
+  /**
+   * Called when the bundle holding these repositories is destroyed. From then on they refuse
+   * writes and answer reads empty, without opening or creating any database.
+   */
+  releaseRepositories: (repositories: RepositorySet) => void;
   /** True when the user's data is written to IndexedDB. False for the memory-only fallback. */
   isPersistent: (userId: string) => Promise<boolean>;
   /** The saved import in progress, or null. Never creates the database. */
@@ -107,6 +119,7 @@ export interface LocalDataService {
 /** Used where no storage exists (tests and the missing-configuration build): nothing is stored. */
 export const inertLocalData: LocalDataService = {
   backupExport: BACKUP_EXPORT_UNAVAILABLE,
+  onClearedElsewhere: () => () => undefined,
   inspect: () => Promise.resolve({ exists: false, pendingOperations: 0, cloudUnreachable: false }),
   purge: () => Promise.resolve({ ok: true }),
   seal: () => Promise.resolve(),
@@ -116,6 +129,7 @@ export const inertLocalData: LocalDataService = {
   storageInfo: () => Promise.resolve({ usage: null, quota: null, persisted: null }),
   requestPersistence: () => Promise.resolve('unsupported'),
   repositoriesFor: () => null,
+  releaseRepositories: () => undefined,
   isPersistent: () => Promise.resolve(false),
   loadImportDraft: () => Promise.resolve(null),
   saveImportDraft: () => Promise.resolve(false),

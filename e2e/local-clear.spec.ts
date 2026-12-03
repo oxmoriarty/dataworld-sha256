@@ -272,6 +272,50 @@ test('a second app tab never blocks Clear local data: it closes its connection w
   await expect.poll(async () => (await storeCounts(tabB, dbName('user-a')))?.importDraft).toBe(1);
 });
 
+test('another tab clearing the local data resets this tab, says so, and leaves no orphan layout', async ({
+  page,
+  context,
+}) => {
+  const NOTICE = 'Local data on this device was cleared in another tab.';
+  // Tab A creates the draft. Tab B (same user) selects it and shows it in the Explorer.
+  await importWorld(page, 'user-a', 'Shared draft');
+  const tabB = await context.newPage();
+  await signedIn(tabB, 'user-a', '/app/import');
+  await tabB.getByRole('button', { name: /^World:/ }).click();
+  await tabB
+    .getByRole('list', { name: 'Worlds' })
+    .getByRole('button', { name: /Shared draft/ })
+    .click();
+  await tabB.getByRole('link', { name: 'Explorer', exact: true }).click();
+  await expect(tabB.getByTestId('explorer-canvas').locator('.react-flow__node')).toHaveCount(2);
+  await expect(tabB.getByText(NOTICE)).toHaveCount(0);
+
+  // Tab A clears. It is the tab that cleared, so it never shows the "another tab" notice.
+  await openAccount(page);
+  await clearLocalData(page);
+  await expect(status(page).filter({ hasText: CLEARED })).toBeVisible();
+  await expect.poll(() => databases(page)).toEqual([]);
+  await expect(page.getByText(NOTICE)).toHaveCount(0);
+
+  // Tab B says so, on a protected page, and has dropped the draft.
+  await expect(status(tabB).filter({ hasText: NOTICE })).toBeVisible();
+  await expect(tabB.getByTestId('explorer-canvas')).toHaveCount(0);
+  await expect(tabB.getByText(/No world selected/)).toBeVisible();
+  await expect(tabB.getByRole('button', { name: /^World: none selected/ })).toBeDisabled();
+  // No node is left to move, so no layout can be written for the deleted world.
+  expect(await tabB.locator('.react-flow__node').count()).toBe(0);
+  await tabB.waitForTimeout(500);
+  expect(await databases(tabB)).toEqual([]);
+  expect(await storeCounts(tabB, dbName('user-a'))).toBeNull();
+
+  // The notice can be dismissed, and a reload shows no draft.
+  await tabB.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(tabB.getByText(NOTICE)).toHaveCount(0);
+  await tabB.reload();
+  await expect(tabB.getByRole('button', { name: /^World: none selected/ })).toBeDisabled();
+  expect(await databases(tabB)).toEqual([]);
+});
+
 test('a holder that does not close blocks the delete: the UI says so, never claims success, and completes when it closes', async ({
   page,
   context,

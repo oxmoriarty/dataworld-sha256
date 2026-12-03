@@ -1,7 +1,9 @@
-import { CloudOff, WifiOff } from 'lucide-react';
-import { useOptionalSessionStore } from '../../state';
+import { CloudOff, Trash2, WifiOff } from 'lucide-react';
+import { useClearedElsewhereNotice, useOptionalSessionStore } from '../../state';
 import { createSessionStore, type SessionState } from '../../state/session';
 import { useStoreSelector } from '../../state/useStoreSelector';
+
+export const CLEARED_ELSEWHERE_TEXT = 'Local data on this device was cleared in another tab.';
 
 const idle = createSessionStore({ status: 'unauthenticated' });
 
@@ -17,17 +19,52 @@ function kindOf(state: SessionState): 'none' | 'offline' | 'cloud' {
  */
 export function SessionBanner() {
   const kind = useStoreSelector(useOptionalSessionStore() ?? idle, kindOf);
-  if (kind === 'none') return null;
+  const cleared = useClearedElsewhereNotice();
+  // The live region stays mounted (empty) so screen readers register it before text is inserted.
+  // The Dismiss button sits outside it, so it is not announced with the message.
+  const clearedNotice = (
+    <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 text-sm font-medium">
+      <div
+        role="status"
+        aria-live="polite"
+        className={cleared.visible ? 'flex items-center gap-2 py-2' : undefined}
+      >
+        {cleared.visible ? (
+          <>
+            <Trash2 aria-hidden="true" size={16} />
+            <p>{CLEARED_ELSEWHERE_TEXT}</p>
+          </>
+        ) : null}
+      </div>
+      {cleared.visible ? (
+        <button
+          type="button"
+          className="ml-auto rounded-md border border-border px-2 py-1"
+          onClick={() => {
+            cleared.dismiss();
+            // The button is about to unmount. Keep focus in the page instead of dropping it on body.
+            document.getElementById('main')?.focus();
+          }}
+        >
+          Dismiss
+        </button>
+      ) : null}
+    </div>
+  );
+  if (kind === 'none') return clearedNotice;
   const Icon = kind === 'cloud' ? CloudOff : WifiOff;
   return (
-    <p
-      role="status"
-      className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-2 text-sm font-medium"
-    >
-      <Icon aria-hidden="true" size={16} />
-      {kind === 'cloud'
-        ? 'Cloud unavailable. You stay signed in and keep working with data on this device. Sign-in checks resume when the service is back.'
-        : 'You are offline. You stay signed in and keep working with data on this device. Sign-in checks resume when you are back online.'}
-    </p>
+    <>
+      {clearedNotice}
+      <p
+        role="status"
+        className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-2 text-sm font-medium"
+      >
+        <Icon aria-hidden="true" size={16} />
+        {kind === 'cloud'
+          ? 'Cloud unavailable. You stay signed in and keep working with data on this device. Sign-in checks resume when the service is back.'
+          : 'You are offline. You stay signed in and keep working with data on this device. Sign-in checks resume when you are back online.'}
+      </p>
+    </>
   );
 }

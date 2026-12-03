@@ -33,6 +33,7 @@ export interface ProtectedStores {
 export function createProtectedStores(
   userId: string,
   repositories: RepositorySet = createInMemoryRepositories(),
+  onDestroy?: () => void,
 ): ProtectedStores {
   const world = createWorldStore();
   const scenario = createScenarioStore();
@@ -61,6 +62,7 @@ export function createProtectedStores(
       // Wallet state is cleared explicitly before the stores stop accepting writes.
       wallet.reset();
       for (const store of members) store.destroy();
+      onDestroy?.();
     },
   };
 }
@@ -74,7 +76,15 @@ export function createPersistentStores(
   localData: LocalDataService,
 ): ProtectedStores {
   const repositories = localData.repositoriesFor(userId);
-  const stores = createProtectedStores(userId, repositories ?? undefined);
+  const stores = createProtectedStores(
+    userId,
+    repositories ?? undefined,
+    repositories
+      ? () => {
+          localData.releaseRepositories(repositories);
+        }
+      : undefined,
+  );
   if (repositories) void listLocalWorlds(stores);
   return stores;
 }

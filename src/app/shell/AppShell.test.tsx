@@ -33,7 +33,9 @@ describe('AppShell', () => {
     expect(screen.getByRole('main')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Data World' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /World: none selected/ })).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toContain('Sync: not connected');
+    expect(
+      screen.getAllByRole('status').some((s) => s.textContent.includes('Sync: not connected')),
+    ).toBe(true);
     expect(screen.getByText('Wallet: not connected')).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Application' });
     expect(nav.querySelectorAll('a')).toHaveLength(appNav.length);

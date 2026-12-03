@@ -64,9 +64,10 @@ export interface OpenUserDatabaseOptions {
   /**
    * Called when the browser closed this connection because another tab or this one is deleting or
    * upgrading the database (`versionchange`). The handle is unusable afterwards, so the owner
-   * forgets it and the next use opens a fresh one.
+   * forgets it and the next use opens a fresh one. `deleted` is true when the database is being
+   * deleted (`newVersion` is null) and false for a schema upgrade by another tab.
    */
-  readonly onVersionChangeClose?: () => void;
+  readonly onVersionChangeClose?: (change: { readonly deleted: boolean }) => void;
 }
 
 function isVersionError(error: unknown): boolean {
@@ -111,9 +112,9 @@ export async function openUserDatabase(
     return memoryOnly('open_failed', options.now);
   }
 
-  raw.onversionchange = () => {
+  raw.onversionchange = (event) => {
     raw.close();
-    options.onVersionChangeClose?.();
+    options.onVersionChangeClose?.({ deleted: event.newVersion === null });
   };
   const db = wrap(raw);
   return {
