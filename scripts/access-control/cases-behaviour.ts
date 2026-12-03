@@ -600,18 +600,18 @@ const lifecycleCases: AccessCase[] = [
     id: 'nocount.no_per_user_caps',
     area: 'worlds',
     description:
-      'No per-user caps: one user can hold 120 worlds, 120 scenarios, 150 events and 600 entities (behavioural check)',
+      'No per-user caps: one user can hold 20 worlds, 120 scenarios, 150 events and 600 entities (behavioural check)',
     requirements: ['R-14.5 AC1', 'R-19.1 AC2'],
     run: async (ctx) => {
       const a = ctx.a;
-      const worldIds = Array.from({ length: 120 }, () => ctx.uuid());
+      const worldIds = Array.from({ length: 20 }, () => ctx.uuid());
       await ok(
         a.client
           .from('worlds')
           .insert(
             worldIds.map((id) => ({ id, name: 'ac cap', source_label: 'ac', is_synthetic: true })),
           ),
-        '120 worlds',
+        '20 worlds',
       );
       await ok(
         a.client.from('scenarios').insert(
@@ -649,7 +649,7 @@ const lifecycleCases: AccessCase[] = [
         '600 entities',
       );
       const seen = await rows(a.client.from('worlds').select('id'), 'list worlds');
-      check(seen.length >= 120, 'fewer worlds are visible than were inserted');
+      check(seen.length >= 20, 'fewer worlds are visible than were inserted');
       await ok(a.client.from('provenance_events').delete().in('id', eventIds), 'remove events');
       await ok(a.client.from('worlds').delete().in('id', worldIds), 'remove worlds');
     },

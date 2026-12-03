@@ -130,21 +130,26 @@ issued stays valid until it expires. That is a platform property and is not test
 
 `npm run test:access-control` prints the current list. The families are:
 
-| Family          | Ids                                                                                                         | What it asserts                                                                                                 |
-| --------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Key-only denial | `anon.<table>.denied`, `anon.storage.<bucket>.denied`                                                       | Publishable key only: select, insert, update, delete (and list, download, signed URL, upload, remove) denied    |
-| Cross-user      | `cross.<table>.isolation`, `cross.storage.<bucket>.isolation`                                               | User B cannot read, change or delete user A's rows and objects, or list A's folder                              |
-| Forged owner    | `forge.<table>.insert_user_id`, `forge.<table>.update_user_id`                                              | Insert with another `user_id` or into another user's parents fails. `user_id` cannot be updated                 |
-| Immutability    | `immutable.<table>.*`, `import.complete_is_final`                                                           | No UPDATE or DELETE where none is granted, no ungranted column, import columns frozen after completion          |
-| Restored tx     | `anchor_tx.restored_flag`                                                                                   | Restored transaction inserts only as pending, `restored` cannot change                                          |
-| Restored check  | `verification.restored_flag`                                                                                | Restored check inserts and reads back, default false, B cannot read or insert, no UPDATE (42501)                |
-| Import          | `import.happy_path`, `import.count_mismatch`, `import.world_starts_uploading`                               | Authenticated import path and `world_import_guard`                                                              |
-| Triggers        | `trigger.revision_bump`, `trigger.layout_versioning`, `trigger.anchor_tx_guard`, `trigger.file_state_guard` | Guard and versioning triggers                                                                                   |
-| Lifecycle       | `cascade.world_delete`, `setnull.world_delete`                                                              | Cascade to children, `world_id` set null on events and backups with `user_id` kept                              |
-| No counting     | `nocount.no_per_user_caps`                                                                                  | One user holds 120 worlds, 120 scenarios, 150 events and 600 entities. Static check: `npm run check:migrations` |
-| Storage flow    | `storage.<bucket>.reserve_then_upload`                                                                      | Row first, then upload. No overwrite, upsert, foreign folder or cross-bucket reuse. Own delete works            |
-| Reconciliation  | `reconcile.two_user.backups`                                                                                | A's orphan clean-up never lists or deletes B's objects (R-15.5 AC8)                                             |
-| Session         | `session.sign_out_invalidates`, `session.user_switch_isolation`                                             | Sign-out revokes the refresh token. Switching user shows only the new user's rows                               |
+| Family          | Ids                                                                                                         | What it asserts                                                                                                |
+| --------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Key-only denial | `anon.<table>.denied`, `anon.storage.<bucket>.denied`                                                       | Publishable key only: select, insert, update, delete (and list, download, signed URL, upload, remove) denied   |
+| Cross-user      | `cross.<table>.isolation`, `cross.storage.<bucket>.isolation`                                               | User B cannot read, change or delete user A's rows and objects, or list A's folder                             |
+| Forged owner    | `forge.<table>.insert_user_id`, `forge.<table>.update_user_id`                                              | Insert with another `user_id` or into another user's parents fails. `user_id` cannot be updated                |
+| Immutability    | `immutable.<table>.*`, `import.complete_is_final`                                                           | No UPDATE or DELETE where none is granted, no ungranted column, import columns frozen after completion         |
+| Restored tx     | `anchor_tx.restored_flag`                                                                                   | Restored transaction inserts only as pending, `restored` cannot change                                         |
+| Restored check  | `verification.restored_flag`                                                                                | Restored check inserts and reads back, default false, B cannot read or insert, no UPDATE (42501)               |
+| Import          | `import.happy_path`, `import.count_mismatch`, `import.world_starts_uploading`                               | Authenticated import path and `world_import_guard`                                                             |
+| Triggers        | `trigger.revision_bump`, `trigger.layout_versioning`, `trigger.anchor_tx_guard`, `trigger.file_state_guard` | Guard and versioning triggers                                                                                  |
+| Lifecycle       | `cascade.world_delete`, `setnull.world_delete`                                                              | Cascade to children, `world_id` set null on events and backups with `user_id` kept                             |
+| No counting     | `nocount.no_per_user_caps`                                                                                  | One user holds 20 worlds, 120 scenarios, 150 events and 600 entities. Static check: `npm run check:migrations` |
+| Storage flow    | `storage.<bucket>.reserve_then_upload`                                                                      | Row first, then upload. No overwrite, upsert, foreign folder or cross-bucket reuse. Own delete works           |
+| Reconciliation  | `reconcile.two_user.backups`                                                                                | A's orphan clean-up never lists or deletes B's objects (R-15.5 AC8)                                            |
+| Session         | `session.sign_out_invalidates`, `session.user_switch_isolation`                                             | Sign-out revokes the refresh token. Switching user shows only the new user's rows                              |
+
+Note on `nocount.no_per_user_caps`: the owner chose 20 worlds to keep the run small. The behavioural
+check therefore cannot detect a per-user world cap above 20 (for example 50 or 100). Static
+safeguards remain: the migration lint rejects counting rules, and `catalog_checks.sql` query 11
+shows that only `world_import_guard` counts rows.
 
 Descriptions in the dry run state what each case reaches and what it does not.
 
