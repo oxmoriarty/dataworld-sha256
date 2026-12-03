@@ -9,7 +9,8 @@
   },
   "scripts": {
     "build": "hardhat build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "hardhat build && tsc --noEmit",
+    "test:gas": "hardhat test nodejs --gas-stats",
     "test": "hardhat test nodejs",
     "export-abi": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/export-abi.ts",
     "check-abi": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/export-abi.ts --check"
