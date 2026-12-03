@@ -1,8 +1,27 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render as rtlRender, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ProvenanceEvent } from '../../../core/model/types';
+import {
+  ProtectedStoresGate,
+  ProtectedStoresProvider,
+  SessionStoreProvider,
+  createSessionStore,
+  sessionActions,
+} from '../../../state';
 import { EventCard } from './EventCard';
+
+/** The card's delete control reads the signed-in stores, so every card renders inside them. */
+function render(ui: ReactNode) {
+  return rtlRender(
+    <SessionStoreProvider store={createSessionStore(sessionActions.authenticated('u1'))}>
+      <ProtectedStoresProvider>
+        <ProtectedStoresGate>{ui}</ProtectedStoresGate>
+      </ProtectedStoresProvider>
+    </SessionStoreProvider>,
+  );
+}
 
 afterEach(cleanup);
 
