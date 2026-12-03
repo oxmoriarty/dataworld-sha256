@@ -605,7 +605,7 @@ deriveStatus(event):
   if any tx.receipt === 'pending'                         -> 'submitted'
   if txs.length > 0 and all terminal-failed               -> 'failed'
   else                                                    -> 'local'
-Restored transactions (restored = true) cap at 'submitted' until a receipt read in this environment (R-18.4).
+Restored transactions (restored = true) cap at 'submitted' until a receipt read in this environment (R-18.4). The cap is enforced at the import boundary (`validateAnchorTx` rejects a restored transaction with a terminal receipt, and the cloud mapper repeats the check); `deriveStatus` counts a restored transaction's stored receipt, because a restored transaction settled by a receipt read here also has `restored = true`.
 A verification check marked restored is shown as historical and never as 'verified'.
 P11.3 requirement: `latestCheck` and the `'verified'` rule above consider only checks with `restored !== true` (absent means false). A restored check never produces `'verified'`, never satisfies a condition that needs current independent on-chain verification, and is displayed only as history with its original time and result. Restoring does not re-verify anything on Base Sepolia. The TypeScript field is `VerificationCheck.restored?: boolean`.
 ```

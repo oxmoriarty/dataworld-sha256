@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { validateAnchorTx } from '../model/validate';
 import type { AnchorTx, Receipt, VerificationCheck } from '../model/types';
 import {
   deriveStatus,
@@ -177,6 +178,31 @@ describe('deriveStatus properties', () => {
       }),
     );
   });
+});
+
+describe('restored transactions and the import boundary (design 5.6)', () => {
+  // The model has no field that tells "imported with a terminal receipt" from "restored, then
+  // settled by a receipt read here": both are restored:true with a terminal receipt. deriveStatus
+  // therefore counts a restored terminal receipt as settled here. The cap for imports is
+  // enforced where data enters: validateAnchorTx (used by backup restore and the local and
+  // memory adapters), the cloud write mapper (anchorTxToRows) and the repository contract suite.
+  it('counts a restored transaction with a terminal receipt as settled here', () => {
+    expect(deriveStatus({ transactions: [tx(1, 'success', true)], verifications: [] }).status).toBe(
+      'confirmed',
+    );
+    expect(
+      deriveStatus({ transactions: [tx(1, 'reverted', true)], verifications: [] }).status,
+    ).toBe('failed');
+  });
+
+  it.each(['success', 'reverted', 'dropped'] as const)(
+    'the import validator rejects a restored transaction with receipt %s',
+    (receipt) => {
+      const result = validateAnchorTx({ ...tx(1, receipt, true), blockNumber: '5' });
+      expect(result.ok).toBe(false);
+      expect(validateAnchorTx(tx(1, 'pending', true)).ok).toBe(true);
+    },
+  );
 });
 
 describe('"Verified" text gating', () => {
