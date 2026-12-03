@@ -74,7 +74,7 @@ similar; and any tracked `.env*` file other than `.env.example`.
 Not flagged: placeholders (`<app-password>`, `${VAR}`, `xxxx`, `your-...`, empty values), type
 declarations and code references such as a function call, `sb_publishable_` keys, the legacy `anon` JWT, and the allowed
 public variables `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_REGISTRY_ADDRESS`
-and `VITE_RPC_URL` (`VITE_ALLOWED_NAMES`).
+and `VITE_BASE_RPC_URL` (`VITE_ALLOWED_NAMES`).
 
 Output shows only file, line, rule id and a fixed description. The matched value is never
 printed, so a CI log cannot leak it. If a finding is real, remove it and rotate the credential.
@@ -132,7 +132,7 @@ an empty directory. Output lists file, rule id and a fixed description, never a 
 | Rule id                                                   | Meaning                                                                                                                                              |
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | P1.3 rules (`supabase-secret-key`, `smtp-credential` ...) | All `SECRET_RULES` from `secrets.ts` run on every file, including private-key blocks and SMTP credentials. Lines over 20000 characters are windowed. |
-| `vite-name`                                               | Any `VITE_` name other than `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_REGISTRY_ADDRESS`, `VITE_RPC_URL`.                           |
+| `vite-name`                                               | Any `VITE_` name other than `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_REGISTRY_ADDRESS`, `VITE_BASE_RPC_URL`.                      |
 | `testing-path`, `testing-code`                            | A `src/testing` path, or a `src/testing/` string in a file.                                                                                          |
 | `prohibited-path`                                         | A `supabase`, `docs` or `migrations` directory, `supabase-*` files, or `.sql` files.                                                                 |
 | `env-file`                                                | Any `.env*` file, including `.env.example`.                                                                                                          |

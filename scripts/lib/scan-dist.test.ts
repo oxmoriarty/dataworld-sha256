@@ -35,7 +35,7 @@ describe('clean output', () => {
       'VITE_SUPABASE_URL',
       'VITE_SUPABASE_PUBLISHABLE_KEY',
       'VITE_REGISTRY_ADDRESS',
-      'VITE_RPC_URL',
+      'VITE_BASE_RPC_URL',
     ].join(';');
     expect(rules({ ...CLEAN, 'assets/c.js': text })).toEqual([]);
   });

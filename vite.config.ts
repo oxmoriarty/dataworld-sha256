@@ -101,12 +101,20 @@ function sampleFiles(): Plugin {
   };
 }
 
+/** Not a real deployment. e2e specs serve canned RPC answers for this address. */
+const E2E_REGISTRY_ADDRESS = '0x00000000000000000000000000000000000e2e01';
+
 const shell = publicShellSelection();
 
 export default defineConfig(({ mode }) => {
   if (mode === 'e2e') {
     return {
       plugins: [react(), tailwindcss(), sampleFiles(), e2eEntry()],
+      // A dummy registry address, so chain features are configured in browser tests. The RPC URL
+      // keeps its default; specs intercept it. The production build never sets either here.
+      define: {
+        'import.meta.env.VITE_REGISTRY_ADDRESS': JSON.stringify(E2E_REGISTRY_ADDRESS),
+      },
       build: { sourcemap: false, outDir: 'dist-e2e' },
     };
   }

@@ -130,3 +130,17 @@ CI is not changed by this procedure. A job would need:
 - A chain id mismatch error from Hardhat: the RPC URL does not point at Base Sepolia.
 - `insufficient funds`: the account has no test ETH (step 4).
 - Public RPC rate limits: use a provider URL for `BASE_SEPOLIA_RPC_URL` if `https://sepolia.base.org` throttles you.
+
+## Frontend configuration (P11.5)
+
+The app reads two public build variables (`src/adapters/chain/config.ts`). Both are shipped to
+every browser, so neither may hold a secret.
+
+| Variable                | Required | Meaning                                                                                                        |
+| ----------------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| `VITE_REGISTRY_ADDRESS` | yes      | Deployed `ProvenanceRegistry` address (lower case, or a valid checksum). No default.                           |
+| `VITE_BASE_RPC_URL`     | no       | Base Sepolia RPC. Defaults to `https://sepolia.base.org`. HTTPS, no credentials (`http` only for `localhost`). |
+
+When the address is unset or malformed, anchoring and on-chain verification are disabled and the
+UI shows the text from `anchoringAvailability`. Reads use viem's HTTP transport with a 10 s
+timeout and one retry. The CSP `connect-src` must list the RPC host (design 12.5).
