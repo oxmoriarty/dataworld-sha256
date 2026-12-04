@@ -1,0 +1,31 @@
+{
+  "rpcHost": "sepolia.base.org",
+  "chainId": 84532,
+  "registry": "0xEDA624369a8Cf519Fc962A6F4F441723C0CD2860",
+  "submitter": "0x587fd5378D1133D1Ac8237a8B121Dd235F51CBEf",
+  "label": "dataworld smoke test 2026-12-04T05:14:19.669Z",
+  "eventHash": "0x29189007ba34204a991805c69b0589f6a9e248c17e5c75bc609e4bc434a1c249",
+  "before": {
+    "exists": false,
+    "timestamp": "0"
+  },
+  "anchor": {
+    "transactionHash": "0x5087d8f3eaeb0a794cb67f425021e69d6f79a3832c1b4231b7d13437d2699d69",
+    "status": "success",
+    "blockNumber": "67196957",
+    "gasUsed": "46155"
+  },
+  "readBack": {
+    "exists": true,
+    "timestamp": "1796361260",
+    "blockTimestamp": "1796361260",
+    "timestampMatchesBlock": true
+  },
+  "duplicate": {
+    "simulatedError": "AlreadyAnchored",
+    "transactionHash": "0xfc8749b0a710d7d40f1a9a08a5d0fa7a29d229d26b3b146ec12698ae1db3b64c",
+    "status": "reverted",
+    "blockNumber": "67196959"
+  },
+  "ok": true
+}

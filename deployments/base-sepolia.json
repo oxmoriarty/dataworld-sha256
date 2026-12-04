@@ -1,0 +1,24 @@
+{
+  "network": "base-sepolia",
+  "verifiedBy": "contracts/scripts/verify-deployment.ts",
+  "rpcHost": "sepolia.base.org",
+  "chainId": 84532,
+  "address": "0xEDA624369a8Cf519Fc962A6F4F441723C0CD2860",
+  "transactionHash": "0xab5f63fd8f5d72fba257576ee146cb88e35040c06ba363c9714fbb6ce4e3b55e",
+  "blockNumber": "67196712",
+  "blockHash": "0xa15a48f712c4c7778f2ac637279660a341d108a40b19bb9cd7c9f024a814d537",
+  "blockTimestamp": "1796361211",
+  "date": "2026-12-04T05:13:31.000Z",
+  "deployer": "0x587fd5378D1133D1Ac8237a8B121Dd235F51CBEf",
+  "runtimeCodeSize": 525,
+  "runtimeCodeKeccak256": "0xe0842bc11cc7ace549b3cdd36ba0dc508e2ec8b11107c290be80a52b425a1db7",
+  "metadataIdentical": true,
+  "compiler": {
+    "version": "0.8.34+commit.80d5c536",
+    "evmVersion": "cancun",
+    "optimizer": {
+      "enabled": true,
+      "runs": 200
+    }
+  }
+}
