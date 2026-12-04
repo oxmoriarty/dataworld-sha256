@@ -257,9 +257,9 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 
 ### Stage 6: multi-tab coordination and recovery
 
-- [ ] P17.16 Web Locks leader election per user, BroadcastChannel notifications (writes, sync done, session changes), requeue of `in_progress` operations when a new leader starts, cross-tab logout closing databases.
+- [x] P17.16 Web Locks leader election per user, BroadcastChannel notifications (writes, sync done, session changes), requeue of `in_progress` operations when a new leader starts, cross-tab logout closing databases.
   - Deps: P17.15. Req: R-17.2 AC2, R-17.7, R-13.3 AC7. Done when: unit tests with a fake Web Locks and BroadcastChannel; logout in one tab closes the others.
-- [ ] P17.17 Stage 6 tests: two tabs on one fake database run exactly one sync; killing the leader hands over without duplicates; a tab enqueuing while another syncs is safe.
+- [x] P17.17 Stage 6 tests: two tabs on one fake database run exactly one sync; killing the leader hands over without duplicates; a tab enqueuing while another syncs is safe.
   - Deps: P17.16. Req: R-17.7 AC6.
 
 ### Stage 7: comprehensive integration testing
@@ -330,7 +330,7 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
   - Deps: P11.3, P11.6, P16.10, P17.6. Req: R-8.6, R-8.9 AC2, AC7, R-9.3, R-9.4. Done when: mocked tests: wallet never asked to sign before the event is saved; rejection 4001; insufficient funds; simulate revert; tx revert; timeout; wallet disconnect; account change; reload resume; Supabase failure after broadcast puts the hash in the outbox and the UI; calldata is exactly selector plus one 32-byte argument.
 - [x] P11.8 Anchoring UI and Account wallet panel: wallet chip, picker, connect, network switch explanation, pre-sign dialog, per-event Submit with "needs a connected wallet" text, progress, tx hash, explorer links, error messages, offline disabled state, log-scan recovery action.
   - Deps: P11.7, P11.4, P15.7. Req: R-8.8, R-8.9 AC8, R-9, R-9.5 AC3 and AC5, R-16.4, R-13.8 AC4. Done when: component tests; links have `rel="noopener noreferrer"`; core features unaffected without a wallet.
-- [ ] P11.9 Wallet independence tests: complete registration, login, import, simulation, report, event creation, backup and restore, bundle verification with no wallet provider; connecting a wallet sends no transaction (assert no `eth_sendTransaction`); exactly one transaction request after one Submit click; logout resets the wallet.
+- [x] P11.9 Wallet independence tests: complete registration, login, import, simulation, report, event creation, backup and restore, bundle verification with no wallet provider; connecting a wallet sends no transaction (assert no `eth_sendTransaction`); exactly one transaction request after one Submit click; logout resets the wallet.
   - Deps: P11.8, P12.3. Req: R-9.4 AC7, R-9.5 AC1 to AC3 and AC6 and AC7, R-9.1 AC1 and AC7. Done when: Playwright and unit suites pass.
 - [ ] P11.10 Live end-to-end anchor from the UI on Base Sepolia (manual with MetaMask), recorded.
   - Deps: P11.9, P10.4, P16.5. Req: R-9.4. Done when: manual checklist with real transaction hash and explorer link.
@@ -352,21 +352,21 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 
 - [x] P13.1 Global error boundary and error taxonomy audit; no raw stack traces; logs exclude tokens, passwords, salts, payloads, emails.
   - Deps: P11.8, P17.8. Req: R-9.3 AC5, R-2.4 AC2, R-19.2 AC3.
-- [ ] P13.2 Playwright E2E suite: register or login, sample flow with request recording; import with errors; keyboard path; offline flows; two-profile sync check; fresh-profile restore; anonymous route denial.
+- [x] P13.2 Playwright E2E suite: register or login, sample flow with request recording; import with errors; keyboard path; offline flows; two-profile sync check; fresh-profile restore; anonymous route denial.
   - Deps: P8.2, P7.7, P17.18, P18.4, P15.9. Req: R-1.1, R-1.5, R-16.3, R-13.2.
 - [x] P13.3 CSV, backup and bundle hostile-input tests: prototype keys, HTML, huge cells and files, bidi characters, content-type spoofing, formula export, oversized and malformed backups and bundles.
   - Deps: P3.6, P18.3, P12.3. Req: R-19.3, R-2.8.
-- [ ] P13.4 Security review: RLS and grants matrix against the migrations, Storage policies, auth lifecycle against design 3.5, cache isolation, CSP, secret scan, `npm audit`, wallet flow against design 12.3, client-gating limits and the accepted public-asset position (12.6, 12.8), SMTP credential handling (no credential in repo, CI, deployment, logs or docs), account-removal and deletion wording, contract notes. Findings in `docs/security-review.md`.
+- [x] P13.4 Security review: RLS and grants matrix against the migrations, Storage policies, auth lifecycle against design 3.5, cache isolation, CSP, secret scan, `npm audit`, wallet flow against design 12.3, client-gating limits and the accepted public-asset position (12.6, 12.8), SMTP credential handling (no credential in repo, CI, deployment, logs or docs), account-removal and deletion wording, contract notes. Findings in `docs/security-review.md`.
   - Deps: P16.5, P12.5, P17.19. Req: R-19.1, R-19.2, R-13.5, R-19.7, R-19.8.
 - [ ] P13.7 Private data protection verification against the deployed configuration (owner-run, on the single project): with the deployed URL and publishable key, requests without a session are denied for every table and bucket; a second namespaced test account cannot read, change or delete the first account's rows or objects; private buckets refuse unauthenticated downloads; the standalone verifier and public pages expose no application data; results recorded in `docs/security-review.md`.
   - Deps: P16.5, P14.3. Req: R-19.1 AC7, R-13.2 AC4 and AC7, R-13.4, R-15.1, R-15.2. Done when: all checks pass and the output is attached to the PR; any failure blocks release.
-- [ ] P13.5 Requirement traceability check: each AC maps to a test or a recorded manual check; gaps listed.
+- [x] P13.5 Requirement traceability check: each AC maps to a test or a recorded manual check; gaps listed.
   - Deps: P13.2, P13.4, P13.7.
 - [ ] P13.6 **[GATE]** Review results with you; list unresolved items.
 
 ## P14. Interface refinement and deployment (M12)
 
-- [ ] P14.1 Visual polish, responsive layout to 768 px, empty and loading states, copy review for wording rules, sync, offline, capacity and wallet wording.
+- [x] P14.1 Visual polish, responsive layout to 768 px, empty and loading states, copy review for wording rules, sync, offline, capacity and wallet wording.
   - Deps: P13.1. Req: R-1.4, R-16.4 AC2, R-14.5 AC3.
 - [x] P14.2 Privacy and data notice content, written from `design.md` 12.7: what is stored in Supabase; what is stored locally (session, per-user IndexedDB cache with salts, outbox, service worker files); exactly what is written to Base Sepolia and the implications of public, permanent, linkable chain data; the security model without overclaiming (HTTPS, authentication, RLS, private Storage; no end-to-end encryption; administrators and hosts can access stored data; the browser cache is not end-to-end encrypted); verification and recovery email sent through the administrator's Gmail account; provider logs; logout cache behaviour; deletion of application data versus administrator-handled account removal. Every statement is checked against the design and unsupported ones are removed.
   - Deps: P16.14, P15.7. Req: R-19.5, R-19.8 AC4, R-16.5 AC3. Done when: a table maps each notice statement to its design source; a review confirms no sentence claims end-to-end encryption or that administrators cannot read data; the page is static, linked from registration and Account, and shows no application data.
@@ -375,10 +375,11 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
   - Status: `vercel.json`, headers, CSP and `docs/vercel.md` are done and tested locally. Still open: narrowing `connect-src` from `*.supabase.co` to the project host, the Supabase Site URL and redirect allow-list, and connecting the Vercel account (owner).
 - [ ] P14.4 Preview deployment test: register or login, sync, offline reload, recovery link return path, anchor and verify on the deployed URL with CSP active.
   - Deps: P14.3, P11.10, P15.9, P15.13, P15.14.
-- [ ] P14.5 Documentation: README (real vs synthetic, platform limits and administrator runbook, backup, restore, how to delete data, no recovery for a lost email, what a paused free project means and how the owner restores one without a promised window, Gmail and Supabase email limits without throughput promises, that the cache is not a replacement for the cloud), `docs/auth-configuration.md` final, link to `docs/migrations.md`, `docs/smtp-operations.md` and `docs/support-and-account-removal.md`, user guide, limitations, deployment record.
+- [x] P14.5 Documentation: README (real vs synthetic, platform limits and administrator runbook, backup, restore, how to delete data, no recovery for a lost email, what a paused free project means and how the owner restores one without a promised window, Gmail and Supabase email limits without throughput promises, that the cache is not a replacement for the cloud), `docs/auth-configuration.md` final, link to `docs/migrations.md`, `docs/smtp-operations.md` and `docs/support-and-account-removal.md`, user guide, limitations, deployment record.
   - Deps: P14.4. Req: R-19.4 AC4, R-13.7 AC7, R-13.9 AC2, R-14.7 AC1 and AC9, R-14.8 AC3 and AC7, R-13.10 AC6.
 - [ ] P14.7 Support and account-removal guidance `docs/support-and-account-removal.md` and the matching text in the app: the difference between deleting application data and removing the authentication account; the administrator procedure from `design.md` 12.9; what remains afterwards (on-chain anchors, backups and bundles the user holds, browser caches); how to reach the administrator. **[USER]** supplies the support contact text (OT-5), which is shown as public configuration and is never invented. The procedure is exercised once on a throwaway account by the owner, and the document is corrected to match what actually happens, including the Storage clean-up step.
   - Deps: P16.14, P15.8. Req: R-19.8, R-19.5 AC7. Done when: document exists with placeholders; owner confirms the dry run on a throwaway account; wording tests from P16.14 pass; no secret key appears anywhere in the repository.
+  - Status: guide and in-app text done; the administrator contact is a placeholder (`ADMIN_CONTACT` in `src/services/support/adminContact.ts`) until the owner supplies it.
 - [ ] P14.8 Deployed public-asset verification: run `scripts/scan-dist` logic against the deployed site (index, linked scripts, styles, service worker, sample files): no secret patterns, no SMTP credentials, only allowlisted public values, no source maps, no testing code, no excluded directories. Record the result.
   - Deps: P14.3, P1.7. Req: R-19.7 AC1 to AC5. Done when: result recorded in `docs/security-review.md`; any hit blocks release and the secret involved is rotated by its owner.
 - [ ] P14.6 **[GATE]** Final acceptance review against `requirements.md`.
