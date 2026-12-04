@@ -1,68 +1,139 @@
 # Data World
 
-Data World transforms structured datasets into explorable and simulatable networks. The first
-planned demo is a synthetic smartphone supply chain. The project is in early development and is
-not production-ready.
+Data World turns structured datasets (CSV files of entities and relationships) into explorable,
+simulatable networks. You can import data, explore the graph, run "what if an entity is disrupted"
+scenarios, read an impact report, and record provenance events whose hash is anchored on Base
+Sepolia (a test network). The bundled demo is a synthetic smartphone supply chain.
 
-## Current status
+The project is a work in progress and is not production-ready. No uptime or capacity promise is
+made.
 
-Implemented:
+## Real data and synthetic data
 
-- Vite, React and TypeScript scaffold with Tailwind CSS.
-- Client-side routing and an app shell with view stubs for public and protected pages.
-- Security and quality checks (lint, dependency boundaries, secret scan, migration lint).
-- In-memory application state and repository contracts, with an in-memory adapter.
-- A GitHub Actions workflow (see [docs/ci.md](docs/ci.md)).
+- The sample world and the sample CSV files are **synthetic**: fictional entities, not real
+  operations. They are public static files and are labelled "Synthetic data" in the app.
+- Anything you import is **your data**. It is saved in your account on Supabase and on your device
+  (see below). Do not import data you are not allowed to store with these providers.
+- The simulation reports which entities are reachable from a disruption. It does not compute
+  shortages, losses, delays, revenue or cost, and every result states its assumptions and limits.
+- Frontend assets and sample files are public and downloadable, so they hold no secrets or private
+  data. There is no end-to-end encryption: Supabase, the hosting services and authorized project
+  administrators can access stored data. See the in-app [privacy notice](docs/privacy-notice.md).
 
-Planned, not implemented yet: authentication, Supabase, IndexedDB, CSV import, graph
-construction, exploration, simulation, reports, provenance, and backups.
+## What works today
 
-Blockchain anchoring is **not yet live**. There is no wallet or chain integration in the code.
+- Email and password accounts with email verification, login, password recovery, and a route guard
+  (everything except the public pages needs a session).
+- CSV import with mapping and preview, plus a session-only sample world. "Save a copy of the sample
+  to my account" creates a cloud world.
+- Explorer (graph, filters, search, inspector, compare), Scenario Lab, Reports (with print layout)
+  and a standalone Verify view.
+- Provenance records, a wallet connection that is separate from the account, anchoring on Base
+  Sepolia and verification. Anchoring needs a deployed registry contract (`VITE_REGISTRY_ADDRESS`),
+  see [docs/contract-deployment.md](docs/contract-deployment.md). The contract has not been
+  deployed by this repository.
+- Backup and restore, deletion of application data, capacity notices, and an offline app shell.
+- Not built or not live-tested: the Supabase project does not exist yet and the migrations are not
+  applied. Everything runs against the in-repo fake backend in tests. The live checks are listed in
+  [docs/pending-live-checks.md](docs/pending-live-checks.md).
+
+### Cloud mode and sync
+
+Cloud mode is always on. Signed-in users' worlds are saved to Supabase and every world is also kept
+on the device. Sync stage 3 is active: a change is written to the device and queued, an offline
+save is accepted and shown as "Saved on this device, will sync" until it has been sent, and the
+header shows the sync state with its last synced time. The device copy is a cache, not a
+replacement for the cloud and not a backup: the browser may evict it, and it is not end-to-end
+encrypted. Syncing between several open tabs is **in progress** and is not part of this description
+yet. See [docs/cloud-mode.md](docs/cloud-mode.md).
+
+## Backup, restore and deleting data
+
+- **Backup.** Backup & Data exports one world (with its scenarios, results, reports, layout and
+  provenance records) as a file. The file holds private salts and full payloads and is not
+  encrypted. Keep it somewhere you control. "Your provenance records" exports all records.
+- **Restore.** Backup & Data restores a backup file as a new world. Restored provenance
+  transactions are marked as restored and their receipts must be checked again.
+- **Delete data.** Account, Data and Storage has "Delete all my data" (stored files first, then
+  database records), "Check stored files" for leftovers and "Clear local data" for this browser.
+  Single worlds, scenarios, reports, records and kept files can be deleted where they are listed.
+- **No account deletion in the app.** Deleting data leaves your account in place. Only the
+  administrator removes the account. See
+  [docs/support-and-account-removal.md](docs/support-and-account-removal.md).
+- **Anchors stay.** Hashes already recorded on Base Sepolia are public and permanent.
+- **No recovery for a lost email address.** Password recovery works through the registered email
+  only. Nobody can recover an account without access to it.
 
 ## Technology stack
 
 From `package.json`:
 
 - React 19.3.1, TypeScript 6.0.3, Vite 8.4.0, Tailwind CSS 4.3.5, lucide-react 1.85.0
-- Vitest 5.1.2, Testing Library, jsdom, axe-core
+- Supabase (`@supabase/supabase-js`), IndexedDB (`idb`), viem for Base Sepolia, React Flow and dagre
+  for the graph, PapaParse for CSV
+- Vitest 5.1.2, Testing Library, jsdom, axe-core, Playwright
 - ESLint 10.16.0 with typescript-eslint, Prettier 3.10.1
 - npm with a committed `package-lock.json`
 
-## Development setup
+## Local development
 
-Requirements: Node.js `>=22.12.0 <23` (`.nvmrc` selects 22) and npm. No environment variables are
-needed.
+Requirements: Node.js `>=22.12.0 <23` (`.nvmrc` selects 22) and npm.
 
 ```sh
 npm ci
-npm run dev            # start the Vite dev server
-npm run typecheck
-npm run lint
-npm test
-npm run build
-npm run format:check
-npm run check:security # boundaries, secrets and migrations checks
-npm run test:e2e       # offline shell tests (builds first; needs `npx playwright install chromium`)
+npm run dev
 ```
 
-Cloud mode is always on: a signed-in user's worlds are saved to Supabase, and the build needs
-`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Without them the app shows a "cloud
-storage is not configured" notice and signing in is off. Automated tests use an in-repo fake
-backend. It has not run against a live project. See [docs/cloud-mode.md](docs/cloud-mode.md).
+Environment variables (all public, compiled into the bundle; never put a secret in a `VITE_`
+variable): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_REGISTRY_ADDRESS`,
+`VITE_BASE_RPC_URL`. Without the Supabase pair the app shows a "cloud storage is not configured"
+notice and signing in is off. Automated tests use an in-repo fake backend and need no variables.
 
-Details of the checks are in [docs/security-checks.md](docs/security-checks.md). CI is described
+### Scripts
+
+| Script                                  | What it does                                                       |
+| --------------------------------------- | ------------------------------------------------------------------ |
+| `npm run dev`                           | Vite dev server                                                    |
+| `npm run build`                         | Env guard, typecheck, production build                             |
+| `npm run build:e2e`                     | Typecheck and a build with the auth double used by browser tests   |
+| `npm run typecheck`, `lint`, `format`   | TypeScript, ESLint, Prettier (`format:check` to verify)            |
+| `npm test`                              | Vitest unit and component tests                                    |
+| `npm run test:e2e`                      | Playwright browser tests (builds first)                            |
+| `npm run check:security`                | Boundaries, secret scan and migration lint                         |
+| `npm run check:chunks`, `check:csp`     | Build output checks (chunk split, CSP against the built HTML)      |
+| `npm run scan:dist`                     | Scan the build output for secrets and excluded files               |
+| `npm run test:access-control`           | Database access-control suite (needs the live project, owner only) |
+| `npm run bench:graph`, `bench:explorer` | Graph and Explorer performance benchmarks                          |
+
+### Testing
+
+- `npm test` runs the unit and component tests, including axe accessibility checks and the
+  wording and repository-scan tests (for example no account deletion anywhere in `src/`).
+- `npm run test:e2e` needs `npx playwright install chromium`. It covers the offline shell, the route
+  guard, import, Explorer, scenarios, provenance and viewport checks at 768 px and 1280 px.
+- Checks that need the real Supabase project or the deployed site are listed in
+  [docs/pending-live-checks.md](docs/pending-live-checks.md).
+
+Details of the checks are in [docs/security-checks.md](docs/security-checks.md) and CI is described
 in [docs/ci.md](docs/ci.md). The offline shell is described in
-[docs/offline-shell.md](docs/offline-shell.md).
+[docs/offline-shell.md](docs/offline-shell.md). Database changes follow
+[docs/migrations.md](docs/migrations.md) and are applied by the owner, never by CI.
+
+## Deployment
+
+The app is a static build. Vercel settings, headers and environment variables are in
+[docs/vercel.md](docs/vercel.md). Deploying the anchoring contract is in
+[docs/contract-deployment.md](docs/contract-deployment.md). Nothing has been deployed yet.
 
 ## Architecture overview
 
-- **Core domain** (`src/core`): framework-free model and validation.
+- **Core domain** (`src/core`): framework-free model, ingest, graph, simulation, reports, events,
+  backup and verifier code.
 - **App UI** (`src/app`): router, shell, public and protected views.
 - **State** (`src/state`): stores that the UI reads.
-- **Repositories** (`src/services/repositories`): contracts the app depends on.
-- **Adapters** (`src/adapters`): implementations of those contracts.
+- **Services and repositories** (`src/services`): contracts, sync, storage and provenance logic.
+- **Adapters** (`src/adapters`): cloud (Supabase), local (IndexedDB), memory and chain adapters.
 
-Only an in-memory adapter exists today. Supabase, IndexedDB and blockchain adapters are planned.
 See [docs/state-and-repositories.md](docs/state-and-repositories.md).
 
 ## Platform limits and safeguards
@@ -89,24 +160,26 @@ Supabase free plan (sources: [pricing](https://supabase.com/pricing),
 - Built-in auth email: 2 messages per hour, and only to project team members unless custom SMTP
   is configured. With custom SMTP the default limit is 30 messages per hour.
 
-Gmail (planned auth email sender, source:
+Gmail (the auth email sender, source:
 [Google](https://developers.google.com/workspace/gmail/imap/imap-smtp)): up to about 500
 messages per day for a personal account, shared across everything that uses the account.
 
-Vercel Hobby (planned hosting, source: [Vercel limits](https://vercel.com/docs/limits)):
+Vercel Hobby (hosting, source: [Vercel limits](https://vercel.com/docs/limits)):
 
 - 100 deployments per day, 45 minute build, 1 concurrent build
 - 100 MB static file upload through the CLI, 15,000 source files through the CLI
 - 200 projects
+
+Gmail and Supabase email limits are shared and are not throughput promises: a burst of
+registrations or recoveries can be delayed or refused, and Data World gives no delivery time.
 
 The figures were read from the linked pages and may change. Check the sources before relying on
 them.
 
 ### Technical safeguards
 
-Fixed limits that protect the browser and the database. They are identical for every user. They
-are planned and mostly not enforced in code yet. The one exception today is the 200 character
-entity and relationship key limit in `src/core/model/validate.ts`.
+Fixed limits that protect the browser and the database. They are identical for every user. They are
+not allowances and not quotas.
 
 | Safeguard                      | Value                                        |
 | ------------------------------ | -------------------------------------------- |
@@ -207,16 +280,17 @@ there. No restore window is promised. The project does not run a keep-alive or a
 
 ## Security and privacy
 
-- Authentication is required for application features. This is planned and **not implemented
-  yet**: the current views are stubs.
-- Frontend assets and synthetic sample files are public and downloadable, so they must not contain
-  secrets or private data.
-- There is no end-to-end encryption.
+- Authentication is required for application features. Row-level security and private storage
+  separate users' data. There is no end-to-end encryption.
+- Frontend assets and synthetic sample files are public and downloadable.
 - The project is not production-ready.
+- Privacy statements and their sources are in [docs/privacy-notice.md](docs/privacy-notice.md).
+- Support and account removal: [docs/support-and-account-removal.md](docs/support-and-account-removal.md).
 - The administrator runbook above covers shared capacity and pausing. The migration process is in
   [docs/migrations.md](docs/migrations.md).
 
 ## Project status and contribution
 
 The project follows the specifications in `.kiro/specs/data-world/`. No license, contribution
-policy or support channel has been defined yet.
+policy or support channel has been defined yet. The administrator contact is a placeholder until
+the owner supplies it.
