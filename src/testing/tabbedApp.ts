@@ -37,6 +37,11 @@ export interface TabbedTab {
   writes: () => number;
   /** Writes of this tab wait at the project until the returned function is called. */
   holdWrites: () => () => void;
+  /**
+   * From now on a write reaches the project but its answer never comes back, as when the page
+   * dies just after the project committed. Returns nothing; `kill` is the usual next step.
+   */
+  loseResponses: () => void;
   /** The page freezes: it keeps its lock but does not answer messages. */
   freeze: () => void;
   /** The page crashes: its lock is freed, nothing it started returns, nothing more is sent. */
@@ -79,7 +84,13 @@ export function createTabbedApp(
     const userId = tabOptions.userId ?? TEST_USER;
     const tab = browser.tab();
     const online = { value: tabOptions.online ?? true };
-    const state = { dead: false, calls: 0, writes: 0, gate: null as Promise<void> | null };
+    const state = {
+      dead: false,
+      calls: 0,
+      writes: 0,
+      gate: null as Promise<void> | null,
+      lose: false,
+    };
 
     const wrap = (target: unknown, wrote: boolean): unknown =>
       new Proxy(target as object, {
@@ -92,6 +103,14 @@ export function createTabbedApp(
               const gate = wrote ? state.gate : null;
               const run = (): unknown => {
                 if (state.dead) return undefined;
+                if (wrote && state.lose) {
+                  (value as typeof Promise.prototype.then).call(
+                    object,
+                    () => undefined,
+                    () => undefined,
+                  );
+                  return undefined;
+                }
                 return (value as typeof Promise.prototype.then).call(object, resolve, reject);
               };
               return gate ? gate.then(run) : run();
@@ -153,6 +172,9 @@ export function createTabbedApp(
           state.gate = null;
           open();
         };
+      },
+      loseResponses() {
+        state.lose = true;
       },
       freeze: () => {
         tab.freeze();

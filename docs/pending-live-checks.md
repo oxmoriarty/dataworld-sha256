@@ -269,3 +269,17 @@ see the lock `dw-sync-leader:<user id>`.
 | 17.16.4 | Kill the leader's process from the browser task manager (Shift+Esc, End process) instead of closing the tab, with one other tab open.       | Same as 17.16.3: the lock is released by the browser and the other tab continues.                                                                                   | R-17.7 AC3, AC4        |
 | 17.16.5 | Sign out in one tab (keep the data on this device) with two other tabs open.                                                                | The other tabs go to the login page within a few seconds, and the lock is released. After signing in again, one tab holds the lock and the queued changes are sent. | R-17.7 AC5; R-13.3 AC7 |
 | 17.16.6 | In a browser without Web Locks (or with `navigator.locks` removed through a script before the app loads), open two tabs and queue a change. | Both tabs may sync (the documented fallback). The account holds one copy of each change, and the details list nothing stuck "Sending".                              | R-17.7 (fallback)      |
+
+## P17.17 Stage 6 acceptance (two tabs on the project)
+
+The Vitest suite `src/state/stage6Acceptance.test.ts` runs two tabs on one fake project. The
+Playwright spec `e2e/multi-tab.spec.ts` runs two real pages, but the e2e build keeps its fake
+project inside each page, so two pages never share one project. These checks use one real project
+and one test account, and are what shows duplicate-free hand-over on a shared project.
+
+| #       | What to run                                                                                                                             | Passes when                                                                                                                                          | Covers          |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| 17.17.1 | Open two tabs. Import a world of a few thousand rows in tab 2 and watch the Network panels of both tabs.                                | Tab 1 (the one that holds the lock) sends every request. Tab 2 sends none. The project holds one world with the full counts.                         | R-17.7 AC1, AC6 |
+| 17.17.2 | Repeat 17.17.1. While the upload runs, close tab 1 (and in a second run, end its process in the browser task manager). Keep tab 2 open. | Tab 2 takes the lock and finishes the upload. `entities` and `relationships` row counts equal the world's counts, and `import_status` is `complete`. | R-17.7 AC3, AC4 |
+| 17.17.3 | Open two tabs of one user and a third tab of a second test account in another browser profile. Close the first user's leader tab.       | The second account's sync is unaffected. No row of the second account changed.                                                                       | R-17.7 AC1      |
+| 17.17.4 | In tab 1 start a long sync (slow the network in DevTools). Save a scenario in tab 2 meanwhile.                                          | The scenario reaches the project once the run ends. Nothing is sent twice (the `scenarios` table has one row).                                       | R-17.7 AC6      |
