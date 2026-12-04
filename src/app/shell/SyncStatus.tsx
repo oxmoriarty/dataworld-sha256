@@ -6,13 +6,21 @@ import {
   useOptionalProtectedStores,
   useStoreSelector,
   type ProtectedStores,
+  type SyncHold,
 } from '../../state';
 import { useOnline } from '../connectivity';
 import { offlineReason } from '../connectivityOnly';
 import { secondaryButtonClass } from '../public/FormField';
 import { SyncDiagnostics, SYNC_DETAILS_ID } from './SyncDiagnostics';
 import { SYNC_STATE_ICON } from './syncIcons';
-import { attentionReason, changes, type SyncStateKind } from './syncDisplay';
+import {
+  attentionReason,
+  changes,
+  clockTime,
+  effectiveHold,
+  nextAttemptOf,
+  type SyncStateKind,
+} from './syncDisplay';
 
 // Stand-ins so the hooks run unconditionally when there is no bundle.
 const EMPTY_SYNC = createSyncStore();
@@ -26,6 +34,10 @@ export function syncChipText(input: {
   readonly lastSyncedAt: number | null;
   /** A short fixed reason for "needs attention", for example "cloud storage full". */
   readonly reason?: string | null;
+  /** Why the queue waits although the cloud answers (design 5.5). */
+  readonly hold?: SyncHold;
+  /** When the waiting operations are tried again, for the `retrying` hold. */
+  readonly nextAttemptAt?: number | null;
 }): string {
   if (input.status === 'syncing') return 'Sync: syncing';
   if (input.status === 'offline') {
@@ -38,9 +50,15 @@ export function syncChipText(input: {
       ? `Sync: cloud unavailable, ${changes(input.pending)} saved on this device`
       : 'Sync: cloud unavailable';
   }
+  if (input.hold === 'auth_required') return 'Sync: paused, sign in again';
   if (input.attention > 0) {
     const why = input.reason ? `: ${input.reason}` : '';
     return `Sync: needs attention${why} (${String(input.attention)})`;
+  }
+  if (input.hold === 'retrying') {
+    return input.nextAttemptAt === undefined || input.nextAttemptAt === null
+      ? 'Sync: retrying shortly'
+      : `Sync: retrying, next attempt at ${clockTime(input.nextAttemptAt)}`;
   }
   if (input.pending > 0) return `Sync: ${changes(input.pending)} waiting to sync`;
   return input.lastSyncedAt === null ? 'Sync: not synced yet' : 'Sync: synced';
@@ -51,11 +69,14 @@ function chipKind(
   pending: number,
   attention: number,
   lastSyncedAt: number | null,
+  hold: SyncHold = null,
 ): SyncStateKind {
   if (status === 'syncing') return 'syncing';
   if (status === 'offline') return 'offline';
   if (status === 'cloud_unavailable') return 'cloud_unavailable';
+  if (hold === 'auth_required') return 'attention';
   if (attention > 0) return 'attention';
+  if (hold === 'retrying') return 'pending';
   if (pending > 0) return 'pending';
   return lastSyncedAt === null ? 'not_synced_yet' : 'synced';
 }
@@ -76,18 +97,24 @@ function DeviceSyncChip({
   const attention = useStoreSelector(stores.sync, (s) => s.attentionOperations);
   const lastSyncedAt = useStoreSelector(stores.sync, (s) => s.lastSyncedAt);
   const reason = useStoreSelector(stores.sync, (s) => attentionReason(s.operations));
+  const operations = useStoreSelector(stores.sync, (s) => s.operations);
+  const storedHold = useStoreSelector(stores.sync, (s) => s.hold);
+  const hold = effectiveHold(storedHold, operations);
+  const nextAttemptAt = nextAttemptOf(operations);
   const [busy, setBusy] = useState(false);
   // The browser's own report counts as well as the last run: the button is disabled the moment the
   // connection drops, before any run has noticed.
   const browserOnline = useOnline();
   const offline = status === 'offline' || !browserOnline;
-  const Icon = SYNC_STATE_ICON[chipKind(status, pending, attention, lastSyncedAt)];
+  const Icon = SYNC_STATE_ICON[chipKind(status, pending, attention, lastSyncedAt, hold)];
   const text = syncChipText({
     status: !browserOnline && status !== 'syncing' ? 'offline' : status,
     pending,
     attention,
     lastSyncedAt,
     reason,
+    hold,
+    nextAttemptAt,
   });
   return (
     <>

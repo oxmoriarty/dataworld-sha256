@@ -5,6 +5,7 @@ import { makeWorld } from '../../testing/repository-contract';
 import { createSyncDevice, type SyncDevice } from '../../testing/syncHarness';
 import { removeAbandonedUploads } from './abandonedUploads';
 import { BACKOFF_CAP_MS, CAPACITY_RETRY_MS, UNKNOWN_ATTEMPTS, backoffMs } from './failure';
+import { viewOperations } from '../../state/syncDiagnostics';
 import { createSyncRunner } from './runner';
 import {
   describeLoss,
@@ -215,6 +216,8 @@ describe('authentication failures', () => {
     const left = await outbox(d);
     expect(left.length).toBeGreaterThan(0);
     expect(left[0]).toMatchObject({ state: 'queued', lastError: 'auth', attempts: 0 });
+    // The diagnostics name the reason: the held operation says "sign in again".
+    expect(viewOperations(left, 0)[0]?.reason).toBe('sign_in');
     // Signing in again: the same operations go through.
     expect(await d.runner.run()).toMatchObject({ status: 'finished' });
     expect(await outbox(d)).toHaveLength(0);

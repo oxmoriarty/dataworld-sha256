@@ -80,6 +80,9 @@ export function operationKindText(kind: OperationView['kind']): string {
 function reasonOf(op: OutboxOperation): SyncReason {
   switch (op.state) {
     case 'queued':
+      // The runner keeps an operation whose call the cloud refused for the session queued, with
+      // the error `auth`, and pauses the outbox (design 5.5).
+      if (op.lastError === 'auth') return 'sign_in';
       return op.attempts > 0 || op.lastError !== null ? 'retrying' : 'waiting';
     case 'in_progress':
       return 'sending';

@@ -6,7 +6,7 @@ import {
 } from '../../state/syncDiagnostics';
 import { useOnline } from '../connectivity';
 import { SYNC_STATE_ICON } from './syncIcons';
-import { worldSyncState } from './syncDisplay';
+import { effectiveHold, holdSentence, nextAttemptOf, worldSyncState } from './syncDisplay';
 
 export const SYNC_DETAILS_ID = 'sync-details';
 
@@ -31,15 +31,20 @@ export function SyncDiagnostics({ stores }: { stores: ProtectedStores }) {
   const operations = useStoreSelector(stores.sync, (s) => s.operations);
   const lastSyncedAt = useStoreSelector(stores.sync, (s) => s.lastSyncedAt);
   const status = useStoreSelector(stores.sync, (s) => s.status);
+  const storedHold = useStoreSelector(stores.sync, (s) => s.hold);
   const worlds = useStoreSelector(stores.world, (s) => s.worlds);
   const online = useOnline();
   const effective = !online && status !== 'syncing' ? 'offline' : status;
+  const hold = effectiveHold(storedHold, operations);
+  const holdText = holdSentence(hold, nextAttemptOf(operations));
   const nameOf = (id: string | null): string => {
     if (id === null) return 'No world';
     return worlds.find((w) => w.summary.id === id)?.summary.name ?? 'A world not on this device';
   };
   const problems = operations.filter((op) => op.state !== 'queued' && op.state !== 'in_progress');
-  const retrying = operations.filter((op) => op.state === 'queued' && op.reason === 'retrying');
+  const retrying = operations.filter(
+    (op) => op.state === 'queued' && (op.reason === 'retrying' || op.reason === 'sign_in'),
+  );
   const listed = [...problems, ...retrying];
   return (
     <section
@@ -56,6 +61,8 @@ export function SyncDiagnostics({ stores }: { stores: ProtectedStores }) {
           : `Last successful sync: ${new Date(lastSyncedAt).toLocaleString()}.`}
       </p>
 
+      {holdText ? <p>{holdText}</p> : null}
+
       <div>
         <h3 className="font-medium">Worlds</h3>
         {worlds.length === 0 ? (
@@ -66,6 +73,7 @@ export function SyncDiagnostics({ stores }: { stores: ProtectedStores }) {
               const state = worldSyncState({
                 location: item.location,
                 status: effective,
+                hold,
                 operations,
                 worldId: item.summary.id,
               });
