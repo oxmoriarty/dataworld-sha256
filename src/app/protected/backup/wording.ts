@@ -145,6 +145,7 @@ export const DELETED_WORLD_TEXT = 'deleted world';
 
 export const CLOUD_DOWNLOAD_FAILED =
   'The backup could not be downloaded from your account, or the file did not match its recorded checksum and size, so it was not used. Nothing was changed.';
-export const CLOUD_DELETE_FAILED = 'The backup was not deleted. Nothing was changed. Try again.';
+export const CLOUD_DELETE_FAILED =
+  'The backup could not be fully deleted. Its stored file may already be gone while its entry remains; it can no longer be downloaded. Try again, or run Check stored files in Account.';
 export const CLOUD_DELETE_CAPACITY =
   'The backup was not deleted because the cloud service refused it as full or restricted. The project administrator has to resolve it.';
