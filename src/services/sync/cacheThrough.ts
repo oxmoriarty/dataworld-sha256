@@ -9,12 +9,13 @@
  * - `listResults` and `listReports`: results and reports are immutable and fetched when their
  *   scenario or world is opened. Online, the cloud's records that are missing on the device are
  *   stored first; the answer always comes from the device. A cloud failure is not an error here.
- * - `deleteReport`: there is no queued report deletion (design 5.2). A report that never left the
- *   device loses its queued insert. A report the cloud holds is deleted there first, which needs a
- *   connection, and then on the device.
+ * - `deleteReport` is the device's own: the report goes from the device and a queued `report.delete`
+ *   removes it in the cloud (design 5.2, 16.16), so it works offline. A report that never left the
+ *   device just loses its queued insert. A report with a queued deletion is not stored again from
+ *   the cloud while the deletion waits.
  * - Everything else is the device's own repository.
  *
- * The cloud repositories here are read only, except `deleteReport`.
+ * The cloud repositories here are read only.
  */
 import { err, unavailable, type Result } from '../../core/result';
 import type { World } from '../../core/model/types';
@@ -36,6 +37,16 @@ export interface CacheThroughOptions {
 function summarize(world: World) {
   const { entities, relationships, ...rest } = world;
   return { ...rest, entityCount: entities.length, relationshipCount: relationships.length };
+}
+
+/** Ids of reports whose deletion is queued on this device. */
+async function pendingReportDeletes(sync: LocalSyncStore): Promise<ReadonlySet<string>> {
+  const ids = new Set<string>();
+  for (const op of await sync.outbox.list()) {
+    const id = (op.payload as { id?: unknown } | null)?.id;
+    if (op.kind === 'report.delete' && typeof id === 'string') ids.add(id);
+  }
+  return ids;
 }
 
 export function createCacheThroughRepositories(options: CacheThroughOptions): RepositorySet {
@@ -91,7 +102,10 @@ export function createCacheThroughRepositories(options: CacheThroughOptions): Re
         if (isOnline()) {
           const sync = await options.sync(false);
           const fetched = await cloud.reports.listReports(worldId);
-          if (sync && fetched.ok) await sync.cache.putReports(fetched.value.reports);
+          if (sync && fetched.ok) {
+            const pending = await pendingReportDeletes(sync);
+            await sync.cache.putReports(fetched.value.reports.filter((r) => !pending.has(r.id)));
+          }
         }
         return local.reports.listReports(worldId);
       },
@@ -100,25 +114,11 @@ export function createCacheThroughRepositories(options: CacheThroughOptions): Re
         if (found.ok || !isOnline()) return found;
         const fetched = await cloud.reports.getReport(id);
         if (!fetched.ok) return found;
-        await (await options.sync(false))?.cache.putReports([fetched.value]);
-        return local.reports.getReport(id);
-      },
-      async deleteReport(id) {
         const sync = await options.sync(false);
-        const queued = (await sync?.outbox.list())?.some(
-          (op) =>
-            op.kind === 'report.insert' &&
-            op.state === 'queued' &&
-            op.attempts === 0 &&
-            (op.payload as { record?: { id?: string } }).record?.id === id,
-        );
-        if (queued !== true && sync) {
-          // The cloud may hold it. Delete there first; a report the cloud does not have is fine.
-          if (!isOnline()) return err(unavailable());
-          const gone = await cloud.reports.deleteReport(id);
-          if (!gone.ok && gone.error.kind !== 'not_found') return gone;
+        if (sync && !(await pendingReportDeletes(sync)).has(id)) {
+          await sync.cache.putReports([fetched.value]);
         }
-        return local.reports.deleteReport(id);
+        return local.reports.getReport(id);
       },
     },
   };

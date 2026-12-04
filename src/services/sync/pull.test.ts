@@ -297,7 +297,7 @@ describe('reads through the cache', () => {
     expect(value(await b.cached.reports.listReports(W1)).reports).toHaveLength(1);
   });
 
-  it('deletes a report that reached the cloud there first, and a queued one without the cloud', async () => {
+  it('deletes a report that reached the cloud with a queued deletion, offline too', async () => {
     const { backend, a } = await seededProject();
     value(
       await a.repositories.results.saveResult(
@@ -311,13 +311,28 @@ describe('reads through the cache', () => {
     );
     await a.runner.run();
     a.online.value = false;
-    const refused = await a.cached.reports.deleteReport(P1);
-    expect(!refused.ok && refused.error.kind).toBe('unavailable');
-    expect(value(await a.cached.reports.listReports(W1)).reports).toHaveLength(1);
-    a.online.value = true;
     value(await a.cached.reports.deleteReport(P1));
-    expect(backend.rows('impact_reports')).toHaveLength(0);
     expect(value(await a.cached.reports.listReports(W1)).reports).toHaveLength(0);
+    const queued = await a.local.outbox.list();
+    expect(queued.map((o) => o.kind)).toEqual(['report.delete']);
+    expect(backend.rows('impact_reports')).toHaveLength(1);
+
+    // Back online, the cloud's copy is not stored again while the deletion waits, then it goes.
+    a.online.value = true;
+    expect(value(await a.cached.reports.listReports(W1)).reports).toHaveLength(0);
+    await a.runner.run();
+    expect(backend.rows('impact_reports')).toHaveLength(0);
+    expect(await a.local.outbox.list()).toHaveLength(0);
+    // Replaying the deletion after it ran is harmless.
+    value(
+      await a.repositories.reports.saveReport(
+        makeStoredReport({ id: P1, worldId: W1, scenarioResultId: R1 }),
+      ),
+    );
+    await a.runner.run();
+    value(await a.cached.reports.deleteReport(P1));
+    await a.runner.run();
+    expect(backend.rows('impact_reports')).toHaveLength(0);
 
     // A report that was only saved on the device is removed with its queued insert, offline too.
     value(

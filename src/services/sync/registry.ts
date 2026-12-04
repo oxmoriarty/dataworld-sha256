@@ -130,6 +130,11 @@ const SPECS: Specs = {
     subject: (p) => `report:${p.record.id}`,
     requires: (p, w) => [`result:${p.record.scenarioResultId}`, ...world(w)],
   },
+  'report.delete': {
+    check: (p): p is OperationPayloads['report.delete'] => idOnly(p),
+    subject: (p) => `report:${p.id}`,
+    requires: () => [],
+  },
   'event.insert': {
     check: (p): p is OperationPayloads['event.insert'] =>
       has(p, 'event') && has(p.event, 'id') && str(p.event.id),

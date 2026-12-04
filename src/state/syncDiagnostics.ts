@@ -60,6 +60,7 @@ const KIND_TEXT: Record<OperationKind, string> = {
   'scenario.delete': 'Delete scenario',
   'result.insert': 'Save scenario result',
   'report.insert': 'Save report',
+  'report.delete': 'Delete report',
   'event.insert': 'Save provenance record',
   'event.delete': 'Delete provenance record',
   'tx.insert': 'Save transaction',
@@ -116,6 +117,7 @@ export function targetIdOf(op: Pick<OutboxOperation, 'kind' | 'payload'>): strin
     case 'scenario.upsert':
       return p.mode === 'update' && typeof p.id === 'string' ? p.id : idOf(p.scenario);
     case 'scenario.delete':
+    case 'report.delete':
     case 'event.delete':
       return typeof p.id === 'string' ? p.id : null;
     case 'result.insert':

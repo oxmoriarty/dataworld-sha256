@@ -26,6 +26,7 @@ const KIND_LABEL: Readonly<Record<string, string>> = {
   'scenario.delete': 'Deleting a scenario',
   'result.insert': 'Saving a scenario result',
   'report.insert': 'Saving a report',
+  'report.delete': 'Deleting a report',
   'event.insert': 'Saving a provenance record',
   'event.delete': 'Deleting a provenance record',
   'tx.insert': 'Saving a transaction record',

@@ -118,6 +118,7 @@ const LABELS: Record<string, readonly [string, string]> = {
   scenarioDelete: ['scenario deletion', 'scenario deletions'],
   result: ['saved scenario result', 'saved scenario results'],
   report: ['saved report', 'saved reports'],
+  reportDelete: ['saved report deletion', 'saved report deletions'],
   event: ['provenance record', 'provenance records'],
   eventDelete: ['provenance record deletion', 'provenance record deletions'],
   tx: ['transaction record', 'transaction records'],
@@ -149,6 +150,8 @@ function categoryOf(op: OutboxOperation): string {
       return 'result';
     case 'report.insert':
       return 'report';
+    case 'report.delete':
+      return 'reportDelete';
     case 'event.insert':
       return 'event';
     case 'event.delete':

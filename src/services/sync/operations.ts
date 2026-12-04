@@ -34,6 +34,7 @@ export const OPERATION_KINDS = [
   'scenario.delete',
   'result.insert',
   'report.insert',
+  'report.delete',
   'event.insert',
   'event.delete',
   'tx.insert',
@@ -132,6 +133,7 @@ export interface OperationPayloads {
   'scenario.delete': { readonly id: string };
   'result.insert': { readonly record: StoredScenarioResult };
   'report.insert': { readonly record: StoredReport };
+  'report.delete': { readonly id: string };
   'event.insert': { readonly event: NewProvenanceEvent };
   'event.delete': { readonly id: string };
   'tx.insert': { readonly eventId: string; readonly transaction: AnchorTx };

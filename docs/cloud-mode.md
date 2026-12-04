@@ -75,11 +75,13 @@ Supabase.
   the call returned (the stage 2 stores used in unit tests). The header chip shows pending changes,
   offline, cloud unavailable, needs attention, or "Sync: synced" after a complete pull with an empty
   queue.
-- **Exceptions that need a connection.** Deleting a saved report (there is no queued report
-  deletion in the closed operation set: offline, a report the cloud already holds is refused with
-  "unavailable", and a report whose insert is still queued is simply dropped), keeping original CSV files and deleting a world that has
-  kept files (Storage), "Delete all my data" and "Check stored files". Each one reaches the cloud
-  directly.
+- **Saved reports can be deleted offline.** The report goes from the device at once and a queued
+  `report.delete` removes it from the account on the next sync. A report whose insert is still
+  queued is simply dropped. While a deletion waits, the account's copy is not stored on the device
+  again.
+- **Exceptions that need a connection.** Keeping original CSV files, saving a backup to the account
+  (Storage upload), deleting a world that has kept files (Storage), "Delete all my data" and "Check
+  stored files". Each one reaches the cloud directly.
 - **The sample stays in this session.** The bundled sample loads into an in-memory set
   (`src/services/worlds/sessionOverlay.ts`) and is lost on reload, as the "Bundled sample: this
   session only" badge says. Provenance records are not offered for it: the form is disabled with a

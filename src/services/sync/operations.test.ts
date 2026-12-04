@@ -24,6 +24,7 @@ const CLOSED_SET = [
   'scenario.delete',
   'result.insert',
   'report.insert',
+  'report.delete',
   'event.insert',
   'event.delete',
   'tx.insert',
@@ -155,6 +156,46 @@ describe('ordering and dependency rules', () => {
     const del = op('world.delete', 'w', { worldId: 'w' });
     expect(blockerOf(del, [layout, other, del])).toBe(layout);
     expect(blockerOf(del, [other, del])).toBeNull();
+  });
+
+  it('a report deletion waits for the same report and nothing else', () => {
+    const insert = op('report.insert', 'w', { record: { id: 'p1', scenarioResultId: 'r1' } });
+    const del = op('report.delete', 'w', { id: 'p1' });
+    const other = op('report.delete', 'w', { id: 'p2' });
+    expect(blockerOf(del, [insert, del, other])).toBe(insert);
+    expect(blockerOf(other, [insert, del, other])).toBeNull();
+    expect(malformed({ kind: 'report.delete', payload: {} })).toBe('bad_payload');
+    expect(malformed({ kind: 'report.delete', payload: { id: 'p1' } })).toBeNull();
+  });
+
+  it('backup steps order by backup and need their world only when reserving', () => {
+    const create = op('world.create', 'w', {
+      world: { id: 'w', name: 'n', datasetHash: '0x', entityCount: 0, relationshipCount: 0 },
+    });
+    const reserve = op('backup.reserve', 'w', {
+      id: 'b1',
+      worldId: 'w',
+      name: 'n',
+      sizeBytes: 1,
+      sha256: 's',
+      gzip: false,
+    });
+    const orphan = op('backup.reserve', null, {
+      id: 'b2',
+      worldId: null,
+      name: 'n',
+      sizeBytes: 1,
+      sha256: 's',
+      gzip: true,
+    });
+    const mark = op('backup.mark_uploaded', null, { id: 'b1' });
+    const del = op('backup.delete', null, { id: 'b1' });
+    const all = [create, reserve, orphan, mark, del];
+    expect(blockerOf(reserve, all)).toBe(create);
+    expect(blockerOf(orphan, all)).toBeNull();
+    expect(blockerOf(mark, all)).toBe(reserve);
+    expect(blockerOf(del, all)).toBe(reserve);
+    expect(dependenciesOf(orphan).requires).toEqual([]);
   });
 
   it('names the subject of each operation', () => {

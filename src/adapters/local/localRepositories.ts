@@ -310,8 +310,8 @@ export function createLocalRepositories(
 
   /**
    * Removes the queued operations of a world that is being deleted, so nothing is sent for a world
-   * that is going away. Events outlive their world (the cloud sets their world to null), so the
-   * queued event operations stay and lose the world. Returns whether the cloud may know the world
+   * that is going away. Events and cloud backups outlive their world (the cloud sets their world
+   * to null), so the queued event and backup operations stay and lose the world. Returns whether the cloud may know the world
    * (a delete has to be sent): false when its creation was never attempted.
    */
   async function dropWorldOperations(tx: Tx, worldId: string): Promise<boolean> {
@@ -331,6 +331,14 @@ export function createLocalRepositories(
           worldId: null,
           payload: { ...payload, event: { ...payload.event, worldId: null } },
         });
+      } else if (o.kind === 'backup.reserve') {
+        await store.put({
+          ...o,
+          worldId: null,
+          payload: { ...(o.payload as object), worldId: null },
+        });
+      } else if (o.kind === 'backup.mark_uploaded' || o.kind === 'backup.delete') {
+        await store.put({ ...o, worldId: null });
       } else await store.delete(o.seq);
     }
     return !neverSent || inFlight;
@@ -669,14 +677,14 @@ export function createLocalRepositories(
       }),
     deleteReport: (id) =>
       run([STORE.reports], async (tx) => {
-        if ((await getOne(tx, STORE.reports, id)) === undefined) {
-          return err(notFound('impact_report', id));
-        }
+        const rec = await getOne<ReportRecord>(tx, STORE.reports, id);
+        if (rec === undefined) return err(notFound('impact_report', id));
         await tx.objectStore(STORE.reports).delete(id);
-        // There is no queued report deletion (design 5.2). A report that never left the device
-        // just loses its queued insert; one that reached the cloud is deleted there by the
-        // caller (`services/sync`), which needs a connection.
-        await dropOperations(tx, `report:${id}`);
+        // A report that never left the device just loses its queued insert. One the cloud may
+        // hold is deleted there by a queued `report.delete`, so this works offline (design 16.16).
+        if (await dropOperations(tx, `report:${id}`)) {
+          await enqueue(tx, [{ kind: 'report.delete', worldId: rec.worldId, payload: { id } }]);
+        }
         return ok(undefined);
       }),
     listReports: (worldId) =>

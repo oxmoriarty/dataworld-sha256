@@ -16,6 +16,7 @@ import { pushLayoutApply, pushLayoutReset, pushLayoutRestore } from './layout';
 import {
   pushEventDelete,
   pushEventInsert,
+  pushReportDelete,
   pushReportInsert,
   pushResultInsert,
   pushScenarioDelete,
@@ -54,6 +55,7 @@ const HANDLERS: Handlers = {
   'scenario.delete': pushScenarioDelete,
   'result.insert': pushResultInsert,
   'report.insert': pushReportInsert,
+  'report.delete': pushReportDelete,
   'event.insert': pushEventInsert,
   'event.delete': pushEventDelete,
   'tx.insert': pushTxInsert,

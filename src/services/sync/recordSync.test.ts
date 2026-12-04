@@ -10,6 +10,7 @@ import {
   makeVerification,
   makeWorld,
 } from '../../testing/repository-contract';
+import { TEST_USER } from '../../testing/fakeCloud';
 import { createSyncDevice, type SyncDevice } from '../../testing/syncHarness';
 import { handledKinds, pushOperation } from './handlers';
 import { OPERATION_KINDS, type OutboxOperation } from './operations';
@@ -253,6 +254,27 @@ describe('provenance records', () => {
     expect(backend.rows('provenance_events')).toHaveLength(0);
   });
 
+  it('deleting a report the cloud holds queues report.delete and replays safely', async () => {
+    const { backend, d } = await deviceWithWorld();
+    value(await d.repositories.scenarios.createScenario(makeScenario({ id: S1, worldId: W1 })));
+    value(
+      await d.repositories.results.saveResult(
+        makeStoredResult({ id: R1, worldId: W1, scenarioId: S1 }),
+      ),
+    );
+    value(
+      await d.repositories.reports.saveReport(
+        makeStoredReport({ id: P1, worldId: W1, scenarioResultId: R1 }),
+      ),
+    );
+    await d.runner.run();
+    expect(backend.rows('impact_reports')).toHaveLength(1);
+    value(await d.repositories.reports.deleteReport(P1));
+    expect((await queue(d)).map((o) => [o.kind, o.worldId])).toEqual([['report.delete', W1]]);
+    expect(await replayTwice(d, backend)).toEqual(['report.delete']);
+    expect(backend.rows('impact_reports')).toHaveLength(0);
+  });
+
   it('an event of a world deleted before it was sent is sent without the world', async () => {
     const { backend, d } = await deviceWithWorld();
     value(await d.repositories.provenance.appendEvent(makeEvent('1', { id: E1, worldId: W1 })));
@@ -282,6 +304,58 @@ describe('provenance records', () => {
 
 describe('stored files and backups', () => {
   const sha = 'ab'.repeat(32);
+
+  const rawOp = (kind: OutboxOperation['kind'], worldId: string | null, payload: unknown) => ({
+    id: `${kind}-${String(worldId)}`,
+    userId: TEST_USER,
+    worldId,
+    kind,
+    payload,
+    state: 'queued',
+    attempts: 0,
+    nextAttemptAt: 0,
+    lastError: null,
+    createdAt: 0,
+  });
+  const reservePayload = {
+    id: B1,
+    worldId: W1,
+    name: 'World',
+    sizeBytes: 40,
+    sha256: sha,
+    gzip: false,
+  };
+
+  it('a backup reserved for a world that is deleted before the push keeps its row without the world', async () => {
+    const { backend, d } = await deviceWithWorld();
+    await d.db.add('outbox', rawOp('backup.reserve', W1, reservePayload));
+    value(await d.repositories.worlds.deleteWorld(W1));
+    const ops = await queue(d);
+    expect(ops.map((o) => [o.kind, o.worldId])).toEqual([
+      ['backup.reserve', null],
+      ['world.delete', W1],
+    ]);
+    expect(ops[0]?.payload).toMatchObject({ id: B1, worldId: null });
+    await d.runner.run();
+    expect(backend.rows('worlds')).toHaveLength(0);
+    expect(backend.rows('world_backups')).toHaveLength(1);
+    expect(backend.rows('world_backups')[0]?.world_id).toBeNull();
+  });
+
+  it('the runner lets queued backup steps outlive a world deletion that was queued after them', async () => {
+    const { backend, d } = await deviceWithWorld();
+    await d.db.add('outbox', rawOp('backup.reserve', W1, reservePayload));
+    await d.db.add('outbox', rawOp('backup.mark_uploaded', W1, { id: B1 }));
+    await d.db.add('outbox', rawOp('world.delete', W1, { worldId: W1 }));
+    await d.runner.run();
+    expect(backend.rows('worlds')).toHaveLength(0);
+    expect(backend.rows('world_backups')[0]).toMatchObject({ id: B1, world_id: null });
+    // The mark step ran and found no object: it is held as failed, not removed.
+    const left = await queue(d);
+    expect(left.map((o) => [o.kind, o.worldId, o.state])).toEqual([
+      ['backup.mark_uploaded', null, 'failed'],
+    ]);
+  });
 
   it('reserve, mark uploaded and delete replay safely for source files', async () => {
     const { backend, d } = await deviceWithWorld();

@@ -98,6 +98,14 @@ export async function pushReportInsert(
   return DONE;
 }
 
+export async function pushReportDelete(
+  { cloud }: PushContext,
+  p: OperationPayloads['report.delete'],
+): Promise<PushOutcome> {
+  const result = await cloud.repositories.reports.deleteReport(p.id);
+  return result.ok || result.error.kind === 'not_found' ? DONE : outcomeOfError(result.error);
+}
+
 export async function pushEventInsert(
   { cloud, local }: PushContext,
   p: OperationPayloads['event.insert'],

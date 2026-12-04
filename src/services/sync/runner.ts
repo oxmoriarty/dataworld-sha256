@@ -89,8 +89,17 @@ export interface SyncRunner {
   retryNow(): Promise<void>;
 }
 
-/** Kinds that outlive their world: the cloud keeps the event and sets its world to null. */
-const OUTLIVES_WORLD = new Set(['event.insert', 'event.delete']);
+/**
+ * Kinds that outlive their world: the cloud keeps the event or backup row and sets its world to
+ * null (`provenance_events.world_id` and `world_backups.world_id`, design 4.2).
+ */
+const OUTLIVES_WORLD = new Set([
+  'event.insert',
+  'event.delete',
+  'backup.reserve',
+  'backup.mark_uploaded',
+  'backup.delete',
+]);
 
 /**
  * Returns operations left `in_progress` to `queued`. Only the leader calls this: nothing of its own
@@ -144,6 +153,16 @@ export function createSyncRunner(options: RunnerOptions): SyncRunner {
               worldId: null,
               payload: { ...payload, event: { ...payload.event, worldId: null } },
             });
+            any = true;
+          } else if (other.kind === 'backup.reserve') {
+            // The row is reserved without a world, so the insert cannot fail on a missing world.
+            await outbox.update(other.seq, {
+              worldId: null,
+              payload: { ...(other.payload as object), worldId: null },
+            });
+            any = true;
+          } else {
+            await outbox.update(other.seq, { worldId: null });
             any = true;
           }
           continue;
