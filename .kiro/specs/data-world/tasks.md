@@ -297,19 +297,19 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 
 ## P10. Base Sepolia deployment, user-controlled (M11)
 
-- [ ] P10.1 **[USER]** Choose deployment method (Hardhat keystore or Ledger or another wallet-based route) and obtain Base Sepolia test ETH. No secrets are shared with me.
+- [x] P10.1 **[USER]** Choose deployment method (Hardhat keystore or Ledger or another wallet-based route) and obtain Base Sepolia test ETH. No secrets are shared with me.
   - Deps: P9.5.
 - [x] P10.2 Ignition module, `hardhat.config` network entry using `configVariable`, step-by-step deployment instructions, and a read-only deployment verification script (checks tx, receipt, chain id, code at address, runtime bytecode match).
   - Deps: P10.1. Req: R-11.2 AC1, AC2. Done when: dry run on a local simulated network passes; verification script tested against a local deployment; scan shows no secrets.
-- [ ] P10.3 **[USER]** Run the deployment on Base Sepolia and give me the contract address and transaction hash.
+- [x] P10.3 **[USER]** Run the deployment on Base Sepolia and give me the contract address and transaction hash.
   - Deps: P10.2.
-- [ ] P10.4 Run the verification script against Base Sepolia, then write `deployments/base-sepolia.json` from its output.
+- [x] P10.4 Run the verification script against Base Sepolia, then write `deployments/base-sepolia.json` from its output.
   - Deps: P10.3. Req: R-11.2 AC3, AC4. Done when: all checks pass; file contains only script-produced values; explorer links included in the PR.
-- [ ] P10.5 Smoke test: anchor a test hash and read it back (user via the app or a user-run script), including a duplicate attempt reverting. Record real transaction hashes.
+- [x] P10.5 Smoke test: anchor a test hash and read it back (user via the app or a user-run script), including a duplicate attempt reverting. Record real transaction hashes.
   - Deps: P10.4 (script) and P11.8 (if via app). Req: R-11.2 AC5. Done when: transaction hashes and read-back results recorded.
-- [ ] P10.6 Optional explorer source verification (separate; key requirement checked at the time).
+- [x] P10.6 Optional explorer source verification (separate; key requirement checked at the time).
   - Deps: P10.4. Req: R-11.3. Does not block anything.
-- [ ] P10.7 Enable "live anchoring" wording in README and UI.
+- [x] P10.7 Enable "live anchoring" wording in README and UI.
   - Deps: P10.5. Req: R-11.2 AC6.
 
 ## P11. Provenance events, wallet connectivity, transactions (M11)

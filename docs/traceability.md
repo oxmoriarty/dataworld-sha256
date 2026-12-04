@@ -61,10 +61,8 @@ is one row marked `AC0` in the source and shown by its id alone.
 Criteria with no test and no recorded check: 9. This task writes no tests, so
 the list is the result.
 
-### Covered by an open task (8)
+### Covered by an open task (6)
 
-- **R-11.3 AC1**: This task does not block R-9, R-10, or R-11.2. Open task: P10.6.
-- **R-11.3 AC2**: Whether an API key is required is checked against current Hardhat verify plugin and explorer documentation at the time. Open task: P10.6.
 - **R-17.8 AC1**: Before stage 3 the app works online with direct writes. When offline, cloud saves are disabled with a reason (R-16.4), and the user can still compu... Changed by decision 16.1. Open task: P16.15, P17.5, P17.10, P17.19.
 - **R-17.8 AC2**: Each stage has a task group with "done when" tests in `tasks.md`. Open task: P16.15, P17.5, P17.10, P17.19.
 - **R-18.5 AC1**: A `world_backups` row reserves the path first (R-15.2). Allowed up to the platform maximum file size. Open task: P18.5.
@@ -72,9 +70,11 @@ the list is the result.
 - **R-18.5 AC3**: The feature is optional. Core backup is local file download. Open task: P18.5.
 - **R-18.5 AC4**: There is no application limit on the number of cloud backups. The user can delete them. Capacity limits are handled by R-14.7. Open task: P18.5.
 
-### No test, no check and no open task (1)
+### No test, no check and no open task (3)
 
 - **R-1.6**: Browser support Playwright runs one Chromium project (`playwright.config.ts`), so Firefox, Safari and Edge are not exercised. `e2e/viewports.spec.ts` checks 768 and 1280 px in Chromium only. A manual browser pass is not recorded.
+- **R-11.3 AC1**: This task does not block R-9, R-10, or R-11.2.
+- **R-11.3 AC2**: Whether an API key is required is checked against current Hardhat verify plugin and explorer documentation at the time.
 
 ### Requirement level only (10)
 
@@ -84,8 +84,8 @@ release.
 
 - **R-4.6 AC4**: Filters are view-only and do not change simulation results. The requirement is cited by 5 test or check entries, none of which names this criterion.
 - **R-8.7 AC6**: Statuses are shown with text and icon, not colour alone. The requirement is cited by 9 test or check entries, none of which names this criterion.
-- **R-11.2 AC4**: `deployments/base-sepolia.json` is written only from verified values (address, tx hash, block, deployer address, compiler version and settings, dat... The requirement is cited by 4 test or check entries, none of which names this criterion. Open task: P10.4.
-- **R-11.2 AC5**: A smoke test anchors a test hash on the deployed contract and reads it back. It is performed by the user through the app's wallet flow or a user-ru... The requirement is cited by 4 test or check entries, none of which names this criterion. Open task: P10.5.
+- **R-11.2 AC4**: `deployments/base-sepolia.json` is written only from verified values (address, tx hash, block, deployer address, compiler version and settings, dat... The requirement is cited by 4 test or check entries, none of which names this criterion.
+- **R-11.2 AC5**: A smoke test anchors a test hash on the deployed contract and reads it back. It is performed by the user through the app's wallet flow or a user-ru... The requirement is cited by 4 test or check entries, none of which names this criterion.
 - **R-11.2 AC7**: Source-code verification on a block explorer is a separate optional task (R-11.3). An explorer API key is NOT a prerequisite for deployment, transa... The requirement is cited by 4 test or check entries, none of which names this criterion.
 - **R-12.1 AC5**: When cloud access is unavailable (offline, project unreachable, capacity reached), the Dashboard states which, using cached data when present. The requirement is cited by 5 test or check entries, none of which names this criterion.
 - **R-13.7 AC7**: There is no recovery path for a lost email address. The documentation states this. Changing the account email is out of scope. The requirement is cited by 7 test or check entries, none of which names this criterion. Open task: P15.9, P15.14.
@@ -639,22 +639,22 @@ release.
 
 ### R-11.2
 
-| AC  | Criterion                                                                                                      | Status                 | Evidence                                                                                                                                                                                         | Notes           |
-| --- | -------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
-| AC1 | The agent never receives, stores, logs or commits a private key, mnemonic, keystore password or other deplo... | Recorded check         | doc: `docs/contract-deployment.md` › Provide the two configuration variables                                                                                                                     |                 |
-| AC2 | Deployment configuration reads the RPC URL and any key through Hardhat configuration variables, never from ... | Recorded check         | doc: `docs/contract-deployment.md` › Provide the two configuration variables                                                                                                                     |                 |
-| AC3 | After deployment, the user supplies the contract address and deployment transaction hash. Before anything i... | Tested                 | contract: `contracts/test/verifyDeployment.test.ts` › passes every check for a genuine deployment and reports the verified values<br>doc: `docs/contract-deployment.md` › Read-only verification | open task P10.4 |
-| AC4 | `deployments/base-sepolia.json` is written only from verified values (address, tx hash, block, deployer add... | Requirement level only |                                                                                                                                                                                                  | open task P10.4 |
-| AC5 | A smoke test anchors a test hash on the deployed contract and reads it back. It is performed by the user th... | Requirement level only |                                                                                                                                                                                                  | open task P10.5 |
-| AC6 | Until AC3 to AC5 are complete, the UI and README MUST NOT describe anchoring as live. The app shows "Proven... | Tested                 | unit: `src/app/protected/provenance/AnchorControls.test.tsx` › is disabled with a reason when the contract is not configured                                                                     | open task P10.7 |
-| AC7 | Source-code verification on a block explorer is a separate optional task (R-11.3). An explorer API key is N... | Requirement level only |                                                                                                                                                                                                  |                 |
+| AC  | Criterion                                                                                                      | Status                 | Evidence                                                                                                                                                                                         | Notes |
+| --- | -------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
+| AC1 | The agent never receives, stores, logs or commits a private key, mnemonic, keystore password or other deplo... | Recorded check         | doc: `docs/contract-deployment.md` › Provide the two configuration variables                                                                                                                     |       |
+| AC2 | Deployment configuration reads the RPC URL and any key through Hardhat configuration variables, never from ... | Recorded check         | doc: `docs/contract-deployment.md` › Provide the two configuration variables                                                                                                                     |       |
+| AC3 | After deployment, the user supplies the contract address and deployment transaction hash. Before anything i... | Tested                 | contract: `contracts/test/verifyDeployment.test.ts` › passes every check for a genuine deployment and reports the verified values<br>doc: `docs/contract-deployment.md` › Read-only verification |       |
+| AC4 | `deployments/base-sepolia.json` is written only from verified values (address, tx hash, block, deployer add... | Requirement level only |                                                                                                                                                                                                  |       |
+| AC5 | A smoke test anchors a test hash on the deployed contract and reads it back. It is performed by the user th... | Requirement level only |                                                                                                                                                                                                  |       |
+| AC6 | Until AC3 to AC5 are complete, the UI and README MUST NOT describe anchoring as live. The app shows "Proven... | Tested                 | unit: `src/app/protected/provenance/AnchorControls.test.tsx` › is disabled with a reason when the contract is not configured                                                                     |       |
+| AC7 | Source-code verification on a block explorer is a separate optional task (R-11.3). An explorer API key is N... | Requirement level only |                                                                                                                                                                                                  |       |
 
 ### R-11.3
 
-| AC  | Criterion                                                                                                      | Status | Evidence | Notes           |
-| --- | -------------------------------------------------------------------------------------------------------------- | ------ | -------- | --------------- |
-| AC1 | This task does not block R-9, R-10, or R-11.2.                                                                 | Gap    |          | open task P10.6 |
-| AC2 | Whether an API key is required is checked against current Hardhat verify plugin and explorer documentation ... | Gap    |          | open task P10.6 |
+| AC  | Criterion                                                                                                      | Status | Evidence | Notes |
+| --- | -------------------------------------------------------------------------------------------------------------- | ------ | -------- | ----- |
+| AC1 | This task does not block R-9, R-10, or R-11.2.                                                                 | Gap    |          |       |
+| AC2 | Whether an API key is required is checked against current Hardhat verify plugin and explorer documentation ... | Gap    |          |       |
 
 ### R-12.1
 
