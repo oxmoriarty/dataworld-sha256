@@ -62,7 +62,7 @@ describe('pushing a world', () => {
     const input = bigWorld(520, 0);
     value(await d.repositories.worlds.createWorld(input));
     const summary = await d.runner.run();
-    expect(summary).toEqual({ status: 'finished', done: 6, stopped: 0 });
+    expect(summary).toMatchObject({ status: 'finished', done: 6, stopped: 0 });
     expect(await outbox(d)).toHaveLength(0);
     expectSameWorld(value(await d.cloud.repositories.worlds.getWorld(W1)), input);
     const sizes = backend.calls
@@ -220,7 +220,7 @@ describe('who an operation belongs to', () => {
       createdAt: 1,
     });
     const summary = await d.runner.run();
-    expect(summary).toEqual({ status: 'finished', done: 0, stopped: 1 });
+    expect(summary).toMatchObject({ status: 'finished', done: 0, stopped: 1 });
     expect(backend.calls).toHaveLength(0);
     const [left] = await outbox(d);
     expect(left).toMatchObject({ state: 'quarantined', lastError: 'user_mismatch' });
@@ -324,6 +324,9 @@ describe('connection and failures', () => {
     const left = await outbox(d);
     expect(left[0]).toMatchObject({ kind: 'world.upload_entities', state: 'queued', attempts: 1 });
     expect(backend.rows('entities')).toHaveLength(520);
+    // The operation waits for its backoff; the user asking to sync again ends the wait.
+    expect((await d.runner.run()).status).toBe('finished');
+    await d.runner.retryNow();
     expect((await d.runner.run()).status).toBe('finished');
     expect(backend.rows('entities')).toHaveLength(520);
     expect(backend.rows('worlds')[0]).toMatchObject({ import_status: 'complete' });

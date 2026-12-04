@@ -18,6 +18,7 @@ import type {
 import type { Result } from '../../core/result';
 import type { RepositorySet } from '../repositories';
 import type { StoredFileKind } from '../storage/types';
+import type { FailureProbe } from './failure';
 import type {
   OperationState,
   OutboxOperation,
@@ -33,6 +34,11 @@ export interface OutboxUpdate {
   readonly attempts?: number;
   readonly nextAttemptAt?: number;
   readonly lastError?: string | null;
+  /** Used when a revision conflict is settled: the operation is sent against the cloud's revision. */
+  readonly baseRevision?: number;
+  /** An event operation whose world was deleted loses the world (the cloud sets it to null). */
+  readonly worldId?: string | null;
+  readonly payload?: unknown;
 }
 
 /** The runner's view of one user's outbox. */
@@ -69,6 +75,19 @@ export interface LocalSyncStore {
    * local moves are still queued), in which case the local layout is left alone.
    */
   settleLayout(layout: StoredLayout, hasMorePending: boolean): Promise<void>;
+  /** Gives up local changes (design 5.5 "discard"). Never touches the outbox and never the cloud. */
+  discardLocal(items: readonly DiscardItem[]): Promise<void>;
+}
+
+/**
+ * A local change the user gave up. `subject` is a registry subject (`world:<id>`, `layout:<worldId>`,
+ * `scenario:<id>`, `result:<id>`, `report:<id>`, `event:<id>`, `tx:<id>`, `verification:<id>`).
+ * `remove` is for a record the cloud never had (it is deleted here, with what hangs on it). Without
+ * it the record is only marked as the cloud's, so the next pull replaces it by the cloud version.
+ */
+export interface DiscardItem {
+  readonly subject: string;
+  readonly remove: boolean;
 }
 
 /** The cached stores whose records are confirmed one by one after a push. */
@@ -112,6 +131,19 @@ export interface CloudPush {
   readonly repositories: RepositorySet;
   readonly uploads: WorldUploads;
   readonly files: FileOps;
+  /**
+   * The classification of the failures of the calls made through this push (not the app's own
+   * reads). Without one, a failed call that is not final is taken as "cloud unavailable".
+   */
+  readonly failures?: FailureProbe;
+  /**
+   * Deletes the account's `uploading` worlds older than 24 hours that this device does not need
+   * (design 5.5). Returns the ids removed.
+   */
+  readonly removeStaleUploads?: (options: {
+    readonly now: number;
+    readonly hasPendingWork: (worldId: string) => boolean | Promise<boolean>;
+  }) => Promise<Result<readonly string[]>>;
 }
 
 /** What a pull needs to know about a world already on the device. */

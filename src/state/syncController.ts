@@ -16,6 +16,7 @@ import type { CloudPush, LocalSyncStore } from '../services/sync/ports';
 import { createSyncRunner, type SyncRunner } from '../services/sync/runner';
 import { countQueue, locationOfDeviceWorld } from '../services/sync/status';
 import { worldsDeletedInCloud } from '../services/sync/deletedInCloud';
+import { removeAbandonedUploads } from '../services/sync/abandonedUploads';
 import { syncActions, type SyncState } from './sync';
 import type { Store } from './store';
 import { worldActions, type WorldListItem, type WorldState } from './world';
@@ -41,8 +42,14 @@ export interface SyncControllerOptions {
 }
 
 export interface SyncController {
-  /** Pushes, then pulls. Resolves true when both finished without a problem. */
+  /**
+   * Pushes, then pulls. Resolves true when both finished without a problem. This is the user's
+   * request ("Sync now"): operations waiting for a backoff or a capacity retry are tried now.
+   */
   syncNow: () => Promise<boolean>;
+  /** Stops pushing and pulling until `resume` (for "Delete all my data"). Waits for nothing. */
+  pause: () => void;
+  resume: () => void;
   /** A local write happened: update the counts now and push shortly. */
   changed: () => void;
   /** Reads the queue and the device's worlds into the stores. */
@@ -61,7 +68,10 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
   let runner: SyncRunner | null = null;
   let active: Promise<boolean> | null = null;
   let again = false;
+  let paused = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /** Fires when the earliest waiting operation (backoff, capacity retry) may be tried again. */
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   const live = (): boolean => !stopped && options.sessionUserId() === options.userId;
 
@@ -109,7 +119,20 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
     worldActions.syncDeviceWorlds(world, items);
   }
 
-  async function run(): Promise<boolean> {
+  function scheduleRetry(at: number | null): void {
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = null;
+    if (at === null || !live() || paused) return;
+    retryTimer = setTimeout(
+      () => {
+        retryTimer = null;
+        void trigger(false);
+      },
+      Math.max(0, at - now()),
+    );
+  }
+
+  async function run(manual: boolean): Promise<boolean> {
     if (!live()) return false;
     syncActions.setStatus(sync, 'syncing');
     let local = await options.getLocal(false);
@@ -145,10 +168,16 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
     });
     let ok = false;
     try {
+      if (manual) await runner.retryNow();
       const pushed = await runner.run();
+      scheduleRetry(pushed.nextAttemptAt);
       if (pushed.status === 'finished') {
+        syncActions.setHold(sync, null);
         const pulled = await pullOnce({ local, cloud: options.push, now });
         ok = pulled.status === 'complete' && pushed.stopped === 0;
+        if (pulled.status === 'complete') {
+          await removeAbandonedUploads({ local, cloud: options.push, now });
+        }
         if (live()) {
           syncActions.setStatus(
             sync,
@@ -164,6 +193,10 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
               ? 'idle'
               : 'offline',
         );
+        syncActions.setHold(
+          sync,
+          pushed.status === 'retrying' || pushed.status === 'auth_required' ? pushed.status : null,
+        );
       }
     } catch {
       if (live()) syncActions.setStatus(sync, isOnline() ? 'cloud_unavailable' : 'offline');
@@ -172,29 +205,32 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
     return ok;
   }
 
-  function syncNow(): Promise<boolean> {
-    if (stopped) return Promise.resolve(false);
+  /** `manual`: the user asked, or the browser came back online, so waits end now. */
+  function trigger(manual: boolean): Promise<boolean> {
+    if (stopped || paused) return Promise.resolve(false);
     if (active) {
       // A change arrived during a run: run once more when it ends.
       again = true;
       return active;
     }
-    active = run().finally(() => {
+    active = run(manual).finally(() => {
       active = null;
       if (again && live()) {
         again = false;
-        void syncNow();
+        void trigger(false);
       }
       again = false;
     });
     return active;
   }
 
+  const syncNow = (): Promise<boolean> => trigger(true);
+
   const target = globalThis as Partial<
     Pick<typeof globalThis, 'addEventListener' | 'removeEventListener'>
   >;
   const onOnline = (): void => {
-    void syncNow();
+    void trigger(true);
   };
 
   return {
@@ -210,17 +246,27 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
-        void syncNow();
+        void trigger(false);
       }, options.debounceMs ?? DEFAULT_DEBOUNCE_MS);
     },
     start(startOptions) {
       target.addEventListener?.('online', onOnline);
       void refresh().then(() => (startOptions?.initialSync === false ? false : syncNow()));
     },
+    pause() {
+      paused = true;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      scheduleRetry(null);
+    },
+    resume() {
+      paused = false;
+    },
     stop() {
       stopped = true;
       if (timer) clearTimeout(timer);
       timer = null;
+      scheduleRetry(null);
       target.removeEventListener?.('online', onOnline);
     },
   };

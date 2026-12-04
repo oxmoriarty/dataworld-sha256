@@ -3,6 +3,13 @@ import { createStore, type Store } from './store';
 export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'cloud_unavailable';
 
 /**
+ * Why the outbox is waiting although the cloud is reachable (design 5.5): `retrying` (a temporary
+ * error, the operation is tried again after a delay) or `auth_required` (the cloud refused the
+ * session; the queue is paused until the same user signs in again). Null when nothing waits.
+ */
+export type SyncHold = 'retrying' | 'auth_required' | null;
+
+/**
  * The minimal sync state the UI needs to be truthful (design 5.12 stage 3). The full status
  * display and the diagnostics panel come with P17.8.
  */
@@ -16,6 +23,7 @@ export interface SyncState {
   readonly lastSyncedAt: number | null;
   /** Worlds deleted in the cloud that still have held operations on this device. */
   readonly deletedInCloud: readonly string[];
+  readonly hold: SyncHold;
 }
 
 export function createSyncStore(): Store<SyncState> {
@@ -25,12 +33,16 @@ export function createSyncStore(): Store<SyncState> {
     attentionOperations: 0,
     lastSyncedAt: null,
     deletedInCloud: [],
+    hold: null,
   });
 }
 
 export const syncActions = {
   setStatus: (store: Store<SyncState>, status: SyncStatus): void => {
     store.setState((s) => ({ ...s, status }));
+  },
+  setHold: (store: Store<SyncState>, hold: SyncHold): void => {
+    store.setState((s) => ({ ...s, hold }));
   },
   setPendingOperations: (store: Store<SyncState>, pendingOperations: number): void => {
     store.setState((s) => ({ ...s, pendingOperations }));

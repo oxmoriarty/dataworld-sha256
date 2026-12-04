@@ -12,6 +12,7 @@ import type { CloudStorage } from './cloudStorage';
 import type { CloudErrorClassification } from './classifyCloudError';
 import { createCloudFiles, createCloudRepositories, createCloudUploads } from './cloudRepositories';
 import { createFileOps } from './cloudFileOps';
+import { createFailureProbe } from '../../services/sync/failure';
 
 export interface CloudBackendOptions {
   readonly client: CloudClient;
@@ -45,7 +46,27 @@ export function createCloudBackend(options: CloudBackendOptions): CloudBackend {
           : {}),
       };
       const repositories = createCloudRepositories({ ...shared, keccak256: options.keccak256 });
-      const uploads = createCloudUploads({ ...shared, keccak256: options.keccak256 });
+      // The outbox pushes through its own instances, so the classification it reads is that of
+      // its own calls and never of a read the app makes at the same time.
+      const failures = createFailureProbe();
+      const pushShared = {
+        ...shared,
+        onCloudError: (c: CloudErrorClassification) => {
+          failures.report(c);
+          for (const hook of hooks) hook(c);
+        },
+      };
+      const pushRepositories = createCloudRepositories({
+        ...pushShared,
+        keccak256: options.keccak256,
+      });
+      const uploads = createCloudUploads({ ...pushShared, keccak256: options.keccak256 });
+      const pushFileOptions = {
+        ...pushShared,
+        storage: options.storage,
+        ...(options.sha256 ? { sha256: options.sha256 } : {}),
+        ...(options.newId ? { newId: options.newId } : {}),
+      };
       const fileOptions = {
         ...shared,
         storage: options.storage,
@@ -55,7 +76,13 @@ export function createCloudBackend(options: CloudBackendOptions): CloudBackend {
       const files = createCloudFiles(fileOptions);
       return {
         repositories,
-        push: { repositories, uploads, files: createFileOps(fileOptions) },
+        push: {
+          repositories: pushRepositories,
+          uploads,
+          files: createFileOps(pushFileOptions),
+          failures,
+          removeStaleUploads: (o) => pushRepositories.worlds.removeStaleUploads(o),
+        },
         services: {
           worlds: repositories.worlds,
           provenance: repositories.provenance,

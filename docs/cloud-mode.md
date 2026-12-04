@@ -20,9 +20,32 @@ Supabase.
   after a local change, and on "Sync now" in the header. Each operation is idempotent and goes through
   the cloud repositories and the upload steps in `src/adapters/cloud` (`cloudWorldUploads.ts`,
   `cloudFileOps.ts`). An operation whose `userId` is not the session user is quarantined, never run.
-  An unreachable cloud leaves the operation queued. Any other failure marks the operation `failed`,
-  keeps it, and holds back only the operations that depend on it. Retry, backoff, the capacity and
-  auth states and the conflict dialogs are later stages (P17.11 onward).
+  A failed call is classified (`src/services/sync/failure.ts`, `classifyCloudError`; design 5.5):
+  - Offline, an outage and a paused project (`cloud_unavailable`) and temporary errors (429, other
+    5xx) leave the operation queued and wait with a backoff of 1 s, 2 s, 4 s and so on up to 5
+    minutes, with jitter. "Sync now" or the browser coming back online ends the wait. These never
+    end the session and never touch the data on the device. An unrecognised error is retried three
+    times, then the operation is `failed`.
+  - A refused session (401, expired token) pauses the outbox. The operations stay queued and the
+    same user's next sign-in resumes them.
+  - A full or restricted project blocks the operation (`blocked`, reason `capacity`). It is tried
+    again every 15 minutes while the app is open, on request, and as soon as another write goes
+    through. A world blocked this way is never removed for staleness.
+  - A request that the platform keeps refusing as too large is split in halves down to 25 rows; if
+    even that is refused the operation is `failed` (`request_too_large`).
+  - Everything else (refused by policy, constraint violation, invalid data) is `failed` with a
+    fixed reason. A handler that throws is a failed try, not a stuck operation.
+  - A `failed`, `blocked` or `quarantined` operation holds back only the operations that depend on
+    it (the same record, or a record it needs created first; a layout does not wait for a
+    rename). The user can retry it or discard it after the list of what is lost
+    (`src/services/sync/resolution.ts`, `ProtectedStores.outbox`). A discarded record that the
+    cloud never had is removed from the device, one it has goes back to its cloud version at the
+    next pull. A world deletion removes the operations of that world that are still queued
+    instead of waiting for them. Conflicts on a world name or a scenario are P17.13, layout
+    conflicts P17.14.
+  - A corrupt record is quarantined and listed; it does not block other operations.
+  - On each sync that ends in a complete pull, an `uploading` world older than 24 hours is removed
+    by its owner only if this account has no copy of it and no operation for it.
 - **A pull follows the push.** `src/services/sync/pull.ts` lists the cloud's worlds, stores new and
   changed ones, downloads a world's entities and relationships once (the dataset hash is checked),
   merges scenarios, layouts and provenance records, and never replaces a record that has queued
@@ -40,7 +63,8 @@ Supabase.
   offline, cloud unavailable, needs attention, or "Sync: synced" after a complete pull with an empty
   queue.
 - **Exceptions that need a connection.** Deleting a saved report (there is no queued report
-  deletion in the closed operation set), keeping original CSV files and deleting a world that has
+  deletion in the closed operation set: offline, a report the cloud already holds is refused with
+  "unavailable", and a report whose insert is still queued is simply dropped), keeping original CSV files and deleting a world that has
   kept files (Storage), "Delete all my data" and "Check stored files". Each one reaches the cloud
   directly.
 - **The sample stays in this session.** The bundled sample loads into an in-memory set

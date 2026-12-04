@@ -141,6 +141,7 @@ describe('sync store', () => {
       attentionOperations: 0,
       lastSyncedAt: null,
       deletedInCloud: [],
+      hold: null,
     });
     syncActions.setStatus(store, 'offline');
     syncActions.setPendingOperations(store, 3);
@@ -157,6 +158,9 @@ describe('sync store', () => {
       attentionOperations: 2,
       lastSyncedAt: 5,
       deletedInCloud: ['w'],
+      hold: null,
     });
+    syncActions.setHold(store, 'auth_required');
+    expect(store.getState().hold).toBe('auth_required');
   });
 });

@@ -71,6 +71,27 @@ export function createLocalCache(db: IDBPDatabase): LocalCacheStore {
     await tx.objectStore(STORE.scenarios).delete(scenarioId);
   }
 
+  /** Whether a result or report of the scenario was saved here and not confirmed yet. */
+  async function hasUnsentChildren(
+    tx: Tx,
+    scenarioId: string,
+    worldId: string,
+    pending: ReadonlySet<string>,
+  ): Promise<boolean> {
+    const results = (await tx
+      .objectStore(STORE.scenarioResults)
+      .index('byWorld')
+      .getAll(worldId)) as Rec[];
+    const mine = results.filter((r) => r.scenarioId === scenarioId);
+    if (mine.some((r) => !isClean(r) || pending.has(`result:${r.id as string}`))) return true;
+    const ids = new Set(mine.map((r) => r.id));
+    const reports = (await tx.objectStore(STORE.reports).index('byWorld').getAll(worldId)) as Rec[];
+    return reports.some(
+      (r) =>
+        ids.has(r.scenarioResultId) && (!isClean(r) || pending.has(`report:${r.id as string}`)),
+    );
+  }
+
   return {
     async worldStates() {
       const tx = db.transaction([STORE.worlds, STORE.entities, STORE.relationships], 'readonly');
@@ -167,9 +188,10 @@ export function createLocalCache(db: IDBPDatabase): LocalCacheStore {
           seen.add(s.id);
           if (pending.has(`scenario:${s.id}`)) continue;
           const current = byId.get(s.id);
-          if (current && isClean(current) && deepEqual(stripMeta(current), s)) {
-            continue;
-          }
+          // A record with local changes is never replaced, whether or not it was in `pending`
+          // when the pull started: an edit made during the pull must not be overwritten.
+          if (current && !isClean(current)) continue;
+          if (current && deepEqual(stripMeta(current), s)) continue;
           const seq = current ? (current.seq as number) : await nextSeq(tx, 'scenarios');
           await store.put({ ...s, seq, ...CLEAN });
           written += 1;
@@ -177,6 +199,9 @@ export function createLocalCache(db: IDBPDatabase): LocalCacheStore {
         for (const current of local) {
           const id = current.id as string;
           if (seen.has(id) || !isClean(current) || pending.has(`scenario:${id}`)) continue;
+          // Results and reports with changes that were not sent yet are kept, with their scenario:
+          // removing them would lose work whose operations are still queued.
+          if (await hasUnsentChildren(tx, id, worldId, pending)) continue;
           await removeScenarioRows(tx, id, worldId);
           removed += 1;
         }
@@ -195,7 +220,9 @@ export function createLocalCache(db: IDBPDatabase): LocalCacheStore {
       ) {
         const store = tx.objectStore(STORE.layouts);
         const current = (await store.get(layout.worldId)) as Rec | undefined;
-        if (!current || !isClean(current) || !deepEqual(stripMeta(current), layout)) {
+        // A layout with local moves is never replaced, even when the move was made after the
+        // pull listed the pending operations.
+        if (!current || (isClean(current) && !deepEqual(stripMeta(current), layout))) {
           await store.put({ ...layout, ...CLEAN });
           changed = true;
         }

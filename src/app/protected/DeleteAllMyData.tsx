@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { deleteAllMyData } from '../../services/storage/deleteAllData';
+import { settleDeviceAfterDeletion } from '../../services/storage/deviceAfterDeletion';
 import {
   ACCOUNT_UNAFFECTED,
   DELETE_ALL_ACCOUNT_NOTE,
@@ -58,6 +59,8 @@ export function DeleteAllMyData({
     try {
       // Finish any push that is under way first, so nothing is sent again after the deletion.
       await stores.syncNow?.();
+      // From here nothing is pushed or pulled until this run ends.
+      stores.outbox?.pause();
       const report = await deleteAllMyData({
         files: cloud.userFiles,
         listWorldIds: cloud.listAllWorldIds,
@@ -72,15 +75,19 @@ export function DeleteAllMyData({
       const changedNow =
         report.worlds.deleted + report.events.deleted + report.backups.deleted > 0 ||
         report.objectsRemoved > 0;
-      if (changedNow && stores.deviceSync) {
-        // The device holds copies and queued changes of the data that was just deleted. Left
-        // alone, the next sync would send them again.
-        const cleared = await localData.purge(stores.userId);
-        summaryLines.push(
-          cleared.ok
-            ? 'The copies saved on this device were removed too.'
-            : 'The copies saved on this device were not removed. Use Clear local data in Account, or the next sync would send them again.',
+      if (stores.deviceSync) {
+        // The device holds copies and queued changes of the data that was just deleted. Whatever
+        // the cloud answered, nothing queued may be sent again (design 5.5, R-19.6).
+        const settled = await settleDeviceAfterDeletion(
+          { complete: report.complete, changedNow },
+          {
+            clearQueue: async () => {
+              await stores.outbox?.clearQueue();
+            },
+            purge: () => localData.purge(stores.userId),
+          },
         );
+        summaryLines.push(settled.line);
       }
       setLines(summaryLines);
       setAsking(false);
@@ -96,12 +103,15 @@ export function DeleteAllMyData({
         onDeleted();
       }
     } catch {
+      // The run stopped half way: what waits in the queue must not be sent after this.
+      await stores.outbox?.clearQueue().catch(() => undefined);
       setLines([
         'Deleting stopped early. Some data may remain. Run Delete all my data again to retry.',
         ACCOUNT_UNAFFECTED,
       ]);
       setAsking(false);
     } finally {
+      stores.outbox?.resume();
       running.current = false;
       setBusy(false);
     }

@@ -15,6 +15,7 @@ import { createReportRepository, createScenarioResultRepository } from './cloudR
 import { createWorldRepository, type CloudWorldRepository } from './cloudWorldRepository';
 import { createWorldUploads } from './cloudWorldUploads';
 import { createFileOps } from './cloudFileOps';
+import { createFailureProbe } from '../../services/sync/failure';
 import type { CloudPush, WorldUploads } from '../../services/sync/ports';
 import { createSourceFileStore } from './cloudSourceFileStore';
 import { createUserFilesCleanup } from './cloudUserFiles';
@@ -54,10 +55,21 @@ export function createCloudUploads(options: CloudRepositoryOptions): WorldUpload
 export function createCloudPush(options: CloudFilesOptions & CloudRepositoryOptions): CloudPush & {
   readonly repositories: CloudRepositorySet;
 } {
+  const failures = createFailureProbe();
+  const shared = {
+    ...options,
+    onCloudError: (c: Parameters<NonNullable<CloudRepositoryOptions['onCloudError']>>[0]) => {
+      failures.report(c);
+      options.onCloudError?.(c);
+    },
+  };
+  const repositories = createCloudRepositories(shared);
   return {
-    repositories: createCloudRepositories(options),
-    uploads: createCloudUploads(options),
-    files: createFileOps(options),
+    repositories,
+    uploads: createCloudUploads(shared),
+    files: createFileOps(shared),
+    failures,
+    removeStaleUploads: (o) => repositories.worlds.removeStaleUploads(o),
   };
 }
 

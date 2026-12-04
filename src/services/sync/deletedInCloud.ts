@@ -5,6 +5,7 @@
  * held operations from this device. Nothing here touches the cloud.
  */
 import type { LocalSyncStore } from './ports';
+import { dependenciesOf, malformed } from './registry';
 
 /** Worlds that have operations held because the cloud no longer has them. */
 export async function worldsDeletedInCloud(local: LocalSyncStore): Promise<readonly string[]> {
@@ -17,10 +18,32 @@ export async function worldsDeletedInCloud(local: LocalSyncStore): Promise<reado
   return [...ids];
 }
 
-/** Removes the world from this device with every operation held for it. */
+/**
+ * Removes the world from this device with every operation held for it. Provenance records of the
+ * world that never reached the cloud go too, with their transactions and checks (`tx.insert` and
+ * `verification.insert` carry no world id, so they are found through the event they hang on).
+ */
 export async function discardDeletedWorld(local: LocalSyncStore, worldId: string): Promise<void> {
-  for (const op of await local.outbox.list()) {
-    if (op.worldId === worldId) await local.outbox.remove(op.seq);
+  const ops = await local.outbox.list();
+  const unsentEvents = new Set(
+    ops.flatMap((op) => {
+      const event = (op.payload as { event?: { id?: unknown } } | null)?.event;
+      return op.kind === 'event.insert' && op.worldId === worldId && typeof event?.id === 'string'
+        ? [event.id]
+        : [];
+    }),
+  );
+  for (const op of ops) {
+    const hangsOnUnsentEvent =
+      malformed(op) === null &&
+      [...unsentEvents].some((id) => {
+        const deps = dependenciesOf(op);
+        return deps.subject === `event:${id}` || deps.requires.includes(`event:${id}`);
+      });
+    if (op.worldId === worldId || hangsOnUnsentEvent) await local.outbox.remove(op.seq);
   }
+  await local.discardLocal(
+    [...unsentEvents].map((id) => ({ subject: `event:${id}`, remove: true })),
+  );
   await local.cache.removeWorld(worldId);
 }

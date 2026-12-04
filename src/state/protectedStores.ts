@@ -7,6 +7,15 @@ import type { LocalDataService } from '../services/localData';
 import type { LocalSyncStore } from '../services/sync/ports';
 import { withChangeNotice } from '../services/sync/changeNotice';
 import { discardDeletedWorld } from '../services/sync/deletedInCloud';
+import {
+  discardOperation,
+  listIssues,
+  planDiscard,
+  retryAll,
+  retryOperation,
+  type DiscardPlan,
+  type OperationIssue,
+} from '../services/sync/resolution';
 import type { RepositorySet } from '../services/repositories';
 import { createCapacityStore, capacityActions, type CapacityState } from './capacity';
 import { createProvenanceStore } from './provenance';
@@ -26,6 +35,29 @@ import { createWorldStore, worldActions } from './world';
  * this device, never sent) or `session` (memory only, lost on logout or reload).
  */
 export type ProvenanceStorage = 'cloud' | 'device-sync' | 'device' | 'session';
+
+/**
+ * What the user can do about the outbox (design 5.5, R-17.5 AC2). Only with device sync. Every call
+ * reads the device's own outbox; nothing here sends anything by itself except `retry*`, which
+ * queues the operation again and starts a sync.
+ */
+export interface OutboxActions {
+  /** Operations that need the user (failed, blocked, quarantined) and how many wait behind each. */
+  readonly issues: () => Promise<readonly OperationIssue[]>;
+  /** Retries one operation. Resolves false when it cannot be retried. */
+  readonly retry: (seq: number) => Promise<boolean>;
+  /** Retries every failed or capacity-blocked operation. Resolves how many were queued again. */
+  readonly retryAll: () => Promise<number>;
+  /** What discarding the operation would remove, to show before the user confirms. */
+  readonly planDiscard: (seq: number) => Promise<DiscardPlan | null>;
+  /** Removes the operation and what depends on it, after the user confirmed `planDiscard`. */
+  readonly discard: (seq: number) => Promise<void>;
+  /** Stops pushing and pulling until `resume` ("Delete all my data"). */
+  readonly pause: () => void;
+  readonly resume: () => void;
+  /** Removes every queued operation without touching the data (the user asked to delete it all). */
+  readonly clearQueue: () => Promise<void>;
+}
 
 /** Stores that exist only while a user is signed in. */
 export interface ProtectedStores {
@@ -56,6 +88,8 @@ export interface ProtectedStores {
    * it (design 5.4). `null` without device sync.
    */
   readonly discardDeletedWorld: ((worldId: string) => Promise<void>) | null;
+  /** Retry, discard and the like for operations that need attention. `null` without device sync. */
+  readonly outbox: OutboxActions | null;
   /** Whether the shared platform refused a write as full or restricted (R-14.7). Inert without a cloud backend (unit tests). */
   readonly capacity: Store<CapacityState>;
   readonly world: ReturnType<typeof createWorldStore>;
@@ -77,6 +111,7 @@ export function createProtectedStores(
     readonly reloadCloudWorlds?: () => Promise<boolean>;
     readonly syncNow?: () => Promise<boolean>;
     readonly discardDeletedWorld?: (worldId: string) => Promise<void>;
+    readonly outbox?: OutboxActions;
     readonly sync?: ReturnType<typeof createSyncStore>;
     readonly capacity?: Store<CapacityState>;
     readonly provenanceStorage?: ProvenanceStorage;
@@ -111,6 +146,7 @@ export function createProtectedStores(
     syncNow,
     deviceSync: extras.syncNow !== undefined,
     discardDeletedWorld: extras.discardDeletedWorld ?? null,
+    outbox: extras.outbox ?? null,
     capacity,
     world,
     scenario,
@@ -275,6 +311,46 @@ export function createSyncedStores(
         const local = await getLocal(false);
         if (local) await discardDeletedWorld(local, worldId);
         await controller?.refresh();
+      },
+      outbox: {
+        async issues() {
+          const local = await getLocal(false);
+          return local ? listIssues(local) : [];
+        },
+        async retry(seq) {
+          const local = await getLocal(false);
+          const done = local ? await retryOperation(local, seq) : false;
+          if (done) void controller?.syncNow();
+          return done;
+        },
+        async retryAll() {
+          const local = await getLocal(false);
+          const count = local ? await retryAll(local) : 0;
+          if (count > 0) void controller?.syncNow();
+          return count;
+        },
+        async planDiscard(seq) {
+          const local = await getLocal(false);
+          return local ? planDiscard(local, seq) : null;
+        },
+        async discard(seq) {
+          const local = await getLocal(false);
+          if (local) await discardOperation(local, seq);
+          await controller?.refresh();
+          void controller?.syncNow();
+        },
+        pause: () => {
+          controller?.pause();
+        },
+        resume: () => {
+          controller?.resume();
+        },
+        async clearQueue() {
+          const local = await getLocal(false);
+          if (!local) return;
+          for (const op of await local.outbox.list()) await local.outbox.remove(op.seq);
+          await controller?.refresh();
+        },
       },
       capacity,
       provenanceStorage: 'device-sync',

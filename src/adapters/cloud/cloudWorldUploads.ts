@@ -41,13 +41,17 @@ import { entityToRow, relationshipToRow, toRows } from './mappers';
 type ChildTable = 'entities' | 'relationships';
 
 export function createWorldUploads(ctx: Ctx): WorldUploads {
+  /**
+   * The chunk size that works at the moment. A request refused as too large halves it (floor 25
+   * rows); later chunks of this session start from the size that worked, not from 500 again.
+   */
+  const state = { size: WRITE_CHUNK };
   async function uploadRows(
     table: ChildTable,
     worldId: string,
     rows: readonly { readonly key: string }[],
     columns: readonly string[],
   ): Promise<Result<void>> {
-    const state = { size: WRITE_CHUNK };
     let at = 0;
     while (at < rows.length) {
       const batch = rows.slice(at, at + state.size);

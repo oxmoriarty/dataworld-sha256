@@ -225,23 +225,52 @@ export function dependenciesOf(op: OutboxOperation): Dependencies {
   };
 }
 
+/** Kinds that bring a subject into existence in the cloud. Later operations that need it wait for these only. */
+function creates(op: OutboxOperation): boolean {
+  switch (op.kind) {
+    case 'world.create':
+    case 'world.upload_entities':
+    case 'world.upload_relationships':
+    case 'world.complete':
+    case 'result.insert':
+    case 'report.insert':
+    case 'event.insert':
+    case 'file.reserve':
+    case 'backup.reserve':
+      return true;
+    case 'scenario.upsert':
+      return (op.payload as { mode?: unknown }).mode === 'create';
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether `op` has to wait for the earlier operation `other`: they act on the same subject, or
+ * `op` needs a subject that `other` brings into existence (a layout needs its world to exist, not
+ * to be renamed), or `op` deletes the world `other` belongs to. Both must be well formed.
+ */
+export function dependsOn(op: OutboxOperation, other: OutboxOperation): boolean {
+  const mine = dependenciesOf(op);
+  const theirs = dependenciesOf(other);
+  if (theirs.subject === mine.subject) return true;
+  if (mine.requires.includes(theirs.subject) && creates(other)) return true;
+  return op.kind === 'world.delete' && other.worldId !== null && other.worldId === op.worldId;
+}
+
 /**
  * The first earlier operation that `op` has to wait for, or null. A world deletion waits for every
- * earlier operation of its world, because it removes what they act on.
+ * earlier operation of its world, because it removes what they act on. A quarantined operation
+ * never holds anything back (R-17.5 AC6).
  */
 export function blockerOf(
   op: OutboxOperation,
   earlier: readonly OutboxOperation[],
 ): OutboxOperation | null {
   if (malformed(op) !== null) return null;
-  const mine = dependenciesOf(op);
   for (const other of earlier) {
-    if (other.seq >= op.seq || malformed(other) !== null) continue;
-    const theirs = dependenciesOf(other);
-    if (theirs.subject === mine.subject || mine.requires.includes(theirs.subject)) return other;
-    if (op.kind === 'world.delete' && other.worldId !== null && other.worldId === op.worldId) {
-      return other;
-    }
+    if (other.seq >= op.seq || other.state === 'quarantined' || malformed(other) !== null) continue;
+    if (dependsOn(op, other)) return other;
   }
   return null;
 }
