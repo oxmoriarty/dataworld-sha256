@@ -27,6 +27,16 @@ export const CONNECTIVITY_ONLY = {
     needs: 'Keeping the original files',
   },
   keptFiles: { label: 'Delete kept file', needs: 'Deleting a kept file' },
+  saveCloudBackup: {
+    label: 'Save backup to my account',
+    needs: 'Saving a backup to your account',
+  },
+  cloudBackupList: { label: 'Refresh cloud backups', needs: 'Reading your cloud backups' },
+  cloudBackupDownload: {
+    label: 'Download or restore a cloud backup',
+    needs: 'Downloading a backup from your account',
+  },
+  cloudBackupDelete: { label: 'Delete cloud backup', needs: 'Deleting a backup from your account' },
   checkStoredFiles: { label: 'Check stored files', needs: 'Checking and cleaning up stored files' },
   deleteAllMyData: { label: 'Delete all my data', needs: 'Deleting your data in the cloud' },
   anchorSubmit: { label: 'Submit to Base Sepolia', needs: 'Submitting to Base Sepolia' },

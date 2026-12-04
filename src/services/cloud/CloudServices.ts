@@ -6,7 +6,7 @@
 import type { ProvenanceRepository, WorldRepository } from '../repositories';
 import type { StoredFilesChecker } from '../storage/reconciliation';
 import type { Result } from '../../core/result';
-import type { SourceFileStore, UserFilesCleanup } from '../storage/types';
+import type { BackupStore, SourceFileStore, UserFilesCleanup } from '../storage/types';
 import type { NoticeSource } from './notices';
 
 export interface CloudServices {
@@ -19,6 +19,8 @@ export interface CloudServices {
   readonly provenance: ProvenanceRepository;
   /** Optional original CSV retention (P16.11). */
   readonly sourceFiles: SourceFileStore;
+  /** Optional cloud backups (P18.5). */
+  readonly backups: BackupStore;
   /** "Check stored files" (P16.11). */
   readonly storedFiles: StoredFilesChecker;
   /** Removal of all the user's stored files and backup rows, for "Delete all my data" (P16.14). */

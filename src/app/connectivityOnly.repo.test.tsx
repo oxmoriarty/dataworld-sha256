@@ -21,6 +21,7 @@ import {
   ProtectedStoresProvider,
   sessionActions,
   SessionStoreProvider,
+  summarizeWorld,
   useProtectedStores,
   worldActions,
   type ProtectedStores,
@@ -32,6 +33,7 @@ import {
   FIXTURE_SALT,
 } from '../testing/eventFixtures';
 import { TEST_USER, createFakeCloudBackend } from '../testing/fakeCloud';
+import { seedWorld } from '../testing/backupSeed';
 import { createSyncedApp } from '../testing/syncedApp';
 import { ACCOUNT, CONTRACT, TX_HASH, fakeChain } from '../testing/wallet/fakeAnchorChain';
 import { MockProvider } from '../testing/wallet/mockProvider';
@@ -49,6 +51,7 @@ import { AnchorEnvironmentContext } from './protected/provenance/anchorEnvironme
 import ProvenanceView from './protected/Provenance';
 import { DeleteAllMyData } from './protected/DeleteAllMyData';
 import { ImportFlow } from './protected/import/ImportFlow';
+import BackupView from './protected/Backup';
 import { KeptFiles } from './protected/KeptFiles';
 import { StoredFilesCheck } from './protected/StoredFilesCheck';
 import AccountView from './protected/Account';
@@ -145,6 +148,65 @@ function keptFilesStores(): ProtectedStores {
     capacity: createCapacityStore(),
     cloud: { sourceFiles: { list: () => Promise.resolve(ok([KEPT])), remove: vi.fn() } },
   } as unknown as ProtectedStores;
+}
+
+/**
+ * The Backup page for a world in the account, online, with `saved` backups already in the account.
+ * The cloud backup controls read the connection themselves, so each case only has to go offline.
+ */
+async function mountBackupPage(saved: number): Promise<void> {
+  const held: { stores: ProtectedStores | null } = { stores: null };
+  function Probe() {
+    const stores = useProtectedStores();
+    useEffect(() => {
+      held.stores = stores;
+    }, [stores]);
+    return null;
+  }
+  const cloud = createFakeCloudBackend().cloud;
+  render(
+    <SessionStoreProvider store={createSessionStore(sessionActions.authenticated(TEST_USER))}>
+      <ProtectedStoresProvider cloud={cloud}>
+        <ProtectedStoresGate>
+          <Probe />
+          <main>
+            <BackupView />
+          </main>
+        </ProtectedStoresGate>
+      </ProtectedStoresProvider>
+    </SessionStoreProvider>,
+  );
+  await waitFor(() => {
+    expect(held.stores?.cloud).toBeTruthy();
+  });
+  const stores = held.stores;
+  if (!stores?.cloud) throw new Error('no stores');
+  const seeded = await seedWorld(stores.repositories, {
+    worldId: crypto.randomUUID(),
+    idOf: () => crypto.randomUUID(),
+    ids: {
+      scenario: crypto.randomUUID(),
+      result: crypto.randomUUID(),
+      report: crypto.randomUUID(),
+    },
+  });
+  for (let i = 0; i < saved; i += 1) {
+    const r = await stores.cloud.backups.save({
+      worldId: seeded.world.id,
+      worldName: seeded.world.name,
+      bytes: new TextEncoder().encode('{"format":"dataworld.backup"}'),
+      gzip: false,
+    });
+    if (r.status !== 'stored') throw new Error('seed backup');
+  }
+  act(() => {
+    worldActions.addWorld(stores.world, summarizeWorld(seeded.world), 'cloud-synced');
+  });
+  await screen.findByTestId('counts');
+  if (saved > 0) {
+    await userEvent.setup().click(button('Refresh cloud backups'));
+    await screen.findByTestId('cloud-backup');
+  } else await screen.findByTestId('cloud-backups-empty');
 }
 
 const ANCHOR_EVENT_ID = '11111111-1111-4111-8111-111111111111';
@@ -385,6 +447,46 @@ const CASES: Record<ConnectivityControlId, () => void | Promise<void>> = {
     expectBlocked(confirm, 'keptFiles');
     expectBlocked(button('Delete kept file entities.csv'), 'keptFiles');
   },
+  async saveCloudBackup() {
+    await mountBackupPage(0);
+    const save = button('Save backup to my account');
+    await waitFor(() => {
+      expect(save.disabled).toBe(false);
+    });
+    setOnline(false);
+    expectBlocked(save, 'saveCloudBackup');
+    // The local download never needs the service.
+    expect(button('Download backup').disabled).toBe(false);
+  },
+  async cloudBackupList() {
+    await mountBackupPage(1);
+    setOnline(false);
+    expectBlocked(button('Refresh cloud backups'), 'cloudBackupList');
+  },
+  async cloudBackupDownload() {
+    await mountBackupPage(1);
+    setOnline(false);
+    const download = screen.getByRole<HTMLButtonElement>('button', {
+      name: /^Download cloud backup/,
+    });
+    const restore = screen.getByRole<HTMLButtonElement>('button', {
+      name: /^Restore from cloud backup/,
+    });
+    expectBlocked(download, 'cloudBackupDownload');
+    expectBlocked(restore, 'cloudBackupDownload');
+  },
+  async cloudBackupDelete() {
+    const user = userEvent.setup();
+    await mountBackupPage(1);
+    await user.click(screen.getByRole('button', { name: /^Delete cloud backup/ }));
+    const confirm = button('Confirm delete of cloud backup');
+    setOnline(false);
+    expectBlocked(confirm, 'cloudBackupDelete');
+    expectBlocked(
+      screen.getByRole<HTMLButtonElement>('button', { name: /^Delete cloud backup/ }),
+      'cloudBackupDelete',
+    );
+  },
   checkStoredFiles() {
     const checker: StoredFilesChecker = {
       check: vi.fn(),
@@ -537,8 +639,15 @@ describe('R-16.4 coverage', () => {
     'server-side logout and sign out of all devices': ['signOutAll'],
     'cloud synchronization': ['syncNow'],
     'cloud persistence': ['accountName', 'accountPassword', 'deleteAllMyData'],
-    'Storage uploads and downloads': ['keepOriginalCsv', 'keptFiles', 'checkStoredFiles'],
-    'backups saved to cloud': 'no control: backups are downloaded files in this version',
+    'Storage uploads and downloads': [
+      'keepOriginalCsv',
+      'keptFiles',
+      'checkStoredFiles',
+      'cloudBackupList',
+      'cloudBackupDownload',
+      'cloudBackupDelete',
+    ],
+    'backups saved to cloud': ['saveCloudBackup'],
     'wallet transactions': ['anchorSubmit'],
     'anchor recovery from chain logs': ['anchorRecover'],
     'wallet connection':

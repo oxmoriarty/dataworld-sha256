@@ -17,6 +17,7 @@ import { APP_VERSION } from '../../appVersion';
 import { buttonClass, secondaryButtonClass } from '../../public/FormField';
 import { downloadBytesFile } from '../../worlds/downloadFile';
 import { LocationBadge, SyntheticLabel } from '../../worlds/LocationBadge';
+import { SaveToAccount } from './SaveToAccount';
 import {
   BACKUP_LIMIT_NOTE,
   BACKUP_SALT_WARNING,
@@ -164,11 +165,13 @@ function ReadyExport({
   collected,
   fromMemory,
   onReload,
+  onSavedToAccount,
 }: {
   item: WorldListItem;
   collected: CollectedWorld;
   fromMemory: boolean;
   onReload: () => void;
+  onSavedToAccount: () => void;
 }) {
   const [drop, setDrop] = useState<ReadonlySet<string>>(() => new Set());
   const [compress, setCompress] = useState(false);
@@ -313,6 +316,14 @@ function ReadyExport({
               Read the world again
             </button>
           </div>
+          <SaveToAccount
+            worldId={item.summary.id}
+            worldName={item.summary.name}
+            location={item.location}
+            backup={prepared.backup}
+            compress={compress}
+            onSaved={onSavedToAccount}
+          />
         </>
       ) : null}
     </div>
@@ -320,7 +331,7 @@ function ReadyExport({
 }
 
 /** "Export a world": the world is read through the repositories wherever it lives (R-18.1). */
-export function ExportPanel() {
+export function ExportPanel({ onSavedToAccount }: { onSavedToAccount?: () => void } = {}) {
   const stores = useProtectedStores();
   const worlds = useStoreSelector(stores.world, (s) => s.worlds);
   const activeId = useStoreSelector(stores.world, (s) => s.activeWorldId);
@@ -369,19 +380,24 @@ export function ExportPanel() {
         onReload={() => {
           setReload((n) => n + 1);
         }}
+        onSavedToAccount={onSavedToAccount ?? noop}
       />
     </div>
   );
 }
 
+const noop = (): void => undefined;
+
 function ExportBody({
   item,
   reload,
   onReload,
+  onSavedToAccount,
 }: {
   item: WorldListItem;
   reload: number;
   onReload: () => void;
+  onSavedToAccount: () => void;
 }) {
   const load = useCollected(item, reload);
   if (load.status === 'loading') return <p role="status">Reading the world</p>;
@@ -398,6 +414,7 @@ function ExportBody({
       collected={load.collected}
       fromMemory={load.fromMemory}
       onReload={onReload}
+      onSavedToAccount={onSavedToAccount}
     />
   );
 }

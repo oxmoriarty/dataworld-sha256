@@ -51,6 +51,8 @@ export const DELETE_REPORT_TEXT = `Delete this saved report? The scenario and it
 
 export const DELETE_EVENT_TEXT = `Delete this provenance record? The record and its saved transactions and checks are deleted from your account. Export a verification bundle first if you may need to verify it later: without the salt an anchor of it can no longer be verified. This cannot be undone. ${ACCOUNT_UNAFFECTED} ${ON_CHAIN_NOTICE}`;
 
+export const DELETE_BACKUP_TEXT = `Delete this backup from your account? The stored file and its record are removed. The world it was made from, and any copy you downloaded, are kept. This cannot be undone. ${ACCOUNT_UNAFFECTED}`;
+
 export const DELETE_FILE_TEXT = `Delete this kept original file? The stored copy and its record are removed. The imported world is kept. This cannot be undone. ${ACCOUNT_UNAFFECTED}`;
 
 const plural = (n: number, one: string, many: string): string =>

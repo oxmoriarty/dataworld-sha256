@@ -79,8 +79,14 @@ Supabase.
   `report.delete` removes it from the account on the next sync. A report whose insert is still
   queued is simply dropped. While a deletion waits, the account's copy is not stored on the device
   again.
-- **Exceptions that need a connection.** Keeping original CSV files, saving a backup to the account
-  (Storage upload), deleting a world that has kept files (Storage), "Delete all my data" and "Check
+- **Cloud backups.** "Save backup to my account" (Backup & Data) reserves a `world_backups` row,
+  uploads the file to `backups/<user>/<id>.dataworld.json[.gz]`, then marks the row uploaded, and
+  deletes the reserved row if the upload fails. The steps are direct calls, not queued: the upload
+  needs a connection, like keeping an original CSV. The `backup.*` outbox kinds exist for replays by
+  a script and for a deleted world: a queued backup step outlives its world, and a queued
+  `backup.reserve` loses the world, because the cloud sets `world_backups.world_id` to null.
+- **Exceptions that need a connection.** Keeping original CSV files, saving, listing, downloading and
+  deleting cloud backups (Storage), deleting a world that has kept files (Storage), "Delete all my data" and "Check
   stored files". Each one reaches the cloud directly.
 - **The sample stays in this session.** The bundled sample loads into an in-memory set
   (`src/services/worlds/sessionOverlay.ts`) and is lost on reload, as the "Bundled sample: this

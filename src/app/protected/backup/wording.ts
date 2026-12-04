@@ -99,3 +99,52 @@ export const RESTORE_STAGE_TEXT: Readonly<Record<string, string>> = {
  */
 export const BUNDLES_WARNING =
   'A bundle contains the private salt and the full payload of its record, including the entity keys and counts in it. Anyone who has the file can read them and check the record. Share it deliberately. It contains no account details, world id or names.';
+
+/** Cloud backups (R-18.5). Wording never describes a per-user allowance (R-14.7 AC3). */
+export const SAVE_TO_ACCOUNT_LABEL = 'Save backup to my account';
+
+export const SAVE_TO_ACCOUNT_NOTE =
+  'Optional. The file is stored privately in your account, with the same private salts and data as the download. You can delete it at any time.';
+
+export const NOT_IN_ACCOUNT_TEXT =
+  'This world is not in your account yet, so a backup of it cannot be saved there. Download it, or save it to your account after the world has synced.';
+
+export function tooLargeForCloudText(
+  size: string,
+  max: string,
+  compressedFits: string | null,
+): string {
+  return `This backup is ${size}. Your account's storage accepts files up to ${max}, so it cannot be saved there. You can still download it.${compressedFits === null ? '' : ` Compressed it would be ${compressedFits}, which fits: tick “Compress the file (gzip)” to save that.`}`;
+}
+
+export const SAVING_TO_ACCOUNT_TEXT = 'Saving the backup to your account';
+
+export function savedToAccountText(name: string, size: string): string {
+  return `Saved a backup of “${name}” (${size}) to your account.`;
+}
+
+export const SAVE_FAILED_CLEANED =
+  'The backup was not saved to your account and nothing was kept there. You can download it, or try again.';
+
+export const SAVE_FAILED_NOT_CLEANED =
+  'The backup was not saved to your account. An unfinished record may remain in your account. “Check stored files” (Account, Data and storage) finds and clears it. You can download the backup, or try again.';
+
+export const SAVE_UNMARKED =
+  'The file reached your account but its record could not be confirmed. “Check stored files” (Account, Data and storage) completes it. You can also download the backup.';
+
+export const SAVE_CAPACITY_TEXT =
+  'The cloud storage for this app is full, so the backup was not saved to your account. You can download it instead.';
+
+export const CLOUD_BACKUPS_NOTE =
+  'Backups you saved to your account. Each one is a private file only you can read. There is no limit on how many you keep.';
+
+export const CLOUD_BACKUPS_EMPTY = 'No backups are saved in your account.';
+export const CLOUD_BACKUPS_LIST_FAILED =
+  'Your cloud backups could not be listed. Nothing was changed. Try again.';
+export const DELETED_WORLD_TEXT = 'deleted world';
+
+export const CLOUD_DOWNLOAD_FAILED =
+  'The backup could not be downloaded from your account, or the file did not match its recorded checksum and size, so it was not used. Nothing was changed.';
+export const CLOUD_DELETE_FAILED = 'The backup was not deleted. Nothing was changed. Try again.';
+export const CLOUD_DELETE_CAPACITY =
+  'The backup was not deleted because the cloud service refused it as full or restricted. The project administrator has to resolve it.';

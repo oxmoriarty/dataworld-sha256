@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useCallback, useId, useImperativeHandle, useState, type Ref } from 'react';
 import { readBackupText } from '../../../adapters/backup/gzip';
 import { sha256Bytes } from '../../../adapters/backup/sha256';
 import { loadKeccak256 } from '../../../adapters/chain/lazyKeccak';
@@ -128,14 +128,53 @@ function PreviewBody({
   );
 }
 
-/** "Restore from a backup" (R-18.3). Needs the signed-in user's repositories, so it needs a session. */
-export function RestorePanel() {
+/** What the page can ask of the restore flow: check a backup file it already holds (from the account). */
+export interface RestoreHandle {
+  inspect(bytes: Uint8Array): void;
+}
+
+export function RestorePanel({ handle }: { handle?: Ref<RestoreHandle> }) {
   const stores = useProtectedStores();
   const [state, setState] = useState<State>({ status: 'idle' });
   const [name, setName] = useState('');
   const fileId = useId();
   const nameId = useId();
   const noticeId = useId();
+
+  const inspectBytes = useCallback(
+    async (bytes: Uint8Array) => {
+      setState({ status: 'reading' });
+      if (bytes.length > MAX_IMPORT_BYTES) {
+        setState({ status: 'invalid', issues: [{ field: '(file)', issue: 'too_large' }] });
+        return;
+      }
+      const inspected = await inspectBackup(bytes, {
+        sha256: sha256Bytes,
+        keccak256: loadKeccak256,
+        readText: readBackupText,
+      });
+      if (!inspected.ok) {
+        setState({
+          status: 'invalid',
+          issues: inspected.error.issues.map((i) => ({ field: i.field, issue: i.issue })),
+        });
+        return;
+      }
+      const preview = inspected.value;
+      const held =
+        preview.file.provenance.length > 0
+          ? await existingEventHashes(stores.repositories.provenance)
+          : new Set<string>();
+      const bad = new Set(preview.integrity.eventHashMismatches);
+      const duplicates =
+        held === null
+          ? null
+          : preview.file.provenance.filter((e) => !bad.has(e.id) && held.has(e.eventHash)).length;
+      setName(`${preview.file.world.name} (restored)`.slice(0, NAME_MAX));
+      setState({ status: 'preview', preview, duplicates });
+    },
+    [stores],
+  );
 
   const choose = async (file: File | undefined) => {
     if (!file) return;
@@ -151,31 +190,18 @@ export function RestorePanel() {
       setState({ status: 'invalid', issues: [{ field: '(file)', issue: 'unreadable' }] });
       return;
     }
-    const inspected = await inspectBackup(bytes, {
-      sha256: sha256Bytes,
-      keccak256: loadKeccak256,
-      readText: readBackupText,
-    });
-    if (!inspected.ok) {
-      setState({
-        status: 'invalid',
-        issues: inspected.error.issues.map((i) => ({ field: i.field, issue: i.issue })),
-      });
-      return;
-    }
-    const preview = inspected.value;
-    const held =
-      preview.file.provenance.length > 0
-        ? await existingEventHashes(stores.repositories.provenance)
-        : new Set<string>();
-    const bad = new Set(preview.integrity.eventHashMismatches);
-    const duplicates =
-      held === null
-        ? null
-        : preview.file.provenance.filter((e) => !bad.has(e.id) && held.has(e.eventHash)).length;
-    setName(`${preview.file.world.name} (restored)`.slice(0, NAME_MAX));
-    setState({ status: 'preview', preview, duplicates });
+    await inspectBytes(bytes);
   };
+
+  useImperativeHandle(
+    handle,
+    () => ({
+      inspect: (bytes) => {
+        void inspectBytes(bytes);
+      },
+    }),
+    [inspectBytes],
+  );
 
   const restore = async (preview: BackupPreview) => {
     const trimmed = name.trim();

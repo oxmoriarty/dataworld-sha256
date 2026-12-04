@@ -16,6 +16,7 @@ describe('loadAppCloud', () => {
     if (startup.kind !== 'ready') return;
     const session = startup.cloud.forUser('11111111-1111-4111-8111-111111111111');
     expect(Object.keys(session.services).sort()).toEqual([
+      'backups',
       'listAllWorldIds',
       'notices',
       'provenance',

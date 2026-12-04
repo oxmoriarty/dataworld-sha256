@@ -17,6 +17,7 @@ import { createWorldUploads } from './cloudWorldUploads';
 import { createFileOps } from './cloudFileOps';
 import { createFailureProbe } from '../../services/sync/failure';
 import type { CloudPush, WorldUploads } from '../../services/sync/ports';
+import { createBackupStore } from './cloudBackupStore';
 import { createSourceFileStore } from './cloudSourceFileStore';
 import { createUserFilesCleanup } from './cloudUserFiles';
 import {
@@ -24,7 +25,7 @@ import {
   createFilesCtx,
   type CloudFilesOptions,
 } from './cloudStoredFiles';
-import type { SourceFileStore, UserFilesCleanup } from '../../services/storage/types';
+import type { BackupStore, SourceFileStore, UserFilesCleanup } from '../../services/storage/types';
 import {
   createStoredFilesChecker,
   type StoredFilesChecker,
@@ -76,6 +77,8 @@ export function createCloudPush(options: CloudFilesOptions & CloudRepositoryOpti
 export interface CloudFiles {
   /** Optional original CSV retention (P16.11). */
   readonly sourceFiles: SourceFileStore;
+  /** Optional cloud backups (P18.5). */
+  readonly backups: BackupStore;
   /** "Check stored files" (design 5.11 B). */
   readonly storedFiles: StoredFilesChecker;
   /** Removal of all the user's stored files, for "Delete all my data". */
@@ -86,6 +89,7 @@ export interface CloudFiles {
 export function createCloudFiles(options: CloudFilesOptions): CloudFiles {
   return {
     sourceFiles: createSourceFileStore(options),
+    backups: createBackupStore(options),
     storedFiles: createStoredFilesChecker(createStoredFilesGateway(createFilesCtx(options))),
     userFiles: createUserFilesCleanup(options),
   };

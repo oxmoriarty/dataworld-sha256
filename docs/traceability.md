@@ -33,9 +33,9 @@ text, and the notes column says where it changed a criterion.
 | ---------------------- | -------: |
 | Tested                 |      349 |
 | E2E only               |       34 |
-| Recorded check         |      107 |
-| Requirement level only |       10 |
-| Gap                    |        9 |
+| Recorded check         |      110 |
+| Requirement level only |       11 |
+| Gap                    |        5 |
 | **Total**              |      509 |
 
 The 509 rows are 118 requirements. A requirement with no listed criteria
@@ -58,17 +58,13 @@ is one row marked `AC0` in the source and shown by its id alone.
 
 ## Gaps
 
-Criteria with no test and no recorded check: 9. This task writes no tests, so
+Criteria with no test and no recorded check: 5. This task writes no tests, so
 the list is the result.
 
-### Covered by an open task (6)
+### Covered by an open task (2)
 
 - **R-17.8 AC1**: Before stage 3 the app works online with direct writes. When offline, cloud saves are disabled with a reason (R-16.4), and the user can still compu... Changed by decision 16.1. Open task: P16.15, P17.5, P17.10, P17.19.
 - **R-17.8 AC2**: Each stage has a task group with "done when" tests in `tasks.md`. Open task: P16.15, P17.5, P17.10, P17.19.
-- **R-18.5 AC1**: A `world_backups` row reserves the path first (R-15.2). Allowed up to the platform maximum file size. Open task: P18.5.
-- **R-18.5 AC2**: Listing, downloading and deleting work, and only for the owner. Open task: P18.5.
-- **R-18.5 AC3**: The feature is optional. Core backup is local file download. Open task: P18.5.
-- **R-18.5 AC4**: There is no application limit on the number of cloud backups. The user can delete them. Capacity limits are handled by R-14.7. Open task: P18.5.
 
 ### No test, no check and no open task (3)
 
@@ -76,7 +72,7 @@ the list is the result.
 - **R-11.3 AC1**: This task does not block R-9, R-10, or R-11.2.
 - **R-11.3 AC2**: Whether an API key is required is checked against current Hardhat verify plugin and explorer documentation at the time.
 
-### Requirement level only (10)
+### Requirement level only (11)
 
 The requirement is cited by tests or checks, but none of them names the criterion, and no
 reviewer could match one by title. Some may be covered in substance. They need a look before
@@ -92,6 +88,7 @@ release.
 - **R-14.6 AC8**: After each migration the owner runs the access-control suite (R-19.1) and records the result before the migration is marked applied. The requirement is cited by 6 test or check entries, none of which names this criterion.
 - **R-16.6 AC2**: Quota errors in IndexedDB leave the outbox intact if possible, and show a clear message. They never corrupt existing data. The requirement is cited by 2 test or check entries, none of which names this criterion.
 - **R-18.1 AC3**: A cloud world's export includes records pending sync, marked as pending. The requirement is cited by 3 test or check entries, none of which names this criterion.
+- **R-18.5 AC3**: The feature is optional. Core backup is local file download. The requirement is cited by 7 test or check entries, none of which names this criterion. Open task: P18.5.
 
 ## Map
 
@@ -852,17 +849,17 @@ release.
 
 ### R-14.7
 
-| AC  | Criterion                                                                                                      | Status         | Evidence                                                                                                                                                                                                                             | Notes            |
-| --- | -------------------------------------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
-| AC1 | The README and the in-app data notice state the free-plan platform limits (500 MB database, 1 GB file stora... | Recorded check | doc: `README.md` › Platform limits and safeguards                                                                                                                                                                                    | open task P16.13 |
-| AC2 | A write rejected because the database or storage has reached its platform limit is classified as `capacity`... | Tested         | unit: `src/adapters/cloud/classifyCloudError.test.ts` › the capacity table > is distinct from permanent and transient (R-14.7 AC2)<br>live check (not run): P16.13 item 13.1<br>live check (not run): P16.13 item 13.2<br>and 1 more | open task P16.13 |
-| AC3 | The user sees: "The cloud storage for this app is full. Your work is saved on this device and will sync whe... | Tested         | unit: `src/services/capacity/capacityMessage.test.ts` › capacity message > uses the sentence of R-14.7 AC3 when the work is kept on t...<br>live check (not run): P16.13 item 13.1<br>live check (not run): P17.11 item 17.11.3      | open task P16.13 |
-| AC4 | Operations blocked by capacity stay in the outbox (R-17.5), local data stays readable and editable, and sta... | Recorded check | live check (not run): P17.11 item 17.11.3                                                                                                                                                                                            | open task P16.13 |
-| AC5 | Deleting the user's own data frees space only when the platform processes it. Deleting Storage objects migh... | Tested         | unit: `src/services/capacity/capacityMessage.test.ts` › capacity message > says the administrator has to free space when a deletion w...<br>live check (not run): P16.13 item 13.2<br>live check (not run): P17.11 item 17.11.3      | open task P16.13 |
-| AC6 | Retrying after capacity is restored resumes interrupted uploads without duplicating data (R-17.1 AC3).         | Recorded check | live check (not run): P16.13 item 13.1<br>live check (not run): P17.11 item 17.11.3                                                                                                                                                  | open task P16.13 |
-| AC7 | Uploads rejected for platform reasons other than capacity (file larger than the platform maximum, request t... | Recorded check | live check (not run): P16.11 item 11.3<br>live check (not run): P16.13 item 13.5                                                                                                                                                     | open task P16.13 |
-| AC8 | An optional read-only `app_notices` table, written only by the project administrator through the dashboard,... | Recorded check | live check (not run): P16.13 item 13.3                                                                                                                                                                                               | open task P16.13 |
-| AC9 | The administrator runbook in the README lists where to check usage, and what to do when 80 percent of a lim... | Recorded check | live check (not run): P16.13 item 13.6                                                                                                                                                                                               | open task P16.13 |
+| AC  | Criterion                                                                                                      | Status         | Evidence                                                                                                                                                                                                                                      | Notes            |
+| --- | -------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| AC1 | The README and the in-app data notice state the free-plan platform limits (500 MB database, 1 GB file stora... | Recorded check | doc: `README.md` › Platform limits and safeguards                                                                                                                                                                                             | open task P16.13 |
+| AC2 | A write rejected because the database or storage has reached its platform limit is classified as `capacity`... | Tested         | unit: `src/adapters/cloud/classifyCloudError.test.ts` › the capacity table > is distinct from permanent and transient (R-14.7 AC2)<br>live check (not run): P16.13 item 13.1<br>live check (not run): P16.13 item 13.2<br>and 2 more          | open task P16.13 |
+| AC3 | The user sees: "The cloud storage for this app is full. Your work is saved on this device and will sync whe... | Tested         | unit: `src/services/capacity/capacityMessage.test.ts` › capacity message > uses the sentence of R-14.7 AC3 when the work is kept on t...<br>live check (not run): P16.13 item 13.1<br>live check (not run): P17.11 item 17.11.3<br>and 1 more | open task P16.13 |
+| AC4 | Operations blocked by capacity stay in the outbox (R-17.5), local data stays readable and editable, and sta... | Recorded check | live check (not run): P17.11 item 17.11.3<br>live check (not run): P18.5 item 18.5.8                                                                                                                                                          | open task P16.13 |
+| AC5 | Deleting the user's own data frees space only when the platform processes it. Deleting Storage objects migh... | Tested         | unit: `src/services/capacity/capacityMessage.test.ts` › capacity message > says the administrator has to free space when a deletion w...<br>live check (not run): P16.13 item 13.2<br>live check (not run): P17.11 item 17.11.3<br>and 1 more | open task P16.13 |
+| AC6 | Retrying after capacity is restored resumes interrupted uploads without duplicating data (R-17.1 AC3).         | Recorded check | live check (not run): P16.13 item 13.1<br>live check (not run): P17.11 item 17.11.3                                                                                                                                                           | open task P16.13 |
+| AC7 | Uploads rejected for platform reasons other than capacity (file larger than the platform maximum, request t... | Recorded check | live check (not run): P16.11 item 11.3<br>live check (not run): P16.13 item 13.5                                                                                                                                                              | open task P16.13 |
+| AC8 | An optional read-only `app_notices` table, written only by the project administrator through the dashboard,... | Recorded check | live check (not run): P16.13 item 13.3                                                                                                                                                                                                        | open task P16.13 |
+| AC9 | The administrator runbook in the README lists where to check usage, and what to do when 80 percent of a lim... | Recorded check | live check (not run): P16.13 item 13.6                                                                                                                                                                                                        | open task P16.13 |
 
 ### R-14.8
 
@@ -886,12 +883,12 @@ release.
 
 ### R-15.2
 
-| AC  | Criterion                                                                                                      | Status         | Evidence                                                                                                                                                                                                                                    | Notes                  |
-| --- | -------------------------------------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| AC1 | Object paths start with the owner's user id: `<user_id>/<world_id>/<file_id>.<ext>`. Policies on `storage.o... | Tested         | unit: `scripts/storage-migration.repo.test.ts` › allows insert only for a reserved row of the caller in the matching table<br>unit: `scripts/storage-migration.repo.test.ts` › limits every policy to the two buckets and the caller folder | open task P13.7        |
-| AC2 | Uploads are allowed only when a matching metadata row exists for the path, owned by the caller (reserve the... | Recorded check | live check (not run): P16.11 item 11.2                                                                                                                                                                                                      | open task P18.5, P13.7 |
-| AC3 | Requests without a user session have no storage access.                                                        | Recorded check | live check (not run): P16.11 item 11.2                                                                                                                                                                                                      | open task P13.7        |
-| AC4 | Tests: user B cannot list, download, overwrite or delete user A's objects. Upserts are not used.               | Recorded check | live check (not run): P16.11 item 11.1                                                                                                                                                                                                      | open task P13.7        |
+| AC  | Criterion                                                                                                      | Status         | Evidence                                                                                                                                                                                                                                                                               | Notes                  |
+| --- | -------------------------------------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| AC1 | Object paths start with the owner's user id: `<user_id>/<world_id>/<file_id>.<ext>`. Policies on `storage.o... | Tested         | unit: `scripts/storage-migration.repo.test.ts` › allows insert only for a reserved row of the caller in the matching table<br>unit: `scripts/storage-migration.repo.test.ts` › limits every policy to the two buckets and the caller folder<br>live check (not run): P18.5 item 18.5.1 | open task P13.7        |
+| AC2 | Uploads are allowed only when a matching metadata row exists for the path, owned by the caller (reserve the... | Recorded check | live check (not run): P16.11 item 11.2<br>live check (not run): P18.5 item 18.5.1<br>live check (not run): P18.5 item 18.5.5                                                                                                                                                           | open task P18.5, P13.7 |
+| AC3 | Requests without a user session have no storage access.                                                        | Recorded check | live check (not run): P16.11 item 11.2<br>live check (not run): P18.5 item 18.5.5                                                                                                                                                                                                      | open task P13.7        |
+| AC4 | Tests: user B cannot list, download, overwrite or delete user A's objects. Upserts are not used.               | Recorded check | live check (not run): P16.11 item 11.1<br>live check (not run): P18.5 item 18.5.5                                                                                                                                                                                                      | open task P13.7        |
 
 ### R-15.3
 
@@ -903,15 +900,15 @@ release.
 
 ### R-15.4
 
-| AC  | Criterion | Status         | Evidence                               | Notes            |
-| --- | --------- | -------------- | -------------------------------------- | ---------------- |
-| all | Downloads | Recorded check | live check (not run): P16.11 item 11.7 | open task P16.11 |
+| AC  | Criterion | Status         | Evidence                                                                          | Notes            |
+| --- | --------- | -------------- | --------------------------------------------------------------------------------- | ---------------- |
+| all | Downloads | Recorded check | live check (not run): P16.11 item 11.7<br>live check (not run): P18.5 item 18.5.9 | open task P16.11 |
 
 ### R-15.5
 
 | AC  | Criterion                                                                                                      | Status         | Evidence                                                                                                                                            | Notes                           |
 | --- | -------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| AC1 | Compensating action. If an upload fails after its metadata row was reserved, the same client attempts to de... | Recorded check | live check (not run): P16.11 item 11.2<br>live check (not run): P16.11 item 11.8                                                                    | open task P16.11                |
+| AC1 | Compensating action. If an upload fails after its metadata row was reserved, the same client attempts to de... | Recorded check | live check (not run): P16.11 item 11.2<br>live check (not run): P16.11 item 11.8<br>live check (not run): P18.5 item 18.5.7                         | open task P16.11                |
 | AC2 | World deletion removes the world's objects through the Storage API first, then the world (cascade removes m... | Recorded check | live check (not run): P16.11 item 11.5<br>live check (not run): P16.12 item 12.7                                                                    | open task P16.11                |
 | AC3 | Explicit reconciliation. Account > Data and Storage has a "Check stored files" operation. The user starts i... | Recorded check | live check (not run): P16.11 item 11.4<br>live check (not run): P16.11 item 11.8                                                                    | decision 16.5; open task P16.11 |
 | AC4 | The operation never deletes a row or object younger than the grace period, never touches an upload that has... | Recorded check | live check (not run): P16.11 item 11.1<br>live check (not run): P16.11 item 11.4                                                                    | open task P16.11                |
@@ -1101,12 +1098,12 @@ release.
 
 ### R-18.5
 
-| AC  | Criterion                                                                                                      | Status | Evidence | Notes           |
-| --- | -------------------------------------------------------------------------------------------------------------- | ------ | -------- | --------------- |
-| AC1 | A `world_backups` row reserves the path first (R-15.2). Allowed up to the platform maximum file size.          | Gap    |          | open task P18.5 |
-| AC2 | Listing, downloading and deleting work, and only for the owner.                                                | Gap    |          | open task P18.5 |
-| AC3 | The feature is optional. Core backup is local file download.                                                   | Gap    |          | open task P18.5 |
-| AC4 | There is no application limit on the number of cloud backups. The user can delete them. Capacity limits are... | Gap    |          | open task P18.5 |
+| AC  | Criterion                                                                                                      | Status                 | Evidence                                                                                                                                    | Notes           |
+| --- | -------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| AC1 | A `world_backups` row reserves the path first (R-15.2). Allowed up to the platform maximum file size.          | Recorded check         | live check (not run): P18.5 item 18.5.1<br>live check (not run): P18.5 item 18.5.6                                                          | open task P18.5 |
+| AC2 | Listing, downloading and deleting work, and only for the owner.                                                | Recorded check         | live check (not run): P18.5 item 18.5.1<br>live check (not run): P18.5 item 18.5.2<br>live check (not run): P18.5 item 18.5.4<br>and 2 more | open task P18.5 |
+| AC3 | The feature is optional. Core backup is local file download.                                                   | Requirement level only |                                                                                                                                             | open task P18.5 |
+| AC4 | There is no application limit on the number of cloud backups. The user can delete them. Capacity limits are... | Recorded check         | live check (not run): P18.5 item 18.5.3                                                                                                     | open task P18.5 |
 
 ### R-19.1
 

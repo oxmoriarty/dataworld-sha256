@@ -42,8 +42,8 @@ import {
   selectOneOwnRow,
   selectOwnRows,
   sendStorage,
+  tracked,
   type CloudFilesOptions,
-  type FilesCtx,
 } from './cloudStoredFiles';
 import type { CapacityKind } from './capacitySignals';
 import { str } from './rowCodec';
@@ -51,31 +51,6 @@ import { RowValidationError, writeSink } from './rowErrors';
 import { assertOwnPath, sourceCsvPath } from './storagePaths';
 
 const CSV_CONTENT_TYPE = 'text/csv';
-
-/**
- * A copy of the context that also remembers whether any call was answered as `capacity`, and of
- * which kind. A `space` answer outranks `service` (as in the capacity store); a capacity answer
- * without a kind counts as `service`.
- */
-function tracked(ctx: FilesCtx): {
-  readonly ctx: FilesCtx;
-  readonly capacity: () => boolean;
-  readonly capacityKind: () => CapacityKind | undefined;
-} {
-  let kind: CapacityKind | undefined;
-  return {
-    ctx: {
-      ...ctx,
-      onCloudError: (c) => {
-        if (c.class === 'capacity')
-          kind = kind === 'space' ? 'space' : (c.capacityKind ?? 'service');
-        ctx.onCloudError?.(c);
-      },
-    },
-    capacity: () => kind !== undefined,
-    capacityKind: () => kind,
-  };
-}
 
 function invalid(field: string, issue: string, tooLarge = false): RetainFailure {
   return {

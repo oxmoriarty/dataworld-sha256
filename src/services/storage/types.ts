@@ -89,6 +89,49 @@ export interface SourceFileStore {
   removeWorldFiles(worldId: string): Promise<Result<WorldFilesRemoval>>;
 }
 
+/**
+ * The largest backup file the `backups` bucket accepts: 50,000,000 bytes, which is within the
+ * 50 MB platform maximum under either reading of "MB" (design 4.4). Larger files are refused for
+ * cloud save and stay downloadable.
+ */
+export const MAX_CLOUD_BACKUP_BYTES = 50_000_000;
+
+export interface BackupSaveInput {
+  /** The world the backup was made from, or null when it is not in the account. */
+  readonly worldId: string | null;
+  /** The world's name at the time of the backup (1 to 120 characters). */
+  readonly worldName: string;
+  /** The file exactly as it is downloaded: plain JSON, or gzip when `gzip` is true. */
+  readonly bytes: Uint8Array;
+  readonly gzip: boolean;
+}
+
+export type BackupSaveResult =
+  /** Reserved, uploaded and marked uploaded. */
+  | { readonly status: 'stored'; readonly file: StoredFile }
+  /** Larger than the bucket maximum. Nothing was reserved or sent. */
+  | { readonly status: 'too_large'; readonly sizeBytes: number; readonly maxBytes: number }
+  /** The object was uploaded but could not be marked uploaded. "Check stored files" completes it. */
+  | { readonly status: 'unmarked'; readonly failure: FileFailure }
+  /** Nothing is kept. `cleaned` says whether the reserved row was removed again. */
+  | { readonly status: 'failed'; readonly failure: FileFailure; readonly cleaned: boolean };
+
+/** Optional cloud backups of the signed-in user (design 4.4, R-18.5). Never throws. */
+export interface BackupStore {
+  /** Reserve the row, upload the object, mark it uploaded; delete the reserved row if the upload fails. */
+  save(input: BackupSaveInput): Promise<BackupSaveResult>;
+  /** The user's uploaded backups, oldest first. There is no count limit. */
+  list(): Promise<Result<readonly StoredFile[]>>;
+  /** Authenticated download. The bytes are checked against the recorded size and SHA-256. */
+  download(
+    id: string,
+  ): Promise<
+    Result<{ readonly file: StoredFile; readonly bytes: Uint8Array; readonly gzip: boolean }>
+  >;
+  /** Removes the object, then the row. The row stays if the object cannot be removed. */
+  remove(id: string): Promise<Result<void, FileFailure>>;
+}
+
 export interface StoredObject {
   readonly path: string;
   /** Milliseconds since the epoch, or null when the listing gave no readable time. */

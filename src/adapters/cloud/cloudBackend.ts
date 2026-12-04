@@ -87,6 +87,7 @@ export function createCloudBackend(options: CloudBackendOptions): CloudBackend {
           worlds: repositories.worlds,
           provenance: repositories.provenance,
           sourceFiles: files.sourceFiles,
+          backups: files.backups,
           storedFiles: files.storedFiles,
           userFiles: files.userFiles,
           listAllWorldIds: () => repositories.worlds.listAllWorldIds(),

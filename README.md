@@ -55,6 +55,11 @@ harmless because every sync operation can be repeated safely. See [docs/cloud-mo
 - **Backup.** Backup & Data exports one world (with its scenarios, results, reports, layout and
   provenance records) as a file. The file holds private salts and full payloads and is not
   encrypted. Keep it somewhere you control. "Your provenance records" exports all records.
+- **Cloud backups (optional).** "Save backup to my account" on Backup & Data stores the same file
+  privately in your account. There is no limit on how many you keep, and they are listed under
+  "Backups in my account" with download, restore and delete. A file larger than 50,000,000 bytes
+  (the platform's per-file maximum) is not saved there and can still be downloaded. Saving,
+  downloading and deleting need a connection.
 - **Restore.** Backup & Data restores a backup file as a new world. Restored provenance
   transactions are marked as restored and their receipts must be checked again.
 - **Delete data.** Account, Data and Storage has "Delete all my data" (stored files first, then

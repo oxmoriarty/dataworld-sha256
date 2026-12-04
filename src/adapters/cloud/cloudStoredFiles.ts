@@ -18,6 +18,7 @@ import type {
 } from '../../services/storage/types';
 import type { CloudClient, CloudError, CloudQuery } from './cloudClient';
 import type { BucketName, CloudStorage, StorageFailure } from './cloudStorage';
+import type { CapacityKind } from './capacitySignals';
 import { classifyCloudError } from './classifyCloudError';
 import {
   appError,
@@ -300,6 +301,31 @@ export async function removeOwnObject(
   if ((o.data ?? []).some((r) => r.name === path)) return ok(true);
   const still = await ownObjectExists(ctx, kind, path);
   return still.ok ? ok(!still.value) : still;
+}
+
+/**
+ * A copy of the context that also remembers whether any call was answered as `capacity`, and of
+ * which kind. A `space` answer outranks `service` (as in the capacity store); a capacity answer
+ * without a kind counts as `service`.
+ */
+export function tracked(ctx: FilesCtx): {
+  readonly ctx: FilesCtx;
+  readonly capacity: () => boolean;
+  readonly capacityKind: () => CapacityKind | undefined;
+} {
+  let kind: CapacityKind | undefined;
+  return {
+    ctx: {
+      ...ctx,
+      onCloudError: (c) => {
+        if (c.class === 'capacity')
+          kind = kind === 'space' ? 'space' : (c.capacityKind ?? 'service');
+        ctx.onCloudError?.(c);
+      },
+    },
+    capacity: () => kind !== undefined,
+    capacityKind: () => kind,
+  };
 }
 
 export function createStoredFilesGateway(ctx: FilesCtx): StoredFilesGateway {

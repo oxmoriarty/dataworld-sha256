@@ -7,6 +7,7 @@ import {
   DELETE_ALL_ACCOUNT_NOTE,
   DELETE_ALL_INTRO,
   DELETE_ALL_LOCAL_NOTE,
+  DELETE_BACKUP_TEXT,
   DELETE_EVENT_TEXT,
   DELETE_FILE_TEXT,
   DELETE_REPORT_TEXT,
@@ -102,6 +103,7 @@ describe('deletion wording', () => {
     ['delete report', DELETE_REPORT_TEXT],
     ['delete event', DELETE_EVENT_TEXT],
     ['delete file', DELETE_FILE_TEXT],
+    ['delete backup', DELETE_BACKUP_TEXT],
     ['account removal notice', ACCOUNT_REMOVAL_NOTICE],
     ['account removal how to', ACCOUNT_REMOVAL_HOW_TO],
     ...everyReportVariant.map((r, i): [string, string] => [
@@ -120,6 +122,7 @@ describe('deletion wording', () => {
       DELETE_REPORT_TEXT,
       DELETE_EVENT_TEXT,
       DELETE_FILE_TEXT,
+      DELETE_BACKUP_TEXT,
       ...everyReportVariant.map((r) => deleteAllSummary(r).join(' ')),
       DELETE_ALL_ACCOUNT_NOTE,
     ];
