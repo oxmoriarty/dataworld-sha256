@@ -8,11 +8,17 @@ import { createAnchorChain } from '../../../adapters/chain/anchorChain';
 import type { AnchorChain } from '../../../adapters/chain/anchorPort';
 import { currentAnchoringAvailability } from '../../../adapters/chain/env';
 import type { Eip1193Provider } from '../../../adapters/chain/eip1193';
+import { viemKeccak256 } from '../../../adapters/chain/keccak';
+import { createViemRpc } from '../../../adapters/chain/publicClient';
+import { verifyEvent } from '../../../adapters/chain/verifyEvent';
+import type { VerifyEventInput, VerifyResult } from '../../../core/events';
 
 export type AnchorEnvironment =
   | {
       readonly available: true;
       readonly createChain: (getProvider: () => Eip1193Provider | null) => AnchorChain;
+      /** A read-only verifier on the public chain client. It needs no wallet. */
+      readonly createVerifier: () => (input: VerifyEventInput) => Promise<VerifyResult>;
     }
   | { readonly available: false; readonly reason: string };
 
@@ -23,6 +29,10 @@ export function defaultAnchorEnvironment(): AnchorEnvironment {
   return {
     available: true,
     createChain: (getProvider) => createAnchorChain({ config, getProvider }),
+    createVerifier: () => {
+      const rpc = createViemRpc(config);
+      return (input) => verifyEvent(input, { rpc, keccak256: viemKeccak256, config });
+    },
   };
 }
 

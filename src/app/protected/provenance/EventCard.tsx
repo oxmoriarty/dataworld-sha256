@@ -12,6 +12,7 @@ import { downloadTextFile } from '../../worlds/downloadFile';
 import { AnchorControls } from './AnchorControls';
 import { DeleteEventControl } from './DeleteEventControl';
 import { TransactionList } from './TransactionList';
+import { VerifyControl } from './VerifyControl';
 import {
   BUNDLE_WARNING,
   RESTORED_PENDING_TEXT,
@@ -211,6 +212,7 @@ export function EventCard({ event }: { event: ProvenanceEvent }) {
       </details>
       <TransactionList transactions={event.transactions.filter((t) => t.restored !== true)} />
       <AnchorControls event={event} />
+      <VerifyControl event={event} />
       <ExportControl event={event} />
       <DeleteEventControl event={event} />
     </li>

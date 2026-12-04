@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { VerifyEventInput, VerifyResult } from '../../../core/events';
 import { ok } from '../../../core/result';
 import type { AnchorTx, ProvenanceEvent } from '../../../core/model/types';
 import {
@@ -62,7 +63,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const available: () => AnchorEnvironment = () => ({ available: true, createChain: () => chain });
+const verifier: { run: (input: VerifyEventInput) => Promise<VerifyResult> } = {
+  run: () => Promise.reject(new Error('verify was not scripted')),
+};
+const available: () => AnchorEnvironment = () => ({
+  available: true,
+  createChain: () => chain,
+  createVerifier: () => (input) => verifier.run(input),
+});
 
 function setup(env: AnchorEnvironment = available()) {
   return render(
@@ -351,5 +359,138 @@ describe('after a reload', () => {
       expect(screen.getByTestId('status-chip').textContent).toBe('Confirmed');
     });
     expect(chain.log).not.toContain('send');
+  });
+});
+
+describe('Check on-chain (own record)', () => {
+  const confirmed = (over: Partial<AnchorTx> = {}): AnchorTx => ({
+    id: '33333333-3333-4333-8333-333333333333',
+    txHash: TX_HASH,
+    chainId: 84532,
+    contract: CONTRACT,
+    submitter: ACCOUNT,
+    submittedAt: Math.floor(Date.now() / 1000) - 60,
+    receipt: 'success',
+    blockNumber: '70',
+    ...over,
+  });
+  const subject = (input: VerifyEventInput) => ({
+    eventHash: input.eventHash,
+    submitter: input.submitter,
+    contract: input.contract,
+    chainId: input.chainId,
+  });
+  const matchOf = (input: VerifyEventInput): VerifyResult => ({
+    ...subject(input),
+    result: 'match',
+    onchainTimestamp: '1700000123',
+    blockNumber: '901',
+    contractSource: 'config',
+  });
+
+  async function openConfirmed(tx: AnchorTx | null = confirmed()) {
+    setup();
+    await screen.findByTestId('no-events');
+    await seed();
+    if (tx) await stores().repositories.provenance.addTransaction(EVENT_ID, tx);
+    cleanup();
+    setup();
+    await card();
+  }
+
+  it('is disabled with a reason for a record with no transaction', async () => {
+    await openConfirmed(null);
+    expect(screen.getByRole('button', { name: 'Check on-chain' }).hasAttribute('disabled')).toBe(
+      true,
+    );
+    expect(screen.getByTestId('verify-reasons').textContent).toMatch(/has no transaction/);
+  });
+
+  it('is disabled with a reason offline, and reads nothing', async () => {
+    const run = vi.fn(verifier.run);
+    verifier.run = run;
+    await openConfirmed();
+    online = false;
+    act(() => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Check on-chain' }).hasAttribute('disabled')).toBe(
+        true,
+      );
+    });
+    expect(screen.getByTestId('verify-reasons').textContent).toMatch(/You are offline/);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('records a match from the contract read and then shows the verified status with its meaning', async () => {
+    const user = userEvent.setup();
+    const inputs: VerifyEventInput[] = [];
+    verifier.run = (input) => {
+      inputs.push(input);
+      return Promise.resolve(matchOf(input));
+    };
+    await openConfirmed();
+    expect(screen.getByTestId('status-chip').textContent).toBe('Confirmed');
+    await user.click(screen.getByRole('button', { name: 'Check on-chain' }));
+    const result = await screen.findByTestId('verify-result');
+    expect(result.getAttribute('data-result')).toBe('match');
+    expect(screen.getByTestId('verify-headline').textContent).toMatch(
+      /^Verified at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC against block 901$/,
+    );
+    expect(screen.getByTestId('verify-block-time').textContent).toBe('2023-11-14 22:15:23 UTC');
+    expect(screen.getByTestId('verify-submitter').textContent).toBe('0xabcd...ef01');
+    expect(screen.getByTestId('verify-meaning').textContent).toMatch(
+      /does not prove that the content of the record is true, or that the real-world event it describes happened/,
+    );
+    // The check used the stored transaction's facts, not the wallet.
+    expect(inputs[0]).toMatchObject({ submitter: ACCOUNT, contract: CONTRACT, chainId: 84532 });
+    await waitFor(() => {
+      expect(screen.getByTestId('status-chip').textContent).toBe('Verified');
+    });
+    const stored = await stores().repositories.provenance.getEvent(EVENT_ID);
+    expect(stored.ok && stored.value.verifications[0]).toMatchObject({
+      result: 'match',
+      blockNumber: '901',
+      onchainTimestamp: '1700000123',
+    });
+  });
+
+  it('records not found and keeps the confirmed status', async () => {
+    const user = userEvent.setup();
+    verifier.run = (input) =>
+      Promise.resolve({
+        ...subject(input),
+        result: 'not_found',
+        blockNumber: '905',
+        message: 'This submitter has not anchored this hash on this contract.',
+      });
+    await openConfirmed();
+    await user.click(screen.getByRole('button', { name: 'Check on-chain' }));
+    expect((await screen.findByTestId('verify-headline')).textContent).toBe(
+      'Not found on chain, checked against block 905',
+    );
+    expect(screen.getByTestId('verify-meaning')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByTestId('status-chip').textContent).toBe('Confirmed');
+    });
+    expect(screen.getByText('Last check: not_found')).toBeTruthy();
+  });
+
+  it('shows a failed read without saving anything or claiming a result', async () => {
+    const user = userEvent.setup();
+    verifier.run = (input) =>
+      Promise.resolve({
+        ...subject(input),
+        result: 'error',
+        reason: 'rpc_error',
+        message: 'The Base Sepolia RPC endpoint could not be reached or returned an error.',
+      });
+    await openConfirmed();
+    await user.click(screen.getByRole('button', { name: 'Check on-chain' }));
+    expect((await screen.findByTestId('verify-headline')).textContent).toBe('Could not check');
+    expect(screen.getByTestId('status-chip').textContent).toBe('Confirmed');
+    const stored = await stores().repositories.provenance.getEvent(EVENT_ID);
+    expect(stored.ok && stored.value.verifications).toEqual([]);
   });
 });
