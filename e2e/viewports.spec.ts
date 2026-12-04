@@ -148,7 +148,7 @@ async function openView(page: Page, path: string, withWorld = true): Promise<voi
 
 for (const view of VIEWS) {
   for (const size of VIEWPORTS) {
-    test(`${view.name} at ${size.width} px`, async ({ page }) => {
+    test(`${view.name} at ${String(size.width)} px`, async ({ page }) => {
       await page.setViewportSize(size);
       await openView(page, view.path);
       await expect(page.getByRole('heading', { level: 1, name: view.heading })).toBeVisible();
@@ -165,7 +165,7 @@ for (const view of VIEWS) {
 
 for (const view of VIEWS) {
   for (const size of VIEWPORTS) {
-    test(`${view.name} without a world at ${size.width} px`, async ({ page }) => {
+    test(`${view.name} without a world at ${String(size.width)} px`, async ({ page }) => {
       await page.setViewportSize(size);
       await openView(page, view.path, false);
       await expect(page.getByRole('heading', { level: 1, name: view.heading })).toBeVisible();
