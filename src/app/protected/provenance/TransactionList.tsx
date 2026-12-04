@@ -4,6 +4,7 @@
  * stored fact; a hash is shown only because the wallet returned it or an on-chain log named it.
  */
 import type { AnchorTx } from '../../../core/model/types';
+import { PendingSyncLabel } from '../../PendingSyncLabel';
 import { CopyButton } from '../../wallet/CopyButton';
 import { ExplorerLink } from '../../wallet/ExplorerLink';
 import {
@@ -38,7 +39,10 @@ export function TransactionList({ transactions }: { transactions: readonly Ancho
           data-testid="transaction"
           data-receipt={tx.receipt}
         >
-          <p className="font-medium">{receiptText(tx)}</p>
+          <p className="flex flex-wrap items-center gap-2 font-medium">
+            <span>{receiptText(tx)}</span>
+            <PendingSyncLabel id={tx.id} />
+          </p>
           <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
             <dt className="font-medium">Network</dt>
             <dd>{NETWORK_LABEL}</dd>

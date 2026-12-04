@@ -5,7 +5,7 @@ import { syncActions } from '../state';
 import { targetIdOf, viewOperations } from '../state/syncDiagnostics';
 import type { OutboxOperation } from '../services/sync/operations';
 import { createSyncedApp } from '../testing/syncedApp';
-import { PENDING_SYNC_TEXT, PendingSyncLabel } from './PendingSyncLabel';
+import { NOT_SYNCED_TEXT, PENDING_SYNC_TEXT, PendingSyncLabel } from './PendingSyncLabel';
 
 afterEach(cleanup);
 
@@ -64,5 +64,33 @@ describe('pending sync label', () => {
     expect(screen.getAllByText(PENDING_SYNC_TEXT)).toHaveLength(1);
     snapshot([]);
     expect(screen.queryByText(PENDING_SYNC_TEXT)).toBeNull();
+  });
+
+  it('says a quarantined operation needs attention, and that wins over a queued one', () => {
+    const app = createSyncedApp();
+    render(
+      <app.Wrapper>
+        <PendingSyncLabel id="S1" />
+      </app.Wrapper>,
+    );
+    const snapshot = (ops: OutboxOperation[]) => {
+      act(() => {
+        syncActions.setSnapshot(app.stores().sync, {
+          pendingOperations: 0,
+          attentionOperations: ops.length,
+          lastSyncedAt: null,
+          deletedInCloud: [],
+          operations: viewOperations(ops, 0),
+        });
+      });
+    };
+    snapshot([op({ state: 'quarantined' })]);
+    expect(screen.getByText(NOT_SYNCED_TEXT)).toBeTruthy();
+    expect(screen.queryByText(PENDING_SYNC_TEXT)).toBeNull();
+    snapshot([op({ seq: 1 }), op({ seq: 2, state: 'quarantined' })]);
+    expect(screen.getByText(NOT_SYNCED_TEXT)).toBeTruthy();
+    expect(screen.queryByText(PENDING_SYNC_TEXT)).toBeNull();
+    snapshot([]);
+    expect(screen.queryByText(NOT_SYNCED_TEXT)).toBeNull();
   });
 });

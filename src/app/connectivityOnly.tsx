@@ -29,6 +29,9 @@ export const CONNECTIVITY_ONLY = {
   keptFiles: { label: 'Delete kept file', needs: 'Deleting a kept file' },
   checkStoredFiles: { label: 'Check stored files', needs: 'Checking and cleaning up stored files' },
   deleteAllMyData: { label: 'Delete all my data', needs: 'Deleting your data in the cloud' },
+  anchorSubmit: { label: 'Submit to Base Sepolia', needs: 'Submitting to Base Sepolia' },
+  anchorReceiptCheck: { label: 'Check receipt again', needs: 'Checking a transaction receipt' },
+  anchorRecover: { label: 'Find an existing anchor', needs: 'Finding an existing anchor' },
   verifyOnChain: { label: 'Check on Base Sepolia', needs: 'On-chain verification' },
 } as const;
 

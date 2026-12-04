@@ -171,6 +171,23 @@ describe('Submit without a wallet', () => {
   });
 });
 
+describe('when the cloud service is unreachable', () => {
+  it('uses the cloud-unavailable wording on Submit, and sends nothing', async () => {
+    await open();
+    await connect();
+    act(() => {
+      stores().sync.setState((s) => ({ ...s, status: 'cloud_unavailable' }));
+    });
+    await waitFor(async () => {
+      expect((await submitButton()).hasAttribute('disabled')).toBe(true);
+    });
+    expect(screen.getByTestId('submit-reasons').textContent).toBe(
+      'The cloud service is unavailable. Submitting to Base Sepolia needs the service.',
+    );
+    expect(chain.log).toEqual([]);
+  });
+});
+
 describe('Submit with a wallet', () => {
   it('never asks the wallet before the user confirms the dialog, then sends exactly once', async () => {
     const user = userEvent.setup();

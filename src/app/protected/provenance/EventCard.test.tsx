@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render as rtlRender, screen, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { act, cleanup, render as rtlRender, screen, within } from '@testing-library/react';
+import { useEffect, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ProvenanceEvent } from '../../../core/model/types';
 import {
@@ -9,15 +9,33 @@ import {
   SessionStoreProvider,
   createSessionStore,
   sessionActions,
+  syncActions,
+  useProtectedStores,
+  type ProtectedStores,
 } from '../../../state';
+import { viewOperations } from '../../../state/syncDiagnostics';
+import type { OutboxOperation } from '../../../services/sync/operations';
+import { NOT_SYNCED_TEXT, PENDING_SYNC_TEXT } from '../../PendingSyncLabel';
 import { EventCard } from './EventCard';
+
+const held: { stores: ProtectedStores | null } = { stores: null };
+function Probe() {
+  const stores = useProtectedStores();
+  useEffect(() => {
+    held.stores = stores;
+  }, [stores]);
+  return null;
+}
 
 /** The card's delete control reads the signed-in stores, so every card renders inside them. */
 function render(ui: ReactNode) {
   return rtlRender(
     <SessionStoreProvider store={createSessionStore(sessionActions.authenticated('u1'))}>
       <ProtectedStoresProvider>
-        <ProtectedStoresGate>{ui}</ProtectedStoresGate>
+        <ProtectedStoresGate>
+          <Probe />
+          {ui}
+        </ProtectedStoresGate>
       </ProtectedStoresProvider>
     </SessionStoreProvider>,
   );
@@ -118,5 +136,62 @@ describe('a restored record', () => {
     );
     expect(screen.queryByTestId('restored-transactions')).toBeNull();
     expect(screen.queryByTestId('check-history')).toBeNull();
+  });
+});
+
+describe('pending sync labels', () => {
+  const op = (patch: Partial<OutboxOperation>): OutboxOperation => ({
+    id: 'i',
+    seq: 1,
+    userId: 'u1',
+    worldId: 'w1',
+    kind: 'event.insert',
+    payload: { event: { id: 'e1' } },
+    state: 'queued',
+    attempts: 0,
+    nextAttemptAt: 0,
+    lastError: null,
+    createdAt: 1,
+    ...patch,
+  });
+  const snapshot = (ops: OutboxOperation[]) => {
+    const stores = held.stores;
+    if (stores === null) throw new Error('no stores');
+    act(() => {
+      syncActions.setSnapshot(stores.sync, {
+        pendingOperations: ops.length,
+        attentionOperations: 0,
+        lastSyncedAt: null,
+        deletedInCloud: [],
+        operations: viewOperations(ops, 0),
+      });
+    });
+  };
+
+  it('marks the record and each transaction while their operations are queued', () => {
+    render(
+      <ul>
+        <EventCard event={event({ transactions: [{ ...restoredTx(), restored: false }] })} />
+      </ul>,
+    );
+    expect(screen.queryByText(PENDING_SYNC_TEXT)).toBeNull();
+    snapshot([op({})]);
+    const card = screen.getByTestId('event-card');
+    expect(within(card).getAllByText(PENDING_SYNC_TEXT)).toHaveLength(1);
+    snapshot([op({}), op({ seq: 2, kind: 'tx.insert', payload: { transaction: { id: 't1' } } })]);
+    expect(within(card).getAllByText(PENDING_SYNC_TEXT)).toHaveLength(2);
+    expect(within(screen.getByTestId('transaction')).getByText(PENDING_SYNC_TEXT)).toBeTruthy();
+    snapshot([]);
+    expect(screen.queryByText(PENDING_SYNC_TEXT)).toBeNull();
+  });
+
+  it('says a quarantined record operation needs attention', () => {
+    render(
+      <ul>
+        <EventCard event={event()} />
+      </ul>,
+    );
+    snapshot([op({ state: 'quarantined' })]);
+    expect(screen.getByText(NOT_SYNCED_TEXT)).toBeTruthy();
   });
 });

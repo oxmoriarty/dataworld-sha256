@@ -3,9 +3,6 @@ import type { AnchorStage, SettleResult } from '../../../services/provenance/anc
 
 export const SUBMIT_LABEL = 'Submit to Base Sepolia';
 
-export const OFFLINE_REASON =
-  'You are offline. Submitting, receipt checks and recovery need a connection to the network and to your account.';
-
 export const NOT_SAVED_REASON =
   'This record is not saved to your account yet. Submitting waits until it is, so the record and its salt stay safe in your account.';
 

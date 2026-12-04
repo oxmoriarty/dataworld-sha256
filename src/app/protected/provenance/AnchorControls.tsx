@@ -27,10 +27,10 @@ import {
   useStoreSelector,
   type ProtectedStores,
 } from '../../../state';
+import { useConnectionGate } from '../../connectivityOnly';
 import { buttonClass, secondaryButtonClass } from '../../public/FormField';
 import { CopyButton } from '../../wallet/CopyButton';
 import { ExplorerLink } from '../../wallet/ExplorerLink';
-import { useOnline } from '../../wallet/useOnline';
 import {
   explorerAddressUrl,
   explorerTxUrl,
@@ -43,7 +43,6 @@ import { useAnchorEnvironment } from './anchorEnvironment';
 import {
   ACCOUNT_CHANGED_TEXT,
   NOT_SAVED_REASON,
-  OFFLINE_REASON,
   RECOVERY_FOUND_TEXT,
   RECOVERY_KNOWN_TEXT,
   RECOVERY_NONE_TEXT,
@@ -189,7 +188,10 @@ export function AnchorControls({ event }: { event: ProvenanceEvent }) {
   const stores = useProtectedStores();
   const env = useAnchorEnvironment();
   const deps = useAnchorDeps();
-  const online = useOnline();
+  const submitGate = useConnectionGate('anchorSubmit');
+  const receiptGate = useConnectionGate('anchorReceiptCheck');
+  const recoverGate = useConnectionGate('anchorRecover');
+  const online = !submitGate.blocked;
   const walletState = useStoreSelector(stores.wallet, (s) => s);
   const submittingIds = useStoreSelector(stores.provenance, (s) => s.submitting);
   const unsavedAll = useStoreSelector(stores.provenance, (s) => s.unsaved);
@@ -234,7 +236,7 @@ export function AnchorControls({ event }: { event: ProvenanceEvent }) {
   if (walletState.status === 'wrong_network') {
     reasons.push('Your wallet is not on Base Sepolia. Switch the network in the wallet panel.');
   }
-  if (!online) reasons.push(OFFLINE_REASON);
+  if (submitGate.reason !== null) reasons.push(submitGate.reason);
   if (stores.provenanceStorage === 'session' || stores.provenanceStorage === 'device') {
     reasons.push(NOT_SAVED_REASON);
   } else if (stores.provenanceStorage === 'device-sync' && (pendingOps > 0 || attentionOps > 0)) {
@@ -419,13 +421,14 @@ export function AnchorControls({ event }: { event: ProvenanceEvent }) {
             type="button"
             className={secondaryButtonClass}
             disabled={!canAct}
+            {...receiptGate.describedBy}
             onClick={() => {
               if (deps) void checkReceipts(deps);
             }}
           >
             Check receipt again
           </button>
-          {!online && <p className="text-sm">{OFFLINE_REASON}</p>}
+          {receiptGate.note}
         </div>
       )}
 
@@ -472,6 +475,7 @@ export function AnchorControls({ event }: { event: ProvenanceEvent }) {
             type="button"
             className={secondaryButtonClass}
             disabled={!canRecover}
+            {...recoverGate.describedBy}
             onClick={() => {
               if (deps) void recover(deps);
             }}
@@ -481,12 +485,11 @@ export function AnchorControls({ event }: { event: ProvenanceEvent }) {
           <p className="text-sm text-fg-muted">
             Scans Base Sepolia for an anchor of this record by the connected wallet address and
             records its transaction.{' '}
-            {!online
-              ? OFFLINE_REASON
-              : walletState.status !== 'connected'
-                ? 'Needs a connected wallet on Base Sepolia.'
-                : ''}
+            {!recoverGate.blocked && walletState.status !== 'connected'
+              ? 'Needs a connected wallet on Base Sepolia.'
+              : ''}
           </p>
+          {recoverGate.note}
           {recovery !== null && (
             <p role="status" data-testid="recovery-result">
               {recovery}

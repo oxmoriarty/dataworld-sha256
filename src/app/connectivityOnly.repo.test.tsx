@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInMemoryRepositories } from '../adapters/memory/memoryRepositories';
 import { buildVerificationBundle, serializeVerificationBundle } from '../core/verifier';
@@ -16,8 +17,11 @@ import {
   createSessionStore,
   createSessionController,
   createWorldStore,
+  ProtectedStoresGate,
+  ProtectedStoresProvider,
   sessionActions,
   SessionStoreProvider,
+  useProtectedStores,
   worldActions,
   type ProtectedStores,
 } from '../state';
@@ -27,7 +31,10 @@ import {
   FIXTURE_ENTITY_STATE_CHANGE_JSON,
   FIXTURE_SALT,
 } from '../testing/eventFixtures';
+import { TEST_USER, createFakeCloudBackend } from '../testing/fakeCloud';
 import { createSyncedApp } from '../testing/syncedApp';
+import { ACCOUNT, CONTRACT, TX_HASH, fakeChain } from '../testing/wallet/fakeAnchorChain';
+import { MockProvider } from '../testing/wallet/mockProvider';
 import { AuthServiceProvider } from './auth/AuthServiceContext';
 import { LogoutControls } from './auth/LogoutControls';
 import { CompleteResetProvider, LogoutProvider } from './auth/SessionActionsContext';
@@ -38,6 +45,8 @@ import {
   type ConnectivityControlId,
 } from './connectivityOnly';
 import { setPendingEmail, clearHandoff } from './auth/pendingEmail';
+import { AnchorEnvironmentContext } from './protected/provenance/anchorEnvironment';
+import ProvenanceView from './protected/Provenance';
 import { DeleteAllMyData } from './protected/DeleteAllMyData';
 import { ImportFlow } from './protected/import/ImportFlow';
 import { KeptFiles } from './protected/KeptFiles';
@@ -136,6 +145,87 @@ function keptFilesStores(): ProtectedStores {
     capacity: createCapacityStore(),
     cloud: { sourceFiles: { list: () => Promise.resolve(ok([KEPT])), remove: vi.fn() } },
   } as unknown as ProtectedStores;
+}
+
+const ANCHOR_EVENT_ID = '11111111-1111-4111-8111-111111111111';
+
+/**
+ * The Provenance view with one saved record, a connected wallet and a scripted chain, online. The
+ * three anchoring controls read the connection themselves, so each case only has to go offline.
+ */
+async function mountAnchoring(options: { pendingTransaction: boolean }): Promise<void> {
+  const held: { stores: ProtectedStores | null } = { stores: null };
+  function Probe() {
+    const stores = useProtectedStores();
+    useEffect(() => {
+      held.stores = stores;
+    }, [stores]);
+    return null;
+  }
+  const chain = fakeChain();
+  if (options.pendingTransaction) chain.script.receipt = ok(null);
+  const cloud = createFakeCloudBackend().cloud;
+  const tree = () => (
+    <SessionStoreProvider store={createSessionStore(sessionActions.authenticated(TEST_USER))}>
+      <ProtectedStoresProvider cloud={cloud}>
+        <ProtectedStoresGate>
+          <Probe />
+          <AnchorEnvironmentContext
+            value={{
+              available: true,
+              createChain: () => chain,
+              createVerifier: () => () => Promise.reject(new Error('unused')),
+            }}
+          >
+            <main>
+              <ProvenanceView />
+            </main>
+          </AnchorEnvironmentContext>
+        </ProtectedStoresGate>
+      </ProtectedStoresProvider>
+    </SessionStoreProvider>
+  );
+  const view = render(tree());
+  await screen.findByTestId('no-events');
+  const stores = held.stores;
+  if (stores === null) throw new Error('no stores');
+  const saved = await stores.repositories.provenance.appendEvent({
+    id: ANCHOR_EVENT_ID,
+    type: 'entity_state_change',
+    worldId: null,
+    entityKey: 'a',
+    schemaVersion: 1,
+    canonicalJson: FIXTURE_ENTITY_STATE_CHANGE_JSON,
+    salt: FIXTURE_SALT,
+    eventHash: FIXTURE_ENTITY_STATE_CHANGE_HASH,
+  });
+  if (!saved.ok) throw new Error('seed');
+  if (options.pendingTransaction) {
+    await stores.repositories.provenance.addTransaction(ANCHOR_EVENT_ID, {
+      id: '22222222-2222-4222-8222-222222222222',
+      txHash: TX_HASH,
+      chainId: 84532,
+      contract: CONTRACT,
+      submitter: ACCOUNT,
+      submittedAt: Math.floor(Date.now() / 1000) - 30,
+      receipt: 'pending',
+    });
+  }
+  view.unmount();
+  render(tree());
+  await screen.findByTestId('event-card');
+  const remounted = held.stores;
+  if (remounted === null) throw new Error('no stores after remount');
+  await act(async () => {
+    await remounted.wallet.connect({
+      id: 'w',
+      name: 'Mock wallet',
+      icon: null,
+      rdns: null,
+      source: 'eip6963',
+      provider: new MockProvider({ accounts: [ACCOUNT] }),
+    });
+  });
 }
 
 /** Renders the control (online), moves it to the state where the control shows, then goes offline. */
@@ -319,6 +409,33 @@ const CASES: Record<ConnectivityControlId, () => void | Promise<void>> = {
     await user.click(button('Cancel'));
     expectBlocked(button('Delete all my data'), 'deleteAllMyData');
   },
+  async anchorSubmit() {
+    await mountAnchoring({ pendingTransaction: false });
+    const submit = button('Submit to Base Sepolia');
+    await waitFor(() => {
+      expect(submit.disabled).toBe(false);
+    });
+    setOnline(false);
+    expectBlocked(submit, 'anchorSubmit');
+    // The reason sits in the list that also names the other reasons, and here it is the only one.
+    expect(screen.getByTestId('submit-reasons').textContent).toBe(offlineReason('anchorSubmit'));
+  },
+  async anchorReceiptCheck() {
+    await mountAnchoring({ pendingTransaction: true });
+    await waitFor(() => {
+      expect(button('Check receipt again').disabled).toBe(false);
+    });
+    setOnline(false);
+    expectBlocked(button('Check receipt again'), 'anchorReceiptCheck');
+  },
+  async anchorRecover() {
+    await mountAnchoring({ pendingTransaction: false });
+    await waitFor(() => {
+      expect(button('Find an existing anchor').disabled).toBe(false);
+    });
+    setOnline(false);
+    expectBlocked(button('Find an existing anchor'), 'anchorRecover');
+  },
   async verifyOnChain() {
     const user = userEvent.setup();
     render(
@@ -422,9 +539,12 @@ describe('R-16.4 coverage', () => {
     'cloud persistence': ['accountName', 'accountPassword', 'deleteAllMyData'],
     'Storage uploads and downloads': ['keepOriginalCsv', 'keptFiles', 'checkStoredFiles'],
     'backups saved to cloud': 'no control: backups are downloaded files in this version',
-    'wallet transactions': 'no control yet: the wallet and anchoring are placeholders',
+    'wallet transactions': ['anchorSubmit'],
+    'anchor recovery from chain logs': ['anchorRecover'],
+    'wallet connection':
+      'not listed: connecting only talks to the wallet extension (eth_requestAccounts, eth_chainId) and never to this app or its cloud, so it works offline',
     'on-chain verification': ['verifyOnChain'],
-    'receipt checks': 'no control yet: receipts are checked with anchoring',
+    'receipt checks': ['anchorReceiptCheck'],
     'fetching worlds not in the cache':
       'not a control: opening a world that is not on this device shows WORLD_NOT_ON_DEVICE',
   };

@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { deriveStatus, parseJsonSafely, previousCheckLabel } from '../../../core/events';
 import type { ProvenanceEvent } from '../../../core/model/types';
 import { exportVerificationBundle } from '../../../services/provenance/exportBundle';
+import { PendingSyncLabel } from '../../PendingSyncLabel';
 import { buttonClass, secondaryButtonClass } from '../../public/FormField';
 import { downloadTextFile } from '../../worlds/downloadFile';
 import { AnchorControls } from './AnchorControls';
@@ -119,6 +120,7 @@ export function EventCard({ event }: { event: ProvenanceEvent }) {
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-base font-semibold">{TYPE_LABEL[event.type]}</h3>
         <StatusChip event={event} />
+        <PendingSyncLabel id={event.id} />
         {derived.check !== null && (
           <span className="text-sm text-fg-muted">Last check: {derived.check.result}</span>
         )}
