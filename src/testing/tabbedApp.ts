@@ -104,7 +104,7 @@ export function createTabbedApp(
               const run = (): unknown => {
                 if (state.dead) return undefined;
                 if (wrote && state.lose) {
-                  (value as typeof Promise.prototype.then).call(
+                  void (value as typeof Promise.prototype.then).call(
                     object,
                     () => undefined,
                     () => undefined,
