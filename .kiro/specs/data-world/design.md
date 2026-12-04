@@ -1111,4 +1111,5 @@ These decisions were made by the owner after Revision 4 was approved. They take 
 12. **Offline banner wording** must not promise device copies before sync exists; in stage 2 it says that saving needs a connection. With stage 3 active the banner says that changes are saved on this device and will sync, and shows the last synced time.
 13. **Re-selecting a world after a failed load retries the load.**
 14. **Precache size:** the startup precache includes the cloud builder and the chain library (about 340 kB more). Accepted for now; trimming it is a later optimisation.
+15. **Base Sepolia deployment by the assistant (deviation from R-11.2 AC1).** For P10.3 the owner funded a testnet-only wallet and gave its private key to the assistant, which deployed `ProvenanceRegistry` with the env-var route in `docs/contract-deployment.md`. The key was kept only in the gitignored `contracts/.env`, never printed, logged or committed, and deleted after the deployment, verification and smoke test. The key is treated as exposed: it must never hold real funds. R-11.2 AC1 otherwise stands: future deployments are user-run and no secret is shared.
 

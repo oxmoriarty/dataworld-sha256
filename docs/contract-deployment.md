@@ -1,6 +1,8 @@
 # Deploying ProvenanceRegistry to Base Sepolia
 
-This is a user-run procedure. The assistant never receives, stores, logs or commits a private key, mnemonic, keystore password or other secret (R-11.2 AC1). Do not paste any of them into a chat, an issue or a pull request. What you send back after deploying is the **contract address** and the **deployment transaction hash**, both public.
+This is normally a user-run procedure, and the default rule is that the assistant never receives, stores, logs or commits a private key, mnemonic, keystore password or other secret (R-11.2 AC1). What you send back after deploying is the **contract address** and the **deployment transaction hash**, both public.
+
+**Deviation (owner decision, December 2026, design 16 item 15):** for the Base Sepolia deployment recorded at the end of this document, the owner chose to hand a testnet-only key to the assistant, which deployed with the env-var route. The key was kept only in the gitignored `contracts/.env`, was never printed, logged or committed, and the file was deleted after use. That key must be treated as exposed and never hold real funds. Any future deployment follows the user-run procedure below.
 
 Everything below runs in `contracts/` on Node 22. The workspace pins Hardhat 3.24.0, Hardhat Ignition 3.1.10 and Solidity 0.8.34 (EVM target `cancun`, optimizer 200 runs). See `design.md` section 10.2 for the verified facts and sources.
 
