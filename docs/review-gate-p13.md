@@ -4,7 +4,7 @@ This page is for the owner. It closes task P13.6 of `.kiro/specs/data-world/task
 results with you; list unresolved items." Nothing here is new work. It collects what the other
 documents already say, and it adds the numbers from a test run made for this gate.
 
-Snapshot: `main` at `fcb1bf0`. Sources: `tasks.md`, `design.md` section 16, and the documents
+Snapshot: `main` at `811695d` (after the P18.5 cloud backups). Sources: `tasks.md`, `design.md` section 16, and the documents
 named in each row below.
 
 Words used on this page:
@@ -20,22 +20,22 @@ Words used on this page:
 
 ### 1.1 What is verified
 
-These were run for this gate, on the tree above, with no network and no Supabase project.
+These were run for this gate on `main` at `811695d`, with no network and no Supabase project. The contract tests and the secret scan were re-run on the same tree on 4 December 2026.
 
 | Check                                        | Result                                                                                                           |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Unit and component tests (`npm test`)        | 4,331 passed, 0 failed, in 230 test files                                                                        |
+| Unit and component tests (`npm test`)        | 4,331 passed in 230 test files. One full run had the known ImportFlow flake fail once; the rerun passed (U-18)   |
 | Playwright browser tests (`test:e2e`)        | 188 passed, 0 failed (Chromium only), 6.8 minutes                                                                |
 | Contract tests (`hardhat test`)              | 26 passed, 0 failed                                                                                              |
 | Format check and security checks             | Both pass (section 5)                                                                                            |
-| Requirement traceability (`traceability.md`) | 509 acceptance criteria: 349 tested, 34 browser test only, 107 recorded check, 10 requirement level only, 9 gaps |
+| Requirement traceability (`traceability.md`) | 509 acceptance criteria: 349 tested, 34 browser test only, 110 recorded check, 11 requirement level only, 5 gaps |
 
 Reading the traceability numbers:
 
 - 383 of 509 criteria (75%) have an automated test. That is "Tested" plus "E2E only".
-- 107 criteria (21%) have no test but have a recorded check, such as a live check or an owner
+- 110 criteria (22%) have no test but have a recorded check, such as a live check or an owner
   task. Those checks **have not been run**. They promise a check, not a result.
-- 19 criteria (4%) are weak: 10 are "requirement level only" and 9 are gaps (section 2).
+- 16 criteria (3%) are weak: 11 are "requirement level only" and 5 are gaps (section 2).
 - A criterion marked "Tested" means a test names it. It does not prove the test is thorough.
 
 What the tests cover, in plain terms:
@@ -76,7 +76,7 @@ All of this passes its tests. None of it has touched a real Supabase project.
   browser flows work. They do not show Supabase behaves the same way.
 
 These tasks are unticked in `tasks.md` on purpose: P16.7 to P16.14, P17.5 to P17.7 and P17.12.
-Each says "built and tested against the in-repo fakes". The 119 live checks that close them are in
+Each says "built and tested against the in-repo fakes". The 128 live checks that close them are in
 `docs/pending-live-checks.md`.
 
 ### 1.3 What cannot be verified until live
@@ -117,7 +117,7 @@ live** (I do it once the project or site exists), **decision** (you choose, sect
 | U-15 | `ADMIN_CONTACT` is a placeholder (`src/services/support/adminContact.ts`), and the account-removal procedure has not been run once on a throwaway account (P14.7, live checks 14.7.1 and 14.7.2) | I must not invent a contact. Users need a way to ask for account removal                                                                                                                                                                                  | owner                                | Yes              |
 | U-16 | The repository uses the SHA-256 object format, which blocks Vercel's Git integration                                                                                                             | Your plan: move to a SHA-1 repository. History is kept, but push events and pull requests stay on the old repository. Commit ids change in a conversion, so ids quoted in docs (for example `f36ba08` in `security-review.md`) will not match             | owner, then assistant                | Yes              |
 | U-17 | Blockscout source verification                                                                                                                                                                   | Blockscout answered 429 (rate limit). The source is verified on Sourcify already, so this is optional. Retry command is in `docs/contract-deployment.md`. Basescan needs an API key and was not used                                                      | owner (optional)                     | No               |
-| U-18 | Known flaky UI tests: ImportFlow and Explorer                                                                                                                                                    | Reported to me for this gate. Not written down in the repository. All of them passed in the runs made for this gate, so I could not reproduce the failure. Playwright `retries` is 0, so a flake fails a CI run                                           | assistant now                        | No               |
+| U-18 | Known flaky UI tests: ImportFlow and Explorer                                                                                                                                                    | Reported to me for this gate and not written down elsewhere in the repository. In this gate's own runs ImportFlow failed once in a full vitest run and passed on rerun; Explorer did not fail. Playwright `retries` is 0, so a flake fails a run          | assistant now                        | No               |
 | U-19 | Deviation 16.15: you gave me a testnet key and I deployed with it                                                                                                                                | Accepted in the decision log. The key was only in a gitignored file and was deleted after use, but it is exposed. It must never hold real funds. R-11.2 AC1 otherwise stands: future deployments are run by you and no secret is shared                   | decision (accepted)                  | No               |
 | U-20 | `WorldManager` has a `try/finally` with no `catch` on save (`docs/error-handling.md`, Findings)                                                                                                  | An unexpected failure on save shows nothing to the user. It is logged by name and the screen stays usable. Adding a fixed "could not be saved" text changes behaviour, so it was left as a follow-up                                                      | assistant now                        | No               |
 | U-21 | P15.10 Email failure messages (`mapAuthEmailError`) are not built                                                                                                                                | Owner task: P15.8 to P15.15 are handled by you, so the assistant does not build or start them                                                                                                                                                             | owner                                | Yes              |
@@ -126,7 +126,7 @@ live** (I do it once the project or site exists), **decision** (you choose, sect
 | U-24 | P15.9 Live auth verification                                                                                                                                                                     | Needs U-23. Use your own team address until SMTP is set                                                                                                                                                                                                   | assistant after live                 | Yes              |
 | U-25 | P15.11 to P15.14 Gmail account, App Password, Supabase SMTP, live tests of sign-up and recovery email                                                                                            | Owner tasks. Without custom SMTP, only project team members get email, and only a few messages per hour                                                                                                                                                   | owner                                | Yes              |
 | U-26 | P16.5 Review and apply the migrations, one at a time, then run the access-control suite                                                                                                          | Owner task. I apply nothing without your explicit word for each migration. The checklist is P16.16 and `docs/p16-5-runbook.md`                                                                                                                            | owner                                | Yes              |
-| U-27 | The 119 live checks in `docs/pending-live-checks.md`, and P17.12, P17.18 live parts                                                                                                              | Each needs the project (and some a second browser profile). They close P16.7 to P16.14 and P17.5 to P17.17                                                                                                                                                | assistant after live, owner for some | Yes              |
+| U-27 | The 128 live checks in `docs/pending-live-checks.md`, and P17.12, P17.18 live parts                                                                                                              | Each needs the project (and some a second browser profile). They close P16.7 to P16.14, P17.5 to P17.17 and P18.5                                                                                                                                         | assistant after live, owner for some | Yes              |
 | U-28 | Stage gates P16.15, P17.10, P17.19                                                                                                                                                               | Each is a review with you after its live checks pass                                                                                                                                                                                                      | owner                                | Yes              |
 | U-29 | P11.10 live anchor from the app with MetaMask, and P12.4 live verification on a fresh profile with a different account                                                                           | Owner action, because it needs your wallet. The task wants a real transaction hash and an explorer link                                                                                                                                                   | owner                                | Yes              |
 | U-30 | P14.3 Vercel import, Supabase Site URL and redirect allow-list; then P14.4 preview test and P14.8 scan of the deployed site                                                                      | Owner connects Vercel. Needs U-16 first. I run P14.4 and P14.8 afterwards                                                                                                                                                                                 | owner, then assistant                | Yes              |
@@ -221,8 +221,8 @@ the first CSP is the wide `*.supabase.co` one and has to be changed again.
    output. Run `supabase/verification/catalog_checks.sql`. This closes SR-12 and informs D-3.
 6. **P15.11 to P15.14, you:** Gmail account, App Password, Supabase SMTP and the live email tests.
    Then **P15.15, you:** the SMTP runbook.
-7. **Live checks (me, with you for the second profile).** The 119 checks in
-   `docs/pending-live-checks.md`, in the order of the file: P16.7 to P16.14, then P17.5 to P17.17.
+7. **Live checks (me, with you for the second profile).** The 128 checks in
+   `docs/pending-live-checks.md`, in the order of the file: P16.7 to P16.14, then P17.5 to P17.17, then P18.5.
    I record dates and results, update the capacity table with real shapes (U-14), and tick the
    tasks. Then the stage gates P16.15, P17.10 and P17.19 with you.
 8. **P14.3, you:** import the repository into Vercel, set the four environment values, narrow the
