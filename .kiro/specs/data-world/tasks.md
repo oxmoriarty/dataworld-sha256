@@ -281,6 +281,7 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
   - Deps: P18.3, P12.1. Req: R-18.2 AC2, R-18.4. Done when: tests assert the status cap, historical labelling, and the notice text.
 - [ ] P18.5 Optional cloud backup in `backups`: reserve, upload, mark uploaded, list, download, delete. No count limit.
   - Deps: P18.2, P16.3, P16.11. Req: R-18.5, R-15.2 AC2. Done when: integration tests on the project with two namespaced test accounts incl. cross-user denial; a backup over the platform maximum is refused for cloud save with a reason and still downloadable.
+  - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 
 ## P9. Solidity provenance contract (M11, parallel stream)
 
@@ -363,6 +364,7 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 - [x] P13.5 Requirement traceability check: each AC maps to a test or a recorded manual check; gaps listed.
   - Deps: P13.2, P13.4, P13.7.
 - [ ] P13.6 **[GATE]** Review results with you; list unresolved items.
+  - Status: review summary prepared in `docs/review-gate-p13.md`; waiting for the owner's review and decisions D-1 to D-10.
 
 ## P14. Interface refinement and deployment (M12)
 
