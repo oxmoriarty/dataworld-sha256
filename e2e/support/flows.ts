@@ -40,9 +40,20 @@ export async function logIn(page: Page, email = 'ada@example.com'): Promise<void
   await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
 }
 
-/** Loads the bundled sample from the Import page (session only). */
-export async function loadSample(page: Page, origin: string): Promise<void> {
-  await page.goto(`${origin}/app/import`);
+/**
+ * Loads the bundled sample from the Import page (session only). With an origin it opens the page
+ * by URL. With null it uses the navigation, which keeps a session that only lives in the page
+ * (a page load ends the auth double's session unless the test started signed in).
+ */
+export async function loadSample(page: Page, origin: string | null): Promise<void> {
+  if (origin === null) {
+    await page
+      .getByRole('navigation', { name: 'Application' })
+      .getByRole('link', { name: 'Import', exact: true })
+      .click();
+  } else {
+    await page.goto(`${origin}/app/import`);
+  }
   await page.getByRole('button', { name: /Load sample/ }).click();
   await expect(page.getByRole('button', { name: /World: .*Synthetic data/ })).toBeVisible();
 }

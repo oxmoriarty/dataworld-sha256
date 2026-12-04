@@ -16,5 +16,15 @@ export default defineConfig({
   retries: 0,
   timeout: 60_000,
   reporter: [['list']],
-  use: { browserName: 'chromium', serviceWorkers: 'allow' },
+  use: {
+    browserName: 'chromium',
+    serviceWorkers: 'allow',
+    // The suite never uses the real network (docs/e2e-suite.md). Every host except the local test
+    // server fails to resolve, so a request that a test did not intercept cannot leave the machine
+    // and cannot make a run depend on one. Requests that a test answers with `page.route` never
+    // need a lookup, so they are not affected.
+    launchOptions: {
+      args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'],
+    },
+  },
 });

@@ -118,10 +118,12 @@ test.describe('with no wallet provider on the page', () => {
     const submitter = '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd';
     const traffic = await recordRequests(page, site.origin, {
       answer: chainAnswerer({
-        submitter,
-        eventHash: FIXTURE_ENTITY_STATE_CHANGE_HASH,
-        blockTime: BLOCK_TIME,
-        blockNumber: BLOCK_NUMBER,
+        holds: {
+          submitter,
+          eventHash: FIXTURE_ENTITY_STATE_CHANGE_HASH,
+          blockTime: BLOCK_TIME,
+          blockNumber: BLOCK_NUMBER,
+        },
       }),
     });
     const built = buildVerificationBundle({

@@ -102,19 +102,28 @@ export const WRITE_METHODS = ['eth_sendTransaction', 'eth_sendRawTransaction', '
 
 const word = (value: bigint | number): string => BigInt(value).toString(16).padStart(64, '0');
 
-/**
- * Answers JSON-RPC like a Base Sepolia node. When `holds` is given, the registry reports that
- * (submitter, event hash) pair as anchored at `blockTime`.
- */
-export function chainAnswerer(holds?: {
-  submitter: string;
-  eventHash: string;
-  blockTime: number;
-  blockNumber: number;
-}): NonNullable<RecordOptions['answer']> {
-  const blockNumber = holds?.blockNumber ?? 1;
+export interface ChainScript {
+  /** The registry reports this (submitter, event hash) pair as anchored at `blockTime`. */
+  readonly holds?: {
+    readonly submitter: string;
+    readonly eventHash: string;
+    readonly blockTime: number;
+    readonly blockNumber: number;
+  };
+  /** A successful receipt for this transaction, as the node returns it after one block. */
+  readonly receipt?: {
+    readonly txHash: string;
+    readonly from: string;
+    readonly blockNumber: number;
+  };
+}
+
+/** Answers JSON-RPC like a Base Sepolia node, with only the facts in `script`. */
+export function chainAnswerer(script: ChainScript = {}): NonNullable<RecordOptions['answer']> {
+  const { holds, receipt } = script;
+  const blockNumber = holds?.blockNumber ?? receipt?.blockNumber ?? 1;
   return (call) => {
-    const respond = (result: string) => ({ jsonrpc: '2.0', id: call.id, result });
+    const respond = (result: unknown) => ({ jsonrpc: '2.0', id: call.id, result });
     switch (call.method) {
       case 'eth_chainId':
         return respond('0x14a34');
@@ -122,6 +131,27 @@ export function chainAnswerer(holds?: {
         return respond(`0x${blockNumber.toString(16)}`);
       case 'eth_getCode':
         return respond('0x608060405234801561001057600080fd5b50');
+      case 'eth_getTransactionReceipt':
+        return respond(
+          receipt === undefined
+            ? null
+            : {
+                transactionHash: receipt.txHash,
+                transactionIndex: '0x0',
+                blockHash: `0x${'bb'.repeat(32)}`,
+                blockNumber: `0x${receipt.blockNumber.toString(16)}`,
+                from: receipt.from,
+                to: REGISTRY,
+                cumulativeGasUsed: '0x5208',
+                gasUsed: '0x5208',
+                effectiveGasPrice: '0x1',
+                contractAddress: null,
+                logs: [],
+                logsBloom: `0x${'00'.repeat(256)}`,
+                status: '0x1',
+                type: '0x2',
+              },
+        );
       case 'eth_call': {
         const tx = (call.params?.[0] ?? {}) as { data?: string; input?: string; to?: string };
         const data = (tx.data ?? tx.input ?? '').toLowerCase();
@@ -130,6 +160,7 @@ export function chainAnswerer(holds?: {
           tx.to?.toLowerCase() === REGISTRY &&
           data.slice(10) ===
             `${'0'.repeat(24)}${holds.submitter.slice(2)}${holds.eventHash.slice(2)}`;
+        if (holds === undefined) return respond('0x');
         return respond(`0x${word(known ? 1 : 0)}${word(known ? holds.blockTime : 0)}`);
       }
       default:
