@@ -24,8 +24,8 @@ These were run for this gate, on the tree above, with no network and no Supabase
 
 | Check                                        | Result                                                                                                           |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Unit and component tests (`npm test`)        | 4,281 passed, 1 skipped, 0 failed, in 228 test files                                                             |
-| Playwright browser tests (`test:e2e`)        | 186 passed, 0 failed, in 43 spec files (Chromium only), 6.8 minutes                                              |
+| Unit and component tests (`npm test`)        | 4,331 passed, 0 failed, in 230 test files                                                                        |
+| Playwright browser tests (`test:e2e`)        | 188 passed, 0 failed (Chromium only), 6.8 minutes                                                                |
 | Contract tests (`hardhat test`)              | 26 passed, 0 failed                                                                                              |
 | Format check and security checks             | Both pass (section 5)                                                                                            |
 | Requirement traceability (`traceability.md`) | 509 acceptance criteria: 349 tested, 34 browser test only, 107 recorded check, 10 requirement level only, 9 gaps |
@@ -111,7 +111,7 @@ live** (I do it once the project or site exists), **decision** (you choose, sect
 | U-09 | P13.7 Private-data protection on the deployed setup: no-session requests refused, second account cannot see the first, buckets private                                                           | Needs the project and the deployed URL. The task says any failure blocks release. P13.5 is ticked although it depends on P13.7                                                                                                                            | owner, assistant after live          | Yes              |
 | U-10 | R-1.6 Browser support: Chrome, Edge, Firefox and Safari                                                                                                                                          | Playwright runs one Chromium project (`playwright.config.ts`). No manual pass is recorded. No test, no check and no open task cover it                                                                                                                    | decision (D-4)                       | No               |
 | U-11 | R-11.3 AC1 and AC2 (optional source verification: it must not block other work; whether an API key is needed)                                                                                    | Gaps with no test, check or task. They are statements about an optional task, so a short note in `docs/contract-deployment.md` closes them                                                                                                                | assistant now                        | No               |
-| U-12 | P18.5 Optional cloud backup (R-18.5 AC1 to AC4)                                                                                                                                                  | Not built. The feature is optional. Local backup download works                                                                                                                                                                                           | decision (D-8)                       | No               |
+| U-12 | P18.5 Optional cloud backup (R-18.5 AC1 to AC4)                                                                                                                                                  | Built and tested against the fakes after this summary was first drafted. The live two-account checks (18.5.1 to 18.5.9 in `docs/pending-live-checks.md`) have not run                                                                                     | assistant after live                 | No               |
 | U-13 | Ten criteria with "requirement level only" evidence: R-4.6 AC4, R-8.7 AC6, R-11.2 AC4, AC5, AC7, R-12.1 AC5, R-13.7 AC7, R-14.6 AC8, R-16.6 AC2, R-18.1 AC3                                      | Tests cite the requirement but none names the criterion. Some may be covered in substance. `traceability.md` says each needs a look before release. R-11.2 AC4, AC5, AC7 are probably met by the deployment record                                        | assistant now                        | Yes              |
 | U-14 | Capacity signals not seen live (nine points in `docs/capacity-signals.md`, "Still unverified")                                                                                                   | The 402 body shape on each API, whether a 402 on one service reaches the others, the 405 and 503 bodies, a full disk, one guessed message, the 413 body, and the Storage policy error. An unrecognised signal ends as a visible failure and loses no data | assistant after live                 | No               |
 | U-15 | `ADMIN_CONTACT` is a placeholder (`src/services/support/adminContact.ts`), and the account-removal procedure has not been run once on a throwaway account (P14.7, live checks 14.7.1 and 14.7.2) | I must not invent a contact. Users need a way to ask for account removal                                                                                                                                                                                  | owner                                | Yes              |
@@ -120,8 +120,8 @@ live** (I do it once the project or site exists), **decision** (you choose, sect
 | U-18 | Known flaky UI tests: ImportFlow and Explorer                                                                                                                                                    | Reported to me for this gate. Not written down in the repository. All of them passed in the runs made for this gate, so I could not reproduce the failure. Playwright `retries` is 0, so a flake fails a CI run                                           | assistant now                        | No               |
 | U-19 | Deviation 16.15: you gave me a testnet key and I deployed with it                                                                                                                                | Accepted in the decision log. The key was only in a gitignored file and was deleted after use, but it is exposed. It must never hold real funds. R-11.2 AC1 otherwise stands: future deployments are run by you and no secret is shared                   | decision (accepted)                  | No               |
 | U-20 | `WorldManager` has a `try/finally` with no `catch` on save (`docs/error-handling.md`, Findings)                                                                                                  | An unexpected failure on save shows nothing to the user. It is logged by name and the screen stays usable. Adding a fixed "could not be saved" text changes behaviour, so it was left as a follow-up                                                      | assistant now                        | No               |
-| U-21 | P15.10 Email failure messages (`mapAuthEmailError`) are not built                                                                                                                                | The task has no live dependency. It can be written against the test double and the provisional table in `design.md` 3.5.2. The real shapes are confirmed in P15.13. R-13.7 AC8 is covered by an open task only                                            | assistant now                        | Yes              |
-| U-22 | P15.15 SMTP operations runbook (`docs/smtp-operations.md`) does not exist                                                                                                                        | Needs the limits you meet in P15.12 to P15.14                                                                                                                                                                                                             | assistant after live                 | No               |
+| U-21 | P15.10 Email failure messages (`mapAuthEmailError`) are not built                                                                                                                                | Owner task: P15.8 to P15.15 are handled by you, so the assistant does not build or start them                                                                                                                                                             | owner                                | Yes              |
+| U-22 | P15.15 SMTP operations runbook (`docs/smtp-operations.md`) does not exist                                                                                                                        | Owner task, like the rest of P15.8 to P15.15                                                                                                                                                                                                              | owner                                | No               |
 | U-23 | P15.8 Create the Supabase project and configure Auth (`docs/auth-configuration.md`)                                                                                                              | Owner task. Everything live waits on it. You give me the project URL and the publishable key. Secrets stay with you                                                                                                                                       | owner                                | Yes              |
 | U-24 | P15.9 Live auth verification                                                                                                                                                                     | Needs U-23. Use your own team address until SMTP is set                                                                                                                                                                                                   | assistant after live                 | Yes              |
 | U-25 | P15.11 to P15.14 Gmail account, App Password, Supabase SMTP, live tests of sign-up and recovery email                                                                                            | Owner tasks. Without custom SMTP, only project team members get email, and only a few messages per hour                                                                                                                                                   | owner                                | Yes              |
@@ -134,7 +134,7 @@ live** (I do it once the project or site exists), **decision** (you choose, sect
 | U-32 | `traceability.md` is a snapshot and `tasks.md` says "No task has been started" at the top                                                                                                        | The traceability document must be regenerated after the live results. The task file's status line is out of date                                                                                                                                          | assistant now                        | No               |
 
 Items not in your list that I found: U-04, U-11, U-13, U-20, U-21, U-22, U-29 and U-32. P15.10
-and P15.15 are my tasks, not yours, even though they sit in the P15.8 to P15.15 range.
+and P15.15 sit in the P15.8 to P15.15 range, which you handle yourself.
 
 Count by "blocking release" is in section 5.
 
@@ -168,7 +168,7 @@ already safe.
 Recommended: **accept Chromium-only for this gate, and add Firefox and WebKit Playwright projects
 for a small smoke subset after live**. The subset: login, import, Explorer, offline reload. Record
 a manual pass on Safari and Firefox for the rest.
-Trade-off: running all 186 tests on three browsers triples the run time (6.8 minutes now) and some
+Trade-off: running all 188 tests on three browsers triples the run time (6.8 minutes now) and some
 tests rely on Chromium-only options such as `--host-resolver-rules`, so they need changes. Chromium
 only is cheap and leaves the requirement's Firefox and Safari clauses untested, which should be
 stated in the release notes if you accept it. Choosing "accept" does not close R-1.6. It records a
@@ -194,10 +194,8 @@ manual-check note**. Three (R-11.2 AC4, AC5, AC7) are likely covered by the depl
 Trade-off: a few hours of work and some small tests. If you skip it, the traceability document
 keeps a known weak area into the final review.
 
-**D-8. P18.5 Optional cloud backup: build it for this release or defer.**
-Recommended: **defer**. The task is optional and local backup works.
-Trade-off: deferring leaves R-18.5 AC1 to AC4 open on purpose. Building it adds one more feature
-with its own live checks before release.
+**D-8. P18.5 Optional cloud backup.** No decision needed: it was built against the fakes after this
+summary was first drafted. Its live checks join step 7 below.
 
 **D-9. Flaky tests (U-18): how to treat them.**
 Recommended: **I find the cause and fix it first. Do not turn on Playwright retries.**
@@ -213,16 +211,16 @@ the first CSP is the wide `*.supabase.co` one and has to be changed again.
 ## 4. What happens next (live steps, in order)
 
 1. **You decide section 3**, in particular D-4 and D-6. Before anything live, I do the "assistant
-   now" items: U-04, U-11, U-13, U-18, U-20, U-21 and U-32, and D-1 and D-2 if you agree.
+   now" items: U-04, U-11, U-13, U-18, U-20 and U-32, and D-1 and D-2 if you agree.
 2. **Move the repository to SHA-1** (U-16), if you agree to D-6.
 3. **P15.8, you:** create the Supabase project and configure Auth. Send me the project URL and
    the publishable key only.
-4. **P15.9, me:** live auth checks with your own team address. This also tests D-1.
+4. **P15.9, you:** live auth checks with your own team address. This also tests D-1.
 5. **P16.5, you:** review the migrations with the P16.16 checklist and apply them, one at a time.
    I apply nothing without your word. Then run `npm run test:access-control` and share the
    output. Run `supabase/verification/catalog_checks.sql`. This closes SR-12 and informs D-3.
 6. **P15.11 to P15.14, you:** Gmail account, App Password, Supabase SMTP and the live email tests.
-   Then **P15.15, me:** the SMTP runbook.
+   Then **P15.15, you:** the SMTP runbook.
 7. **Live checks (me, with you for the second profile).** The 119 checks in
    `docs/pending-live-checks.md`, in the order of the file: P16.7 to P16.14, then P17.5 to P17.17.
    I record dates and results, update the capacity table with real shapes (U-14), and tick the
