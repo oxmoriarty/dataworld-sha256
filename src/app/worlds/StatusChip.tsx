@@ -1,6 +1,6 @@
 import { BadgeCheck, CircleCheck, CircleDashed, CircleX, Clock } from 'lucide-react';
-import { deriveStatus, statusLabel, type EventStatus } from '../../../core/events';
-import type { ProvenanceEvent } from '../../../core/model/types';
+import { deriveStatus, statusLabel, type EventStatus } from '../../core/events';
+import type { ProvenanceEvent } from '../../core/model/types';
 
 const ICONS = {
   local: CircleDashed,

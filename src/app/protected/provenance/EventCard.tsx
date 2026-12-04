@@ -5,7 +5,7 @@ import { exportVerificationBundle } from '../../../services/provenance/exportBun
 import { buttonClass, secondaryButtonClass } from '../../public/FormField';
 import { downloadTextFile } from '../../worlds/downloadFile';
 import { AnchorControls } from './AnchorControls';
-import { StatusChip } from './StatusChip';
+import { StatusChip } from '../../worlds/StatusChip';
 import { DeleteEventControl } from './DeleteEventControl';
 import { TransactionList } from './TransactionList';
 import { VerifyControl } from './VerifyControl';

@@ -47,7 +47,7 @@ import {
   type LayoutSaveOutcome,
 } from '../../../services/layout/saveLayout';
 import type { LayoutRepository, ProvenanceRepository } from '../../../services/repositories';
-import { useWorldProvenance } from '../provenance/useWorldProvenance';
+import { useWorldProvenance } from '../../worlds/useWorldProvenance';
 import { navigate, useLocation } from '../../router/history';
 import { provenanceHref } from '../../worlds/provenanceParams';
 import { EntityInspector } from '../inspector/EntityInspector';

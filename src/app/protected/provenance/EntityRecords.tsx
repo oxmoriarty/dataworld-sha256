@@ -4,9 +4,9 @@
  */
 import type { ProvenanceEvent } from '../../../core/model/types';
 import { Link } from '../../router/Link';
-import { TYPE_LABEL, failedRecordsText } from './wording';
-import { StatusChip } from './StatusChip';
-import type { WorldProvenance } from './useWorldProvenance';
+import { TYPE_LABEL, failedRecordsText } from '../../worlds/provenanceText';
+import { StatusChip } from '../../worlds/StatusChip';
+import type { WorldProvenance } from '../../worlds/useWorldProvenance';
 
 function formatTime(seconds: number): string {
   return `${new Date(seconds * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;

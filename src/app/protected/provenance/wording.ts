@@ -1,11 +1,4 @@
-import type { EventType } from '../../../core/events';
 import type { ProvenanceStorage } from '../../../state';
-
-export const TYPE_LABEL: Readonly<Record<EventType, string>> = {
-  scenario_report: 'Scenario report',
-  entity_state_change: 'Entity state change',
-  dataset_snapshot: 'Dataset snapshot',
-};
 
 export const SALT_WARNING =
   'The salt is a private random value inside this record. It is what lets anyone who holds the verification bundle check the record, so keep it private until you decide to share it. If this record and every export of it are gone, an anchor of it can no longer be verified.';
@@ -33,13 +26,6 @@ export const STORAGE_NOTE: Readonly<Record<ProvenanceStorage, string>> = {
   session: 'Records are kept for this session only and disappear when you sign out or reload.',
 };
 
-/** Warning for records that failed the hash check on load (owner decision 16.6). They are not shown. */
-export function failedRecordsText(count: number): string {
-  return count === 1
-    ? '1 record failed its integrity check.'
-    : `${String(count)} records failed their integrity check.`;
-}
-
 /** Warning for records that could not be decoded on load (owner decision 16.11). They are not shown. */
 export function unreadableRecordsText(count: number): string {
   return count === 1
@@ -52,3 +38,5 @@ export const RESTORED_PENDING_TEXT = 'Restored from a backup, not yet checked';
 
 /** A restored transaction whose receipt was read by this app after the restore. */
 export const RESTORED_SETTLED_TEXT = 'Restored from a backup, receipt read here';
+
+export { TYPE_LABEL, failedRecordsText } from '../../worlds/provenanceText';

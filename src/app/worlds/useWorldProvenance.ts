@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { ProvenanceEvent } from '../../../core/model/types';
-import type { ProvenanceRepository } from '../../../services/repositories';
+import type { ProvenanceEvent } from '../../core/model/types';
+import type { ProvenanceRepository } from '../../services/repositories';
 
 export type WorldProvenance =
   | { readonly status: 'loading' }

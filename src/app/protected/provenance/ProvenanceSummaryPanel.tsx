@@ -6,10 +6,10 @@
 import type { World } from '../../../core/model/types';
 import type { ProvenanceRepository } from '../../../services/repositories';
 import { Link } from '../../router/Link';
-import { TYPE_LABEL, failedRecordsText } from './wording';
-import { StatusChip } from './StatusChip';
+import { TYPE_LABEL, failedRecordsText } from '../../worlds/provenanceText';
+import { StatusChip } from '../../worlds/StatusChip';
 import { STATUS_ORDER, summarizeProvenance } from './summary';
-import { useWorldProvenance } from './useWorldProvenance';
+import { useWorldProvenance } from '../../worlds/useWorldProvenance';
 import { statusLabel } from '../../../core/events';
 
 function formatTime(seconds: number): string {

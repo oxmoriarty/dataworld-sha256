@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { LIMITATION_AFFECTED_MEANING } from '../../../core/simulation';
 import { Link } from '../../router/Link';
 import { EntityRecords } from '../provenance/EntityRecords';
-import type { WorldProvenance } from '../provenance/useWorldProvenance';
+import type { WorldProvenance } from '../../worlds/useWorldProvenance';
 import {
   COLLAPSE_LIMIT,
   disruptHref,
