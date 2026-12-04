@@ -26,12 +26,12 @@ checks that after every build.
 Set these in the Vercel project (Production and Preview). All four are public: Vite compiles them
 into the scripts every visitor downloads.
 
-| Variable                        | Required | Value                                                                                                                         |
-| ------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_SUPABASE_URL`             | yes      | `https://<project-ref>.supabase.co`                                                                                           |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | yes      | The publishable key (`sb_publishable_...`)                                                                                    |
-| `VITE_REGISTRY_ADDRESS`         | yes      | `0xEDA624369a8Cf519Fc962A6F4F441723C0CD2860` (Base Sepolia, see `deployments/base-sepolia.json`). Without it anchoring is off |
-| `VITE_BASE_RPC_URL`             | no       | Defaults to `https://sepolia.base.org`. See the CSP note below                                                                |
+| Variable                        | Required      | Value                                                                                                                         |
+| ------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_SUPABASE_URL`             | yes           | `https://<project-ref>.supabase.co`                                                                                           |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | yes           | The publishable key (`sb_publishable_...`)                                                                                    |
+| `VITE_REGISTRY_ADDRESS`         | for anchoring | `0xEDA624369a8Cf519Fc962A6F4F441723C0CD2860` (Base Sepolia, see `deployments/base-sepolia.json`). Without it anchoring is off |
+| `VITE_BASE_RPC_URL`             | no            | Defaults to `https://sepolia.base.org`. See the CSP note below                                                                |
 
 No other variable is needed. Never add the Supabase secret key, a service-role key, a database
 password, SMTP credentials or a wallet key to Vercel (R-13.5, R-19.7). No database credential is

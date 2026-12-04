@@ -29,8 +29,7 @@ made.
 - Explorer (graph, filters, search, inspector, compare), Scenario Lab, Reports (with print layout)
   and a standalone Verify view.
 - Provenance records, a wallet connection that is separate from the account, anchoring on Base
-  Sepolia and verification. Anchoring is live on Base Sepolia: the `ProvenanceRegistry` contract is
-  deployed at `0xEDA624369a8Cf519Fc962A6F4F441723C0CD2860`, checked by the repository's verification script and a smoke test (see
+  Sepolia and verification. The `ProvenanceRegistry` contract is live on Base Sepolia, deployed at `0xEDA624369a8Cf519Fc962A6F4F441723C0CD2860`, checked by the repository's verification script and a smoke test (see
   [deployments/base-sepolia.json](deployments/base-sepolia.json) and
   [docs/contract-deployment.md](docs/contract-deployment.md)). A build turns anchoring on when
   `VITE_REGISTRY_ADDRESS` is set to that address; without it the app shows "Provenance contract not

@@ -41,6 +41,17 @@ if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) {
   process.exit(2);
 }
 
+// Any failure below is reported by name only: a viem error message can contain the full RPC URL,
+// which may carry a provider key.
+process.on('uncaughtException', (e) => {
+  console.error(`Smoke test failed: ${e instanceof Error ? e.name : 'error'}`);
+  process.exit(1);
+});
+process.on('unhandledRejection', (e) => {
+  console.error(`Smoke test failed: ${e instanceof Error ? e.name : 'error'}`);
+  process.exit(1);
+});
+
 const account = privateKeyToAccount(key);
 const transport = http(rpcUrl);
 const pub = createPublicClient({ chain: baseSepolia, transport });
