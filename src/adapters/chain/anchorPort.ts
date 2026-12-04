@@ -41,7 +41,7 @@ export interface AnchorFailure {
 const MESSAGES: Readonly<Record<AnchorFailureCode, string>> = {
   offline: 'Submitting needs a connection to the network and to your account. You are offline.',
   not_saved:
-    'This record is not saved to your account yet. Submitting waits until it is, so the record and its salt cannot be lost.',
+    'This record is not saved to your account yet. Submitting waits until it is, so the record and its salt stay safe in your account.',
   not_configured: 'Anchoring is not available: the registry contract is not configured.',
   not_connected: 'No wallet is connected. Connect a wallet to submit.',
   wrong_network: 'Your wallet is not on Base Sepolia (chain id 84532). Switch the network first.',
