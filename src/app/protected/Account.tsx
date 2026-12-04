@@ -7,7 +7,10 @@ import {
   validateFullName,
   validatePassword,
 } from '../auth/validation';
-import { ACCOUNT_REMOVAL_NOTICE } from '../../services/storage/deletionWording';
+import {
+  ACCOUNT_REMOVAL_HOW_TO,
+  ACCOUNT_REMOVAL_NOTICE,
+} from '../../services/storage/deletionWording';
 import { DataAndStoragePanel } from './DataAndStorage';
 import { Link } from '../router/Link';
 import { useConnectionGate } from '../connectivityOnly';
@@ -273,6 +276,7 @@ export default function AccountView() {
           Account removal
         </h2>
         <p>{ACCOUNT_REMOVAL_NOTICE}</p>
+        <p data-testid="account-removal-how-to">{ACCOUNT_REMOVAL_HOW_TO}</p>
       </section>
 
       <p className="text-sm">

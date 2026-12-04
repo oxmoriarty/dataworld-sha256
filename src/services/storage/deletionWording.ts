@@ -1,3 +1,4 @@
+import { ADMIN_CONTACT } from '../support/adminContact';
 import type { DeleteAllReport } from './deleteAllData';
 
 /**
@@ -34,6 +35,9 @@ export const DELETE_ALL_ACCOUNT_NOTE =
 
 export const ACCOUNT_REMOVAL_NOTICE =
   'Removing your account is handled by the administrator. Deleting your application data does not remove your account. Contact the administrator to have your account removed. Removing the account does not by itself remove Storage files, backups or bundles you hold, copies in browsers, or anchors on the chain.';
+
+/** Account section: what to do and what happens next (design 12.9). Never offers an in-app control. */
+export const ACCOUNT_REMOVAL_HOW_TO = `To ask for your account to be taken out of Supabase Authentication, first run Delete all my data, then contact ${ADMIN_CONTACT} and name the email address you registered with. The administrator then checks storage for files left under your account and confirms to you when it is done. Anchors on the chain, backups and bundles you hold, and copies in browsers stay. Use Clear local data in each browser you used.`;
 
 export function deleteWorldText(name: string, withFiles: boolean): string {
   return `Delete “${name}”? This deletes the world, its saved scenarios, results, reports and its saved layout${withFiles ? ', and any original CSV files kept for it' : ''}.`;

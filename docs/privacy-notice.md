@@ -33,7 +33,9 @@ changes.
 ## Open item
 
 No administrator contact is published yet (OT-5), so the notice says "contact the administrator"
-without an address. Add it to `removal-process` once the owner supplies it.
+without an address. Account shows the contact through `ADMIN_CONTACT`
+(`src/services/support/adminContact.ts`, a marked placeholder). Add it to `removal-process` once the
+owner supplies it. See [support-and-account-removal.md](support-and-account-removal.md).
 
 ## Statements
 

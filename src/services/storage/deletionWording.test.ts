@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DeleteAllReport } from './deleteAllData';
 import {
+  ACCOUNT_REMOVAL_HOW_TO,
   ACCOUNT_REMOVAL_NOTICE,
   ACCOUNT_UNAFFECTED,
   DELETE_ALL_ACCOUNT_NOTE,
@@ -102,6 +103,7 @@ describe('deletion wording', () => {
     ['delete event', DELETE_EVENT_TEXT],
     ['delete file', DELETE_FILE_TEXT],
     ['account removal notice', ACCOUNT_REMOVAL_NOTICE],
+    ['account removal how to', ACCOUNT_REMOVAL_HOW_TO],
     ...everyReportVariant.map((r, i): [string, string] => [
       `delete all result ${String(i)}`,
       deleteAllSummary(r).join(' '),

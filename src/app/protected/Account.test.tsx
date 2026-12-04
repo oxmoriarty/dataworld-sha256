@@ -5,6 +5,7 @@ import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ok } from '../../core/result';
 import type { AuthResult, LogoutScope } from '../../services/auth';
+import { ADMIN_CONTACT } from '../../services/support/adminContact';
 import { FakeAuthService } from '../../testing/auth';
 import { AuthServiceProvider } from '../auth/AuthServiceContext';
 import { LogoutProvider } from '../auth/SessionActionsContext';
@@ -165,6 +166,8 @@ describe('Account', () => {
     expect(storage?.textContent).not.toMatch(/cloud (data )?(is|was|has been) deleted/i);
     expect(screen.getByRole('heading', { name: 'Account removal' })).toBeTruthy();
     expect(screen.getByText(/handled by the administrator/)).toBeTruthy();
+    // The contact is a marked placeholder until the owner supplies it (OT-5).
+    expect(screen.getByTestId('account-removal-how-to').textContent).toContain(ADMIN_CONTACT);
     expect(screen.queryByRole('button', { name: /delete/i })).toBeNull();
     expect(screen.getByRole('link', { name: 'Privacy notice' }).getAttribute('href')).toBe(
       '/privacy',
