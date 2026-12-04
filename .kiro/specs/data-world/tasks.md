@@ -301,7 +301,7 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
   - Deps: P9.5.
 - [x] P10.2 Ignition module, `hardhat.config` network entry using `configVariable`, step-by-step deployment instructions, and a read-only deployment verification script (checks tx, receipt, chain id, code at address, runtime bytecode match).
   - Deps: P10.1. Req: R-11.2 AC1, AC2. Done when: dry run on a local simulated network passes; verification script tested against a local deployment; scan shows no secrets.
-- [x] P10.3 **[USER]** Run the deployment on Base Sepolia and give me the contract address and transaction hash.
+- [x] P10.3 **[USER]** Run the deployment on Base Sepolia and give me the contract address and transaction hash. (Done by the assistant with the owner's testnet key; see design 16 item 15.)
   - Deps: P10.2.
 - [x] P10.4 Run the verification script against Base Sepolia, then write `deployments/base-sepolia.json` from its output.
   - Deps: P10.3. Req: R-11.2 AC3, AC4. Done when: all checks pass; file contains only script-produced values; explorer links included in the PR.
