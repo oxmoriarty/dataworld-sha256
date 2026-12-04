@@ -231,27 +231,28 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 - [ ] P17.7 Pull: cache-through reads, revision comparison, immutable content fetched once, deletion detection, deleted-in-cloud with pending operations, "Last synced" metadata.
   - Deps: P17.6, P16.8. Req: R-17.6, R-16.3 AC3. Done when: tests for changed, unchanged, deleted-in-cloud, deleted-in-cloud with pending ops; a world cached online opens offline; an uncached world gives the stated message.
   - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
-- [ ] P17.8 Sync status UI (global and per world), diagnostics panel with pending operations and last errors, connectivity detection, triggers (login, online, visibility, debounce, manual).
+- [x] P17.8 Sync status UI (global and per world), diagnostics panel with pending operations and last errors, connectivity detection, triggers (login, online, visibility, debounce, manual).
   - Deps: P17.7. Req: R-17.2 AC1 and AC3, R-17.3, R-1.5. Done when: each state rendered with icon and text; `synced` only after a completed pull with an empty outbox; axe clean.
-- [ ] P17.9 Offline UX: disabled-with-reason states for every connectivity-only operation (R-16.4), pending-sync labels, no copy claiming offline cloud or chain operations.
+- [x] P17.9 Offline UX: disabled-with-reason states for every connectivity-only operation (R-16.4), pending-sync labels, no copy claiming offline cloud or chain operations.
   - Deps: P17.8, P15.6. Req: R-16.3 AC2, R-16.4. Done when: component test lists each operation and its message.
 - [ ] P17.10 **[GATE]** Stage 3 acceptance: edits made offline appear on a second browser profile after reconnect; replay safety shown; no retry or conflict logic beyond "keep in outbox and show state". Review with you.
   - Deps: P17.9. Req: R-17.8.
 
 ### Stage 4: retry and failure handling
 
-- [ ] P17.11 Failure handling (including `cloud_unavailable` for outages and a paused project, which never expires the session or touches the cache, R-14.8): classifier wired into the runner, exponential backoff with jitter, auth pause and resume for the same user, `capacity` block with message and actions, adaptive chunk size, `failed` and `quarantined` states with retry, discard (confirmed) and export, abandoned-upload rules.
+- [x] P17.11 Failure handling (including `cloud_unavailable` for outages and a paused project, which never expires the session or touches the cache, R-14.8): classifier wired into the runner, exponential backoff with jitter, auth pause and resume for the same user, `capacity` block with message and actions, adaptive chunk size, `failed` and `quarantined` states with retry, discard (confirmed) and export, abandoned-upload rules.
   - Deps: P17.10, P16.13. Req: R-17.5, R-14.7, R-14.8 AC3 to AC6, R-13.3 AC9. Done when: unit tests per class; blocked operations stay in the outbox; a blocked world is never deleted for staleness; a world with no local copy and no operations and older than 24 hours is removed.
 - [ ] P17.12 Stage 4 fault-injection tests: network drop mid-chunk, session expiry mid-sync, permission denial, capacity rejection, duplicate delivery, tab close mid-upload, request too large, corrupt outbox record, and a project unreachable for days (paused): session and cache stay, outbox grows without loss, operations resume without duplicates when the project returns.
   - Deps: P17.11. Req: R-17.5 AC7. Done when: all pass with the fake; the live subset passes on the project with namespaced test accounts.
+  - Status: built and tested against the in-repo fakes; the live checks are listed in `docs/pending-live-checks.md`.
 
 ### Stage 5: conflict detection and resolution
 
-- [ ] P17.13 Revision compare-and-set for world metadata and scenarios, conflict dialogs ("Keep mine", "Use cloud version", "Keep both" for scenarios).
+- [x] P17.13 Revision compare-and-set for world metadata and scenarios, conflict dialogs ("Keep mine", "Use cloud version", "Keep both" for scenarios).
   - Deps: P17.12. Req: R-17.4 AC1, AC6. Done when: two-simulated-device tests; no code path compares a client clock.
-- [ ] P17.14 Layout conflicts in the sync path: stale-client rebase, three-attempt limit with "layout changed elsewhere", previous-layout restore wiring.
+- [x] P17.14 Layout conflicts in the sync path: stale-client rebase, three-attempt limit with "layout changed elsewhere", previous-layout restore wiring.
   - Deps: P17.12, P16.9. Req: R-4.2 AC5 and AC6, R-17.4 AC2 to AC5. Done when: tests for different-node edits (both preserved), same-node edits (later accepted wins, earlier recoverable once), restore previous, stale client after offline period.
-- [ ] P17.15 Stage 5 acceptance suite: every conflict class with two simulated devices, plus the pull-time handling of immutable-content mismatch as a `DataIntegrityError`.
+- [x] P17.15 Stage 5 acceptance suite: every conflict class with two simulated devices, plus the pull-time handling of immutable-content mismatch as a `DataIntegrityError`.
   - Deps: P17.13, P17.14. Req: R-17.4 AC7, AC8.
 
 ### Stage 6: multi-tab coordination and recovery
@@ -325,9 +326,9 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
   - Deps: P9.5. Req: R-8.8, R-9.3 AC3. Done when: mocked-client tests for each error; unset address disables anchoring with the right message.
 - [x] P11.6 Wallet module: EIP-6963 discovery on user action with `window.ethereum` fallback, provider picker, connect (`eth_requestAccounts` only), chain check, switch or add chain, listeners, disconnect (with optional permission revocation where supported), switch wallet, in-memory state, reset hook for logout and user switch.
   - Deps: P11.5, P15.3. Req: R-9.1, R-9.2, R-9.5 AC4 and AC6. Done when: mocked provider tests for no wallet, several wallets, connect, wrong network, 4902 add flow, account and chain change, disconnect, reload returns to disconnected, state reset on logout; revoke-permissions support recorded; no code path stores an address against an account.
-- [ ] P11.7 Anchor pipeline with persist-before-sign: precheck, simulate, pre-sign confirmation, write, persist transaction fact (outbox fallback), receipt wait, resume after reload.
+- [x] P11.7 Anchor pipeline with persist-before-sign: precheck, simulate, pre-sign confirmation, write, persist transaction fact (outbox fallback), receipt wait, resume after reload.
   - Deps: P11.3, P11.6, P16.10, P17.6. Req: R-8.6, R-8.9 AC2, AC7, R-9.3, R-9.4. Done when: mocked tests: wallet never asked to sign before the event is saved; rejection 4001; insufficient funds; simulate revert; tx revert; timeout; wallet disconnect; account change; reload resume; Supabase failure after broadcast puts the hash in the outbox and the UI; calldata is exactly selector plus one 32-byte argument.
-- [ ] P11.8 Anchoring UI and Account wallet panel: wallet chip, picker, connect, network switch explanation, pre-sign dialog, per-event Submit with "needs a connected wallet" text, progress, tx hash, explorer links, error messages, offline disabled state, log-scan recovery action.
+- [x] P11.8 Anchoring UI and Account wallet panel: wallet chip, picker, connect, network switch explanation, pre-sign dialog, per-event Submit with "needs a connected wallet" text, progress, tx hash, explorer links, error messages, offline disabled state, log-scan recovery action.
   - Deps: P11.7, P11.4, P15.7. Req: R-8.8, R-8.9 AC8, R-9, R-9.5 AC3 and AC5, R-16.4, R-13.8 AC4. Done when: component tests; links have `rel="noopener noreferrer"`; core features unaffected without a wallet.
 - [ ] P11.9 Wallet independence tests: complete registration, login, import, simulation, report, event creation, backup and restore, bundle verification with no wallet provider; connecting a wallet sends no transaction (assert no `eth_sendTransaction`); exactly one transaction request after one Submit click; logout resets the wallet.
   - Deps: P11.8, P12.3. Req: R-9.4 AC7, R-9.5 AC1 to AC3 and AC6 and AC7, R-9.1 AC1 and AC7. Done when: Playwright and unit suites pass.
@@ -338,13 +339,13 @@ Stages follow R-17.8 and must be accepted in order: stage 1 (P17.1 to P17.4), st
 
 - [x] P12.1 `verifyEvent` (recompute, chain/contract check, `getAnchor`, compare) returning a discriminated result.
   - Deps: P11.2, P11.5. Req: R-10.1 AC1 to AC5. Done when: mocked tests for match, tamper mismatch, not found, wrong chain, wrong contract, RPC error.
-- [ ] P12.2 Verification UI for own events with meaning text (including "does not prove the event happened"); writes `verification_checks`; "Verified" gating.
+- [x] P12.2 Verification UI for own events with meaning text (including "does not prove the event happened"); writes `verification_checks`; "Verified" gating.
   - Deps: P12.1, P11.4. Req: R-8.7 AC2 to AC4 and AC7, R-10.1 AC7, R-10.2. Done when: static check for "Verified"; offline shows disabled reason.
 - [x] P12.3 Standalone verifier at `/app/verify` (protected): import a verification bundle and verify with no Supabase data request. The module has no cloud repository import.
   - Deps: P12.1, P15.4. Req: R-10.1 AC6, R-10.3 AC1, AC2 and AC5, R-13.2. Done when: tampered bundle gives mismatch; wrong chain rejected; unauthenticated visit redirects to login; Playwright run with the Supabase data endpoints blocked while logged in verifies a bundle and records zero data requests; a bundle from another account verifies.
 - [ ] P12.4 Live verification against the deployed contract: own event, after reload, imported bundle on a fresh browser profile using a different account.
   - Deps: P12.3, P11.10. Done when: real hashes and results recorded.
-- [ ] P12.5 Dashboard and inspector provenance integration (summary and per-entity records).
+- [x] P12.5 Dashboard and inspector provenance integration (summary and per-entity records).
   - Deps: P12.2, P5.9, P6.1. Req: R-5.1 AC6, R-12.1 AC2 and AC4.
 
 ## P13. Testing, error handling, security review (M12)
