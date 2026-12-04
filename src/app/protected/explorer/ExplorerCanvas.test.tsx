@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { World } from '../../../core/model/types';
+import type { ProvenanceEvent, World } from '../../../core/model/types';
 import { createInMemoryRepositories } from '../../../adapters/memory/memoryRepositories';
 import * as flow from '../../../adapters/flow';
 import { buildGraph } from '../../../core/graph';
@@ -170,6 +170,58 @@ describe('inspector', () => {
     );
     expect(screen.getByTestId('inspector').getAttribute('data-entity-key')).toBe('b');
     expect(screen.getByTestId('explorer-canvas').getAttribute('data-selected-key')).toBe('b');
+  });
+
+  it('lists the records of the selected entity with their derived status, from the repository', async () => {
+    const stored = (id: string, entityKey: string, receipt?: 'success'): ProvenanceEvent => ({
+      id,
+      type: 'entity_state_change',
+      worldId: 'big',
+      entityKey,
+      schemaVersion: 1,
+      canonicalJson: '{}',
+      salt: `0x${'11'.repeat(32)}`,
+      eventHash: `0x${id.repeat(64).slice(0, 64)}`,
+      createdAt: 1_700_000_000,
+      transactions:
+        receipt === undefined
+          ? []
+          : [
+              {
+                id: `t${id}`,
+                txHash: `0x${'22'.repeat(32)}`,
+                chainId: 84532,
+                contract: `0x${'33'.repeat(20)}`,
+                submitter: `0x${'44'.repeat(20)}`,
+                submittedAt: 1_700_000_100,
+                receipt,
+                blockNumber: '5',
+              },
+            ],
+      verifications: [],
+    });
+    const provenance = {
+      listEvents: () =>
+        Promise.resolve({
+          ok: true as const,
+          value: {
+            events: [stored('1', 'e7'), stored('2', 'e7', 'success'), stored('3', 'e8')],
+            failed: [],
+          },
+        }),
+    };
+    // Above the render threshold nothing is drawn, so the inspector is the only panel updating.
+    render(<ExplorerCanvas world={worldOf(RENDER_THRESHOLD + 1)} provenance={provenance} />);
+    fireEvent.change(screen.getByLabelText('Search entities'), { target: { value: 'Thing 7' } });
+    const [first] = await screen.findAllByRole('button', { name: /Thing 7/ });
+    fireEvent.click(first ?? document.body);
+    const records = await screen.findAllByTestId('inspector-record');
+    expect(records.map((r) => within(r).getByTestId('status-chip').textContent)).toEqual([
+      'Local only',
+      'Confirmed',
+    ]);
+    // Another entity's record is not listed here: three records exist, two belong to this entity.
+    expect(records).toHaveLength(2);
   });
 
   it('works above the render threshold, where nothing is drawn', async () => {

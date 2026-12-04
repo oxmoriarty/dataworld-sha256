@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildGraph } from '../../../core/graph';
-import type { Entity, Relationship } from '../../../core/model/types';
+import type { Entity, ProvenanceEvent, Relationship } from '../../../core/model/types';
 import { computeScenarioResult } from '../../../core/simulation';
 import { EntityInspector } from './EntityInspector';
 import { buildInspectorModel } from './inspectorModel';
@@ -186,5 +186,95 @@ describe('EntityInspector scenario section', () => {
     render(<EntityInspector model={modelWith('x')} onSelect={onSelect} />);
     fireEvent.click(within(screen.getByTestId('inspector-disrupting')).getByRole('button'));
     expect(onSelect).toHaveBeenCalledWith('d');
+  });
+});
+
+describe('EntityInspector provenance section', () => {
+  const stored = (id: string, entityKey: string, withTx = false): ProvenanceEvent => ({
+    id,
+    type: 'entity_state_change',
+    worldId: 'w',
+    entityKey,
+    schemaVersion: 1,
+    canonicalJson: '{}',
+    salt: `0x${'11'.repeat(32)}`,
+    eventHash: `0x${id.repeat(64).slice(0, 64)}`,
+    createdAt: 1_700_000_000 + Number(id),
+    transactions: withTx
+      ? [
+          {
+            id: `t${id}`,
+            txHash: `0x${'22'.repeat(32)}`,
+            chainId: 84532,
+            contract: `0x${'33'.repeat(20)}`,
+            submitter: `0x${'44'.repeat(20)}`,
+            submittedAt: 1_700_000_100,
+            receipt: 'pending',
+          },
+        ]
+      : [],
+    verifications: [],
+  });
+  const m = () => model([ent('a'), ent('b')], [rel('r1', 'a', 'b')], 'a');
+
+  it('says the records are not loaded when the caller did not supply them', () => {
+    render(<EntityInspector model={m()} onSelect={vi.fn()} />);
+    expect(
+      screen.getByRole('heading', { name: 'Provenance records' }).closest('section')?.textContent,
+    ).toMatch(/not loaded for this view/);
+  });
+
+  it('shows loading and error states', () => {
+    const { rerender } = render(
+      <EntityInspector model={m()} onSelect={vi.fn()} provenance={{ status: 'loading' }} />,
+    );
+    expect(screen.getByText('Loading records')).toBeTruthy();
+    rerender(<EntityInspector model={m()} onSelect={vi.fn()} provenance={{ status: 'error' }} />);
+    expect(screen.getByRole('alert').textContent).toBe('Could not load the provenance records.');
+  });
+
+  it("lists only this entity's records, newest first, with derived status and a link", () => {
+    render(
+      <EntityInspector
+        model={m()}
+        onSelect={vi.fn()}
+        provenance={{
+          status: 'ready',
+          failedCount: 0,
+          events: [stored('1', 'a'), stored('2', 'a', true), stored('3', 'b')],
+        }}
+      />,
+    );
+    const rows = screen.getAllByTestId('inspector-record');
+    expect(rows.map((r) => within(r).getByTestId('status-chip').textContent)).toEqual([
+      'Submitted',
+      'Local only',
+    ]);
+    const first = rows[0];
+    if (!first) throw new Error('no rows');
+    expect(within(first).getByRole('link').getAttribute('href')).toBe('/app/provenance#event-2');
+  });
+
+  it('has an explicit empty state, and warns about records that failed their check', () => {
+    render(
+      <EntityInspector
+        model={m()}
+        onSelect={vi.fn()}
+        provenance={{ status: 'ready', failedCount: 1, events: [stored('3', 'b')] }}
+      />,
+    );
+    expect(screen.getByText('No provenance records for this entity.')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe('1 record failed its integrity check.');
+  });
+
+  it('has no accessibility violations', async () => {
+    const { container } = render(
+      <EntityInspector
+        model={m()}
+        onSelect={vi.fn()}
+        provenance={{ status: 'ready', failedCount: 0, events: [stored('2', 'a', true)] }}
+      />,
+    );
+    expect((await axe.run(container)).violations).toEqual([]);
   });
 });

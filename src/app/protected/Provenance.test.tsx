@@ -25,6 +25,8 @@ import { TEST_USER, createFakeCloudBackend } from '../../testing/fakeCloud';
 import { makeWorld } from '../../testing/repository-contract';
 import { SAMPLE_SOURCE_LABEL } from '../../services/importer/loadSample';
 import { downloadTextFile } from '../worlds/downloadFile';
+import { createProvenanceRecord } from '../../services/provenance/createRecord';
+import { referenceKeccak256 } from '../../testing/referenceKeccak';
 import { locationOfNewWorld } from '../worlds/worldLocation';
 import ProvenanceView from './Provenance';
 
@@ -405,5 +407,51 @@ describe('Provenance view with cloud records', () => {
     expect(button.disabled).toBe(true);
     await user.click(button);
     expect(fake.backend.rows('provenance_events')).toHaveLength(0);
+  });
+});
+
+describe('a link to one record', () => {
+  it('brings that record into view once the list shows it, and lists again after a sync', async () => {
+    const scroll = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    });
+    try {
+      const world = await (async () => {
+        setup();
+        await screen.findByTestId('no-world');
+        return add(makeWorld());
+      })();
+      const created = await createProvenanceRecord(
+        current().repositories.provenance,
+        world,
+        { type: 'dataset_snapshot' },
+        {
+          keccak256: referenceKeccak256,
+          randomBytes: (n) => new Uint8Array(n).fill(5),
+          now: () => 1_700_000_000,
+          newId: () => '00000000-0000-4000-8000-0000000000aa',
+        },
+      );
+      if (!created.ok) throw new Error('record');
+      window.history.replaceState(
+        null,
+        '',
+        '/app/provenance#event-00000000-0000-4000-8000-0000000000aa',
+      );
+      expect(scroll).not.toHaveBeenCalled();
+      // A completed sync lists the records again (a sync can bring records from another device).
+      act(() => {
+        current().sync.setState((s) => ({ ...s, lastSyncedAt: 1 }));
+      });
+      const card = await screen.findByTestId('event-card');
+      expect(card.getAttribute('id')).toBe('event-00000000-0000-4000-8000-0000000000aa');
+      await waitFor(() => {
+        expect(scroll).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
   });
 });

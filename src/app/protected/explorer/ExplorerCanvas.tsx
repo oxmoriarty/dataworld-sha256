@@ -46,7 +46,8 @@ import {
   saveMoves,
   type LayoutSaveOutcome,
 } from '../../../services/layout/saveLayout';
-import type { LayoutRepository } from '../../../services/repositories';
+import type { LayoutRepository, ProvenanceRepository } from '../../../services/repositories';
+import { useWorldProvenance } from '../provenance/useWorldProvenance';
 import { navigate, useLocation } from '../../router/history';
 import { provenanceHref } from '../../worlds/provenanceParams';
 import { EntityInspector } from '../inspector/EntityInspector';
@@ -101,6 +102,8 @@ export interface ExplorerCanvasProps {
   readonly world: World;
   /** Where moved nodes are saved. Without it, moves only last while the canvas is open. */
   readonly layouts?: LayoutRepository;
+  /** Where the inspector reads the entity's provenance records. Without it the section is not loaded. */
+  readonly provenance?: Pick<ProvenanceRepository, 'listEvents'>;
   /**
    * The scenario run to show, or null for baseline styling. Styling only adds classes and data:
    * the layout is not computed again when it changes.
@@ -113,6 +116,7 @@ export interface ExplorerCanvasProps {
 export function ExplorerCanvas({
   world,
   layouts,
+  provenance,
   scenario = null,
   compareView,
 }: ExplorerCanvasProps) {
@@ -122,6 +126,7 @@ export function ExplorerCanvas({
         key={world.id}
         world={world}
         layouts={layouts}
+        provenance={provenance}
         scenario={scenario}
         compareView={compareView}
       />
@@ -132,10 +137,12 @@ export function ExplorerCanvas({
 function ExplorerCanvasInner({
   world,
   layouts,
+  provenance,
   scenario = null,
   compareView,
 }: ExplorerCanvasProps) {
   const { setCenter, getZoom } = useReactFlow();
+  const worldProvenance = useWorldProvenance(provenance, world.id);
   const [filters, setFilters] = useState(EMPTY_VIEW_STATE);
   const counts = useMemo(() => countTypes(world), [world]);
   const [tracking, setTrackingState] = useState<LayoutTracking>(EMPTY_TRACKING);
@@ -720,6 +727,7 @@ function ExplorerCanvasInner({
         <Legend styles={styles} scenario={styling !== null} />
         <EntityInspector
           model={inspectorModel}
+          provenance={provenance ? worldProvenance : undefined}
           onSelect={onChoose}
           isHidden={(k) => !visibleKeys.has(k)}
           onCreateProvenanceRecord={(key) => {

@@ -1,15 +1,11 @@
 import { useId, useMemo, useState } from 'react';
-import {
-  deriveStatus,
-  parseJsonSafely,
-  previousCheckLabel,
-  statusLabel,
-} from '../../../core/events';
+import { deriveStatus, parseJsonSafely, previousCheckLabel } from '../../../core/events';
 import type { ProvenanceEvent } from '../../../core/model/types';
 import { exportVerificationBundle } from '../../../services/provenance/exportBundle';
 import { buttonClass, secondaryButtonClass } from '../../public/FormField';
 import { downloadTextFile } from '../../worlds/downloadFile';
 import { AnchorControls } from './AnchorControls';
+import { StatusChip } from './StatusChip';
 import { DeleteEventControl } from './DeleteEventControl';
 import { TransactionList } from './TransactionList';
 import { VerifyControl } from './VerifyControl';
@@ -35,20 +31,6 @@ function parseEnvelope(canonicalJson: string): Parsed | null {
   if (!parsed.ok || typeof parsed.value !== 'object' || parsed.value === null) return null;
   const record = parsed.value as Record<string, unknown>;
   return { data: record.data, worldDatasetHash: record.worldDatasetHash };
-}
-
-/** Status text comes from `statusLabel`, the only producer of the verified wording. */
-export function StatusChip({ event }: { event: ProvenanceEvent }) {
-  const derived = deriveStatus(event);
-  return (
-    <span
-      data-testid="status-chip"
-      data-status={derived.status}
-      className="inline-block rounded-md border border-border bg-surface-subtle px-2 py-0.5 text-xs font-medium"
-    >
-      {statusLabel(derived)}
-    </span>
-  );
 }
 
 function ExportControl({ event }: { event: ProvenanceEvent }) {
@@ -129,6 +111,7 @@ export function EventCard({ event }: { event: ProvenanceEvent }) {
   const restoredTxs = event.transactions.filter((t) => t.restored === true);
   return (
     <li
+      id={`event-${event.id}`}
       className="space-y-3 rounded-md border border-border p-4"
       data-testid="event-card"
       data-event-id={event.id}

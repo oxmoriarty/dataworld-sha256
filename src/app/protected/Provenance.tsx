@@ -80,6 +80,19 @@ function useResumePendingReceipts(ready: boolean): void {
   }, [ready, deps, online, hasPending, stores]);
 }
 
+/** A link such as `/app/provenance#event-<id>` brings that record into view once the list is shown. */
+function useScrollToLinkedRecord(ready: boolean, count: number): void {
+  useEffect(() => {
+    if (!ready || count === 0) return;
+    const id = window.location.hash.slice(1);
+    if (!/^event-[0-9A-Za-z-]{1,64}$/.test(id)) return;
+    // Some environments (jsdom) have no scrollIntoView.
+    const target: { scrollIntoView?: (options: ScrollIntoViewOptions) => void } | null =
+      document.getElementById(id);
+    target?.scrollIntoView?.({ block: 'start' });
+  }, [ready, count]);
+}
+
 /** `/app/provenance`: create, view and export provenance records. Needs no wallet. */
 export default function ProvenanceView() {
   const stores = useProtectedStores();
@@ -97,6 +110,7 @@ export default function ProvenanceView() {
       ? activeRun
       : null;
   const newestFirst = [...events].sort((a, b) => b.createdAt - a.createdAt);
+  useScrollToLinkedRecord(loadState === 'ready', events.length);
   return (
     <section aria-labelledby="view-title" className="space-y-4">
       <h1 id="view-title" className="text-2xl font-semibold">

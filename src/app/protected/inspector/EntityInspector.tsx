@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { LIMITATION_AFFECTED_MEANING } from '../../../core/simulation';
 import { Link } from '../../router/Link';
+import { EntityRecords } from '../provenance/EntityRecords';
+import type { WorldProvenance } from '../provenance/useWorldProvenance';
 import {
   COLLAPSE_LIMIT,
   disruptHref,
@@ -20,6 +22,8 @@ interface Props {
   readonly worldStatus?: WorldStatus;
   /** Supplied by the provenance feature; when absent the create action is disabled. */
   readonly onCreateProvenanceRecord?: (key: string) => void;
+  /** The world's provenance records, when the caller loaded them. Without it the section says so. */
+  readonly provenance?: WorldProvenance;
 }
 
 const ACTION_BUTTON =
@@ -256,6 +260,7 @@ export function EntityInspector({
   isHidden,
   worldStatus = 'ready',
   onCreateProvenanceRecord,
+  provenance,
 }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const refocus = useRef(false);
@@ -404,7 +409,11 @@ export function EntityInspector({
         )}
       </Section>
       <Section title="Provenance records">
-        <Empty>Provenance records for this entity are not shown yet in this version.</Empty>
+        {provenance === undefined ? (
+          <Empty>Provenance records are not loaded for this view.</Empty>
+        ) : (
+          <EntityRecords provenance={provenance} entityKey={model.key} />
+        )}
       </Section>
     </aside>
   );

@@ -142,6 +142,7 @@ export default function ExplorerView() {
             <ExplorerCanvas
               world={selected.world}
               layouts={stores.repositories.layouts}
+              provenance={stores.repositories.provenance}
               scenario={run && showSimulated ? run.result : null}
               compareView={run ? compareView : undefined}
             />

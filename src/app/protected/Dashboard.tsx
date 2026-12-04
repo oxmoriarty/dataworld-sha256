@@ -7,6 +7,9 @@ import { LocationBadge, SyntheticLabel } from '../worlds/LocationBadge';
 import { useSelectedWorld } from '../worlds/useSelectedWorld';
 import { buttonClass, secondaryButtonClass } from '../public/FormField';
 import { WorldLoadError } from '../worlds/WorldLoadError';
+import { useProtectedStores, useStoreSelector } from '../../state';
+import { NETWORK_LABEL, walletStatusText } from '../wallet/walletText';
+import { ProvenanceSummaryPanel } from './provenance/ProvenanceSummaryPanel';
 
 const SHORT_HASH_CHARS = 10;
 
@@ -56,6 +59,8 @@ function WorldSummary({
 }) {
   const graph = useMemo(() => buildGraph(world), [world]);
   const types = useMemo(() => countTypes(world), [world]);
+  const stores = useProtectedStores();
+  const wallet = useStoreSelector(stores.wallet, (s) => s);
   return (
     <>
       <Panel id="dash-counts" title="Counts">
@@ -91,14 +96,21 @@ function WorldSummary({
         </p>
       </Panel>
       <Panel id="dash-prov" title="Provenance">
-        <p data-testid="dash-prov-empty">
-          No provenance records yet. Nothing has been recorded or anchored for this world.
-          Provenance summaries will appear here in a later release.
-        </p>
+        <ProvenanceSummaryPanel
+          repository={stores.repositories.provenance}
+          worldId={world.id}
+          walletConnected={wallet.status === 'connected' || wallet.status === 'wrong_network'}
+        />
       </Panel>
       <Panel id="dash-wallet" title="Wallet and network">
-        <p>Wallet: not connected.</p>
-        <p>Records can be created now. Submitting to Base Sepolia needs a connected wallet.</p>
+        <p data-testid="dash-wallet">{walletStatusText(wallet)}</p>
+        <p>
+          {wallet.status === 'connected'
+            ? `Network: ${NETWORK_LABEL}.`
+            : wallet.status === 'wrong_network'
+              ? 'Base Sepolia (chain id 84532) is required to submit. Switch the network in the wallet panel.'
+              : 'Records can be created now. Submitting to Base Sepolia needs a connected wallet.'}
+        </p>
       </Panel>
     </>
   );

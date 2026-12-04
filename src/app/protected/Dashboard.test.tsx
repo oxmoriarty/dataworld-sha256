@@ -25,6 +25,9 @@ import {
   LARGE_FIXTURE,
   generateGraph,
 } from '../../testing/graph-fixtures/generateGraph';
+import { createProvenanceRecord } from '../../services/provenance/createRecord';
+import { referenceKeccak256 } from '../../testing/referenceKeccak';
+import { MockProvider } from '../../testing/wallet/mockProvider';
 import { locationOfNewWorld } from '../worlds/worldLocation';
 import DashboardView from './Dashboard';
 
@@ -151,6 +154,126 @@ describe('Dashboard', () => {
     expect(empty.textContent).toContain('No provenance records yet');
     expect(empty.textContent).toContain('Nothing has been recorded or anchored');
     expect(empty.textContent).not.toMatch(/anchored on|verified|submitted to/i);
+  });
+
+  it('counts the stored records by derived status and lists the five most recent with links', async () => {
+    setup();
+    // The records are stored before the world is shown, as they are after a reload.
+    const created = await current().repositories.worlds.createWorld({
+      ...(await sampleInput()),
+      id: 'w8',
+    });
+    if (!created.ok) throw new Error('world');
+    const world = created.value;
+    const repo = current().repositories.provenance;
+    const contract = `0x${'33'.repeat(20)}` as const;
+    const submitter = `0x${'44'.repeat(20)}` as const;
+    let n = 0;
+    // Six records: local, local, submitted, confirmed, failed and verified.
+    const plan: readonly ('local' | 'submitted' | 'confirmed' | 'failed' | 'verified')[] = [
+      'local',
+      'local',
+      'submitted',
+      'confirmed',
+      'failed',
+      'verified',
+    ];
+    const ids: string[] = [];
+    for (const status of plan) {
+      n += 1;
+      const created = await createProvenanceRecord(
+        repo,
+        world,
+        { type: 'dataset_snapshot' },
+        {
+          keccak256: referenceKeccak256,
+          randomBytes: (len) => new Uint8Array(len).fill(n),
+          now: () => 1_700_000_000 + n,
+          newId: () => `00000000-0000-4000-8000-00000000000${String(n)}`,
+        },
+      );
+      if (!created.ok) throw new Error('record');
+      ids.push(created.value.id);
+      if (status === 'local') continue;
+      const tx = {
+        id: `10000000-0000-4000-8000-00000000000${String(n)}`,
+        txHash: `0x${String(n).repeat(64)}` as const,
+        chainId: 84532 as const,
+        contract,
+        submitter,
+        submittedAt: 1_700_000_100 + n,
+        receipt:
+          status === 'submitted'
+            ? ('pending' as const)
+            : status === 'failed'
+              ? ('reverted' as const)
+              : ('success' as const),
+        ...(status === 'submitted' ? {} : { blockNumber: '9' }),
+      };
+      await repo.addTransaction(created.value.id, tx);
+      if (status === 'verified') {
+        await repo.addVerification(created.value.id, {
+          id: `20000000-0000-4000-8000-00000000000${String(n)}`,
+          checkedAt: 1_700_000_900,
+          chainId: 84532,
+          contract,
+          submitter,
+          blockNumber: '12',
+          result: 'match',
+          onchainTimestamp: '1700000500',
+        });
+      }
+    }
+    act(() => {
+      worldActions.addWorld(current().world, summarizeWorld(world), locationOfNewWorld(world));
+    });
+    const counts = await screen.findByTestId('dash-prov-counts');
+    const byStatus: Record<string, string | null> = {};
+    for (const li of within(counts).getAllByRole('listitem')) {
+      byStatus[li.getAttribute('data-status') ?? ''] = li.textContent;
+    }
+    expect(byStatus).toEqual({
+      local: 'Local only: 2',
+      submitted: 'Submitted: 1',
+      confirmed: 'Confirmed: 1',
+      verified: 'Verified: 1',
+      failed: 'Failed: 1',
+    });
+    expect(screen.getByTestId('dash-prov-total').textContent).toBe('6 records');
+    const recent = within(screen.getByTestId('dash-prov-recent')).getAllByRole('listitem');
+    expect(recent).toHaveLength(5);
+    // Newest first; the oldest record is left out.
+    const links = recent.map((li) => within(li).getByRole('link').getAttribute('href'));
+    expect(links).toEqual(
+      ids
+        .slice(1)
+        .reverse()
+        .map((id) => `/app/provenance#event-${id}`),
+    );
+    expect(screen.queryByTestId('dash-prov-empty')).toBeNull();
+  });
+
+  it('shows the wallet and network status from the wallet store', async () => {
+    setup();
+    await add({ ...(await sampleInput()), id: 'w7' });
+    expect((await screen.findByTestId('dash-wallet')).textContent).toBe('Wallet: not connected');
+    const provider = new MockProvider({ accounts: ['0xabcdef0123456789abcdef0123456789abcdef01'] });
+    await act(async () => {
+      await current().wallet.connect({
+        id: 'w',
+        name: 'Mock',
+        icon: null,
+        rdns: null,
+        source: 'eip6963',
+        provider,
+      });
+    });
+    expect(screen.getByTestId('dash-wallet').textContent).toBe(
+      'Wallet: 0xabcd...ef01 on Base Sepolia',
+    );
+    expect(screen.getByTestId('dash-prov-empty').textContent).not.toContain(
+      'needs a connected wallet',
+    );
   });
 
   it('works for a world above the 2,000-node render threshold', async () => {
