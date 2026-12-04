@@ -41,8 +41,10 @@ Supabase.
     (`src/services/sync/resolution.ts`, `ProtectedStores.outbox`). A discarded record that the
     cloud never had is removed from the device, one it has goes back to its cloud version at the
     next pull. A world deletion removes the operations of that world that are still queued
-    instead of waiting for them. Conflicts on a world name or a scenario are P17.13, layout
-    conflicts P17.14.
+    instead of waiting for them. A world name or scenario changed on another device since this
+    one saw it is held (`blocked`, `revision_conflict`) and the app shows both versions with "Keep
+    mine", "Use cloud version" and, for a scenario, "Keep both" (`src/app/sync/ConflictDialog.tsx`,
+    `src/services/sync/conflicts.ts`). Layout conflicts are P17.14.
   - A corrupt record is quarantined and listed; it does not block other operations.
   - On each sync that ends in a complete pull, an `uploading` world older than 24 hours is removed
     by its owner only if this account has no copy of it and no operation for it.

@@ -19,6 +19,8 @@
  *     until the same user signs in again).
  *   - `capacity`: the operation is `blocked` (`capacity`), tried again every 15 minutes or on
  *     request, and at once after any other write succeeded. Independent work goes on.
+ *   - A revision conflict (the cloud changed the same world or scenario) is `blocked`
+ *     (`revision_conflict`) until the user settles it (`conflicts.ts`).
  *   - `too_large` (the adapter already halved the chunk down to its floor) and `permanent`:
  *     `failed` with a fixed reason. Dependants wait until the user retries or discards it.
  * - A handler that throws is a failed try, never a stuck `in_progress` operation.
@@ -225,6 +227,16 @@ export function createSyncRunner(options: RunnerOptions): SyncRunner {
           break;
         case 'deleted_in_cloud':
           await holdWorld(op);
+          stopped += 1;
+          changed();
+          break;
+        case 'conflict':
+          // Held for the user's choice; what depends on it waits (`conflicts.ts`).
+          await outbox.update(op.seq, {
+            state: 'blocked',
+            blockReason: 'revision_conflict',
+            lastError: outcome.reason,
+          });
           stopped += 1;
           changed();
           break;

@@ -77,6 +77,12 @@ export interface LocalSyncStore {
   settleLayout(layout: StoredLayout, hasMorePending: boolean): Promise<void>;
   /** Gives up local changes (design 5.5 "discard"). Never touches the outbox and never the cloud. */
   discardLocal(items: readonly DiscardItem[]): Promise<void>;
+  /**
+   * After a conflict was settled in favour of this device: the local record of `subject`
+   * (`world:<id>` or `scenario:<id>`) takes `revision` as the revision it is based on, so that its
+   * queued changes apply on top of the cloud's.
+   */
+  rebaseLocal(subject: string, revision: number): Promise<void>;
 }
 
 /**

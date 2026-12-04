@@ -6,6 +6,7 @@ import { LogoutControls } from '../auth/LogoutControls';
 import { appNav } from './nav';
 import { CloudNotices } from './CloudNotices';
 import { SessionBanner } from './SessionBanner';
+import { SyncConflicts } from '../sync/ConflictDialog';
 import { OperationIssues } from '../sync/OperationIssues';
 import { DeletedInCloudNotice, SyncStatus } from './SyncStatus';
 
@@ -72,6 +73,7 @@ export function Header({ variant }: { variant: ShellVariant }) {
         <div className="bg-surface-subtle text-fg">
           <SessionBanner />
           <DeletedInCloudNotice />
+          <SyncConflicts />
           <OperationIssues />
           <CloudNotices />
         </div>

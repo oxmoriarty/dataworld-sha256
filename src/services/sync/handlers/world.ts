@@ -95,6 +95,8 @@ export async function pushWorldUpdateMeta(
       await local.applyWorldSummary(current);
       return DONE;
     }
+    // Another device changed the world since this one saw it: the user chooses (design 5.4).
+    return { status: 'conflict', reason: 'revision_mismatch' };
   }
   return outcomeOfError(error);
 }

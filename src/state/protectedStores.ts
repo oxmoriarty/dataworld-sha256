@@ -8,6 +8,14 @@ import type { LocalSyncStore } from '../services/sync/ports';
 import { withChangeNotice } from '../services/sync/changeNotice';
 import { discardDeletedWorld } from '../services/sync/deletedInCloud';
 import {
+  listRevisionConflicts,
+  loadConflictView,
+  resolveRevisionConflict,
+  type ConflictChoice,
+  type ConflictView,
+  type ResolveResult,
+} from '../services/sync/conflicts';
+import {
   discardOperation,
   listIssues,
   planDiscard,
@@ -52,6 +60,20 @@ export interface OutboxActions {
   readonly planDiscard: (seq: number) => Promise<DiscardPlan | null>;
   /** Removes the operation and what depends on it, after the user confirmed `planDiscard`. */
   readonly discard: (seq: number) => Promise<void>;
+  /**
+   * Worlds and scenarios whose changes are held because the account holds another version, with
+   * both versions to compare (design 5.4). Empty while the cloud cannot be read.
+   */
+  readonly conflicts: () => Promise<readonly ConflictView[]>;
+  /**
+   * Settles one held record: "Keep mine", "Use cloud version" or, for a scenario, "Keep both".
+   * `cloudRevision` is the revision shown in the view.
+   */
+  readonly resolveConflict: (
+    seq: number,
+    choice: ConflictChoice,
+    cloudRevision: number,
+  ) => Promise<ResolveResult>;
   /** Stops pushing and pulling until `resume` ("Delete all my data"). */
   readonly pause: () => void;
   readonly resume: () => void;
@@ -338,6 +360,32 @@ export function createSyncedStores(
           if (local) await discardOperation(local, seq);
           await controller?.refresh();
           void controller?.syncNow();
+        },
+        async conflicts() {
+          const local = await getLocal(false);
+          if (!local) return [];
+          const views: ConflictView[] = [];
+          for (const conflict of await listRevisionConflicts(local)) {
+            const view = await loadConflictView(
+              { local, device, cloud: cloud.repositories },
+              conflict,
+            );
+            if (view) views.push(view);
+          }
+          return views;
+        },
+        async resolveConflict(seq, choice, cloudRevision) {
+          const local = await getLocal(false);
+          if (!local) return { ok: false, reason: 'unavailable' };
+          const result = await resolveRevisionConflict(
+            { local, device, cloud: cloud.repositories },
+            seq,
+            choice,
+            cloudRevision,
+          );
+          await controller?.refresh();
+          if (result.ok) void controller?.syncNow();
+          return result;
         },
         pause: () => {
           controller?.pause();

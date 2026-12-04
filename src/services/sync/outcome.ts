@@ -3,7 +3,9 @@
  * the operation is finished, the cloud could not be reached (try again later), the operation
  * cannot succeed as it stands (shown as `failed`, nothing is lost), or the world it belongs to no
  * longer exists in the cloud (the operations of that world are held, design 5.4).
- * Classified retry, backoff and the capacity and auth states arrive with stage 4.
+ * `conflict`: the cloud changed the same record since this device last saw it (design 5.4). The
+ * operation is held and the user chooses (`conflicts.ts`). Failure classes (retry, backoff,
+ * capacity, auth) are the runner's job (`failure.ts`).
  */
 import type { AppError, Result } from '../../core/result';
 
@@ -11,6 +13,7 @@ export type PushOutcome =
   | { readonly status: 'done' }
   | { readonly status: 'retry'; readonly reason: string }
   | { readonly status: 'failed'; readonly reason: string }
+  | { readonly status: 'conflict'; readonly reason: 'revision_mismatch' }
   | { readonly status: 'deleted_in_cloud' };
 
 export const DONE: PushOutcome = { status: 'done' };

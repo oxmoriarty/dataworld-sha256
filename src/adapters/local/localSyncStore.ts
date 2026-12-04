@@ -154,6 +154,18 @@ export function createLocalSyncStore(db: IDBPDatabase): LocalSyncStore {
       for (const item of items) await discardOne(item);
     },
 
+    async rebaseLocal(subject, revision) {
+      const at = subject.indexOf(':');
+      const kind = subject.slice(0, at);
+      const id = subject.slice(at + 1);
+      const store = kind === 'world' ? STORE.worlds : kind === 'scenario' ? STORE.scenarios : null;
+      if (store === null) return;
+      const tx = db.transaction(store, 'readwrite');
+      const rec = (await tx.store.get(id)) as Rec | undefined;
+      if (rec) await tx.store.put({ ...rec, revision });
+      await tx.done;
+    },
+
     readEntityChunk: (worldId, index, size) =>
       readChunk<Entity>(db, STORE.entities, worldId, index, size),
     readRelationshipChunk: (worldId, index, size) =>

@@ -135,7 +135,7 @@ describe('scenarios, results and reports', () => {
     expect(backend.rows('scenarios')).toHaveLength(0);
   });
 
-  it('a stale update is applied once the cloud holds it, and is failed when the cloud differs', async () => {
+  it('a stale update is applied once the cloud holds it, and is a conflict when the cloud differs', async () => {
     const { backend, d } = await deviceWithWorld();
     value(await d.repositories.scenarios.createScenario(makeScenario({ id: S1, worldId: W1 })));
     await d.runner.run();
@@ -145,7 +145,7 @@ describe('scenarios, results and reports', () => {
     const [op] = await queue(d);
     if (!op) throw new Error('no operation');
     const outcome = await pushOperation({ op, local: d.local, cloud: d.cloud }, op);
-    expect(outcome).toEqual({ status: 'failed', reason: 'revision_mismatch' });
+    expect(outcome).toEqual({ status: 'conflict', reason: 'revision_mismatch' });
     expect(backend.rows('scenarios')[0]?.name).toBe('Elsewhere');
   });
 });
