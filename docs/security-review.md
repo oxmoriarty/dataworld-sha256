@@ -521,11 +521,12 @@ secrets or user data, and no control relies on their secrecy.
 
 ## 16. Commands run for this review
 
-| Command                                                   | Result                                                                            |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `npm run check:security`                                  | boundaries, secrets (743 files) and migrations (6 files) pass                     |
-| `npm run build`, `scan:dist`, `check:chunks`, `check:csp` | build passes; 59 files scanned, no findings; entry closure clean; no CSP blockers |
-| `npm audit`, `npm audit --omit=dev`                       | app: 2 high, 4 moderate. Production dependencies: 2 high (`viem`, `ws`)           |
-| `npm audit` in `contracts/`                               | 16 high                                                                           |
-| `npm run test:access-control` (dry run)                   | 89 automated cases and 6 manual checks listed; no network call                    |
-| Real-SDK probe of a recovery link                         | state sequence `["authenticated","recovery"]` (SR-02)                             |
+| Command                                                                                                               | Result                                                                            |
+| --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `npm run check:security`                                                                                              | boundaries, secrets (743 files) and migrations (6 files) pass                     |
+| `npm run build`, `scan:dist`, `check:chunks`, `check:csp`                                                             | build passes; 59 files scanned, no findings; entry closure clean; no CSP blockers |
+| `npm audit`, `npm audit --omit=dev`                                                                                   | app: 2 high, 4 moderate. Production dependencies: 2 high (`viem`, `ws`)           |
+| `npm audit` in `contracts/`                                                                                           | 16 high                                                                           |
+| `npm run test:access-control` (dry run)                                                                               | 89 automated cases and 6 manual checks listed; no network call                    |
+| `npm run typecheck`, `lint`, `format:check`, then `npx vitest run --maxWorkers=4` with no `VITE_SUPABASE_*` variables | all pass; 222 test files, 4217 tests pass after the fixes in section 14           |
+| Real-SDK probe of a recovery link                                                                                     | state sequence `["authenticated","recovery"]` (SR-02)                             |
