@@ -27,22 +27,22 @@ Where a migration could be better, the finding carries a proposed fix for the ow
 No High and no Medium finding. Six items are Open or Proposed (SR-01, 02, 03, 08, 12, 13) and need
 a decision or an action outside this review. SR-06 has one open question.
 
-| ID    | Area                | Finding                                                                                                          | Severity | Status                                           |
-| ----- | ------------------- | ---------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------ |
-| SR-01 | CSP                 | `connect-src` allows every `*.supabase.co` host, not only the project host                                       | Low      | Open (owner, at deploy)                          |
-| SR-02 | Auth lifecycle      | A recovery link gives `authenticated` for one tick before `recovery`                                             | Low      | Proposed                                         |
-| SR-03 | Dependencies        | `ws` advisory GHSA-37g9-w4hg-h9qr in app and contracts, `zod` advisory in contracts, no CI audit of `contracts/` | Low      | Open (owner), app Accepted                       |
-| SR-04 | Logging             | Redaction missed `smtp_pass` style names and bidirectional controls                                              | Low      | Fixed                                            |
-| SR-05 | Logging             | Free-text values with spaces lose only their first word (an App Password has the shape `abcd efgh ijkl mnop`)    | Low      | Accepted                                         |
-| SR-06 | Wallet              | The RPC trust limitation of design 12.3 was not documented                                                       | Low      | Fixed (docs). In-app wording is an open question |
-| SR-07 | Documentation       | `docs/security-checks.md` said the `chain-lib` chunk is not precached; it is (decision 14)                       | Info     | Fixed                                            |
-| SR-08 | Migrations          | New tables rely on a `revoke` per table; Supabase default privileges are not revoked schema-wide                 | Info     | Proposed (owner)                                 |
-| SR-09 | Migrations          | Own-row integrity is partly client-enforced: table-wide INSERT, revision compare, `dataset_hash`                 | Info     | Accepted                                         |
-| SR-10 | Auth lifecycle      | A local sign-out succeeds when the server cannot be reached, so the refresh token is not revoked                 | Info     | Accepted                                         |
-| SR-11 | Auth lifecycle      | Login names the "email not confirmed" case                                                                       | Info     | Accepted (confirm in P15.9)                      |
-| SR-12 | Verification status | RLS, grants and Storage policies are verified statically only. The suite and the catalog SQL have not run        | Info     | Open (P16.5, P13.7)                              |
-| SR-13 | Multi-tab           | Leader election (R-17.7) and cross-tab user switch are not in `main`; two tabs may both sync                     | Info     | Open (parallel work)                             |
-| SR-14 | Headers             | No `Cross-Origin-Opener-Policy`, no HSTS preload                                                                 | Info     | Accepted                                         |
+| ID    | Area                | Finding                                                                                                                 | Severity | Status                                           |
+| ----- | ------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------ |
+| SR-01 | CSP                 | `connect-src` allows every `*.supabase.co` host, not only the project host                                              | Low      | Open (owner, at deploy)                          |
+| SR-02 | Auth lifecycle      | A recovery link gives `authenticated` for one tick before `recovery`                                                    | Low      | Proposed                                         |
+| SR-03 | Dependencies        | `ws` advisory GHSA-37g9-w4hg-h9qr in app and contracts, `zod` advisory in contracts, no CI audit of `contracts/`        | Low      | Open (owner), app Accepted                       |
+| SR-04 | Logging             | Redaction missed `smtp_pass` style names and bidirectional controls                                                     | Low      | Fixed                                            |
+| SR-05 | Logging             | Free-text values with spaces lose only their first word (an App Password has the shape `abcd efgh ijkl mnop`)           | Low      | Accepted                                         |
+| SR-06 | Wallet              | The RPC trust limitation of design 12.3 was not documented                                                              | Low      | Fixed (docs). In-app wording is an open question |
+| SR-07 | Documentation       | `docs/security-checks.md` said the `chain-lib` chunk is not precached; it is (decision 14)                              | Info     | Fixed                                            |
+| SR-08 | Migrations          | New tables rely on a `revoke` per table; Supabase default privileges are not revoked schema-wide                        | Info     | Proposed (owner)                                 |
+| SR-09 | Migrations          | Own-row integrity is partly client-enforced: table-wide INSERT, revision compare, `dataset_hash`                        | Info     | Accepted                                         |
+| SR-10 | Auth lifecycle      | A local sign-out succeeds when the server cannot be reached, so the refresh token is not revoked                        | Info     | Accepted                                         |
+| SR-11 | Auth lifecycle      | Login names the "email not confirmed" case                                                                              | Info     | Accepted (confirm in P15.9)                      |
+| SR-12 | Verification status | RLS, grants and Storage policies are verified statically only. The suite and the catalog SQL have not run               | Info     | Open (P16.5, P13.7)                              |
+| SR-13 | Multi-tab           | Leader election (R-17.7) landed after this review: one sync leader per user via Web Locks, with an all-leaders fallback | Info     | Resolved (P17.16, P17.17)                        |
+| SR-14 | Headers             | No `Cross-Origin-Opener-Policy`, no HSTS preload                                                                        | Info     | Accepted                                         |
 
 Owner actions, in one list:
 
@@ -276,7 +276,7 @@ Multi-tab: the sign-out broadcast and the controller's `signedOutElsewhere` are 
 a user switch in one tab reaches the others through the SDK's own storage events, which the
 controller maps (`signed_in` with another user id replaces the bundle; `signed_out` gives
 `expired`). Those paths are unit-tested at the controller and manager level only. Leader election
-for sync (R-17.7) is not in `main`. See SR-13.
+for sync (R-17.7) landed after this review (P17.16, `src/services/sync/leader.ts`). See SR-13.
 
 ## 5. Content Security Policy and headers
 

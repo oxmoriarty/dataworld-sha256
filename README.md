@@ -44,8 +44,8 @@ on the device. Sync stage 3 is active: a change is written to the device and que
 save is accepted and shown as "Saved on this device, will sync" until it has been sent, and the
 header shows the sync state with its last synced time. The device copy is a cache, not a
 replacement for the cloud and not a backup: the browser may evict it, and it is not end-to-end
-encrypted. Syncing between several open tabs is **in progress** and is not part of this description
-yet. See [docs/cloud-mode.md](docs/cloud-mode.md).
+encrypted. With several tabs open, one tab per user is elected to sync (Web Locks) and the others
+are told about changes, so each change is sent once. See [docs/cloud-mode.md](docs/cloud-mode.md).
 
 ## Backup, restore and deleting data
 
