@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { useConnectionGate } from '../connectivityOnly';
 import {
   GRACE_PERIOD_MS,
   type CheckReport,
@@ -42,6 +43,7 @@ export function StoredFilesCheck({
   now?: () => number;
 }) {
   const titleId = useId();
+  const gate = useConnectionGate('checkStoredFiles');
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<CheckReport | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -122,12 +124,14 @@ export function StoredFilesCheck({
       <button
         type="button"
         className={secondaryButtonClass}
-        disabled={busy}
+        disabled={busy || gate.blocked}
         aria-busy={busy}
+        {...gate.describedBy}
         onClick={() => void start()}
       >
         Check stored files
       </button>
+      {gate.note}
       {report ? (
         <div className="space-y-2">
           <p role="status">
@@ -177,7 +181,8 @@ export function StoredFilesCheck({
                 <button
                   type="button"
                   className={secondaryButtonClass}
-                  disabled={busy || selected.size === 0}
+                  disabled={busy || gate.blocked || selected.size === 0}
+                  {...gate.describedBy}
                   onClick={() => {
                     setConfirming(true);
                   }}
@@ -201,7 +206,8 @@ export function StoredFilesCheck({
                 <button
                   type="button"
                   className={secondaryButtonClass}
-                  disabled={busy}
+                  disabled={busy || gate.blocked}
+                  {...gate.describedBy}
                   onClick={() => void cleanUp()}
                 >
                   Confirm clean up

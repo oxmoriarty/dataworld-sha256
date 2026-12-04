@@ -21,6 +21,11 @@ export interface OperationView {
   readonly seq: number;
   readonly kind: OperationKind | 'unknown';
   readonly worldId: string | null;
+  /**
+   * The id of the scenario, result, report, provenance record or transaction the operation is
+   * about, so a list can mark that item "pending sync". An id is a random UUID, not a secret.
+   */
+  readonly targetId: string | null;
   readonly state: OperationState;
   readonly attempts: number;
   readonly reason: SyncReason;
@@ -90,6 +95,42 @@ function reasonOf(op: OutboxOperation): SyncReason {
   }
 }
 
+function idOf(value: unknown): string | null {
+  return typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { id?: unknown }).id === 'string'
+    ? (value as { id: string }).id
+    : null;
+}
+
+/** The item an operation is about. Reads only id fields of the payload and returns nothing else from it. */
+export function targetIdOf(op: Pick<OutboxOperation, 'kind' | 'payload'>): string | null {
+  const p = (typeof op.payload === 'object' && op.payload !== null ? op.payload : {}) as Record<
+    string,
+    unknown
+  >;
+  switch (op.kind) {
+    case 'scenario.upsert':
+      return p.mode === 'update' && typeof p.id === 'string' ? p.id : idOf(p.scenario);
+    case 'scenario.delete':
+    case 'event.delete':
+      return typeof p.id === 'string' ? p.id : null;
+    case 'result.insert':
+    case 'report.insert':
+      return idOf(p.record);
+    case 'event.insert':
+      return idOf(p.event);
+    case 'tx.insert':
+      return idOf(p.transaction);
+    case 'tx.update_receipt':
+      return typeof p.transactionId === 'string' ? p.transactionId : null;
+    case 'verification.insert':
+      return idOf(p.check);
+    default:
+      return null;
+  }
+}
+
 const KNOWN_KINDS = new Set<string>(Object.keys(KIND_TEXT));
 
 export function viewOperations(ops: readonly OutboxOperation[], now: number): OperationView[] {
@@ -97,6 +138,7 @@ export function viewOperations(ops: readonly OutboxOperation[], now: number): Op
     seq: op.seq,
     kind: KNOWN_KINDS.has(op.kind) ? op.kind : 'unknown',
     worldId: op.worldId,
+    targetId: targetIdOf(op),
     state: op.state,
     attempts: op.attempts,
     reason: reasonOf(op),

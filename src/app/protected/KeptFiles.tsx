@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { StoredFile } from '../../services/storage/types';
 import { ACCOUNT_UNAFFECTED, DELETE_FILE_TEXT } from '../../services/storage/deletionWording';
 import { capacityActions, useStoreSelector, type ProtectedStores } from '../../state';
+import { useConnectionGate } from '../connectivityOnly';
 import { secondaryButtonClass } from '../public/FormField';
 
 interface Row {
@@ -15,6 +16,7 @@ interface Row {
  */
 export function KeptFiles({ stores }: { stores: ProtectedStores }) {
   const cloud = stores.cloud;
+  const gate = useConnectionGate('keptFiles');
   const titleId = useId();
   const worlds = useStoreSelector(stores.world, (s) => s.worlds);
   const [rows, setRows] = useState<readonly Row[] | null>(null);
@@ -91,57 +93,62 @@ export function KeptFiles({ stores }: { stores: ProtectedStores }) {
       ) : rows.length === 0 ? (
         <p className="text-sm text-fg-muted">No original files are kept for your worlds.</p>
       ) : (
-        <ul className="space-y-2">
-          {rows.map(({ worldName, file }) => (
-            <li key={file.id} className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span>
-                  {file.name} <span className="text-fg-muted">({worldName})</span>
-                </span>
-                <button
-                  type="button"
-                  className={secondaryButtonClass}
-                  disabled={busy}
-                  aria-label={`Delete kept file ${file.name}`}
-                  onClick={() => {
-                    setAsking(file.id);
-                  }}
-                >
-                  Delete
-                </button>
-              </div>
-              {asking === file.id ? (
-                <div
-                  role="group"
-                  aria-label={`Confirm deleting ${file.name}`}
-                  className="space-y-2 rounded-md border border-border p-3"
-                >
-                  <p className="text-sm">{DELETE_FILE_TEXT}</p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      className={secondaryButtonClass}
-                      disabled={busy}
-                      onClick={() => void remove(file)}
-                    >
-                      Confirm delete of {file.name}
-                    </button>
-                    <button
-                      type="button"
-                      className={secondaryButtonClass}
-                      disabled={busy}
-                      onClick={() => {
-                        setAsking(null);
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  </div>
+        <>
+          {gate.note}
+          <ul className="space-y-2">
+            {rows.map(({ worldName, file }) => (
+              <li key={file.id} className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    {file.name} <span className="text-fg-muted">({worldName})</span>
+                  </span>
+                  <button
+                    type="button"
+                    className={secondaryButtonClass}
+                    disabled={busy || gate.blocked}
+                    {...gate.describedBy}
+                    aria-label={`Delete kept file ${file.name}`}
+                    onClick={() => {
+                      setAsking(file.id);
+                    }}
+                  >
+                    Delete
+                  </button>
                 </div>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+                {asking === file.id ? (
+                  <div
+                    role="group"
+                    aria-label={`Confirm deleting ${file.name}`}
+                    className="space-y-2 rounded-md border border-border p-3"
+                  >
+                    <p className="text-sm">{DELETE_FILE_TEXT}</p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        className={secondaryButtonClass}
+                        disabled={busy || gate.blocked}
+                        {...gate.describedBy}
+                        onClick={() => void remove(file)}
+                      >
+                        Confirm delete of {file.name}
+                      </button>
+                      <button
+                        type="button"
+                        className={secondaryButtonClass}
+                        disabled={busy}
+                        onClick={() => {
+                          setAsking(null);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       <div role="status">{message ? <p>{message}</p> : null}</div>
     </section>

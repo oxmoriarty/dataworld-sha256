@@ -212,8 +212,8 @@ function ClearLocalData({ userId }: { userId: string }) {
             Clear local data
           </h3>
           <p>
-            This removes the data cached on this device for your account. It does not change your
-            cloud data. {ACCOUNT_UNAFFECTED}
+            This removes the data stored on this device for your account, including local drafts. It
+            does not change your cloud data. {ACCOUNT_UNAFFECTED}
             {deviceSync
               ? ' Worlds in your account come back the next time you sync. Changes that have not synced yet are removed from this device.'
               : ''}
@@ -300,7 +300,10 @@ function StorageSection() {
       <div role="status">
         {outcome === 'granted' ? <p>The browser agreed to keep this data.</p> : null}
         {outcome === 'denied' ? (
-          <p>The browser did not grant persistent storage. It may remove cached data.</p>
+          <p>
+            The browser did not grant persistent storage. It may remove the data stored on this
+            device, including changes that have not synced yet.
+          </p>
         ) : null}
         {outcome === 'unsupported' ? <p>This browser does not offer persistent storage.</p> : null}
       </div>

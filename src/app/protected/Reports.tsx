@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { PendingSyncLabel } from '../PendingSyncLabel';
 import {
   GLOSSARY,
   buildReport,
@@ -541,6 +542,7 @@ function SavedReports({
           {items.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-2">
               <span>Report saved {formatTime(r.createdAt)}</span>
+              <PendingSyncLabel id={r.id} />
               <button
                 type="button"
                 className={secondaryButtonClass}

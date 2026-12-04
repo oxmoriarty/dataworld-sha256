@@ -15,6 +15,7 @@ import {
   validateEmail,
 } from '../auth/validation';
 import { navigate } from '../router/history';
+import { useConnectionGate } from '../connectivityOnly';
 import { buttonClass, FormField, secondaryButtonClass } from './FormField';
 
 const SIGN_IN_WAIT_MS = 8000;
@@ -57,6 +58,8 @@ type Notice = { kind: 'error' | 'info'; text: string } | null;
 
 /** Email verification by 6-digit code (R-13.1 AC4 to AC8). No wallet UI or request. */
 export default function VerifyEmailView() {
+  const verifyGate = useConnectionGate('verifyEmail');
+  const resendGate = useConnectionGate('resendCode');
   const auth = useAuthService();
   const [email, setEmail] = useState(() => getPendingEmail());
   const [code, setCode] = useState('');
@@ -221,18 +224,27 @@ export default function VerifyEmailView() {
           required
         />
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className={buttonClass} disabled={pending} aria-busy={verifying}>
+          <button
+            type="submit"
+            className={buttonClass}
+            disabled={pending || verifyGate.blocked}
+            aria-busy={verifying}
+            {...verifyGate.describedBy}
+          >
             {verifying ? 'Verifying' : 'Verify email'}
           </button>
+          {verifyGate.note}
           <button
             type="button"
             className={secondaryButtonClass}
-            disabled={pending || resending || waiting}
+            disabled={pending || resending || waiting || resendGate.blocked}
             aria-busy={resending}
+            {...resendGate.describedBy}
             onClick={() => void resend()}
           >
             Resend code
           </button>
+          {resendGate.note}
           {waiting ? (
             <span className="text-sm text-fg-muted">
               You can request another code in {String(cooldown.secondsLeft)} s.

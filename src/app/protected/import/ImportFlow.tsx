@@ -34,6 +34,7 @@ import type {
   SourceFileInput,
   SourceFileStore,
 } from '../../../services/storage/types';
+import { useConnectionGate } from '../../connectivityOnly';
 import { Link } from '../../router/Link';
 import { buttonClass, FormField, secondaryButtonClass } from '../../public/FormField';
 import { fieldsFor, SLOT_TITLES, withField, type AnyMapping, type SlotId } from './fields';
@@ -178,6 +179,8 @@ export function ImportFlow({
   const [failure, setFailure] = useState<string | null>(null);
   const [created, setCreated] = useState<World | null>(null);
   const [keepOriginal, setKeepOriginal] = useState(false);
+  // Keeping files uploads them to private storage, which needs the service (R-16.4).
+  const keepGate = useConnectionGate('keepOriginalCsv');
   /** Outcome of keeping the original files after the world was created. `null` while none ran. */
   const [retention, setRetention] = useState<readonly RetainResult[] | 'saving' | null>(null);
   const [resetKey, setResetKey] = useState(0);
@@ -499,7 +502,7 @@ export function ImportFlow({
         onCommitted?.(result.value.world);
         // The world exists now. Keeping the originals is a separate step whose failure never
         // undoes it (design 4.4: reserve, upload, mark uploaded).
-        if (keepOriginal && sourceFiles) void keepFiles(result.value.world.id);
+        if (keepOriginal && !keepGate.blocked && sourceFiles) void keepFiles(result.value.world.id);
       } else {
         setFailure(describeFailure(result.error));
       }
@@ -846,8 +849,11 @@ export function ImportFlow({
           <label className="inline-flex items-center gap-2">
             <input
               type="checkbox"
-              checked={sourceFiles !== undefined && keepOriginal && !originalsMissing}
-              disabled={sourceFiles === undefined || originalsMissing}
+              checked={
+                sourceFiles !== undefined && keepOriginal && !originalsMissing && !keepGate.blocked
+              }
+              disabled={sourceFiles === undefined || originalsMissing || keepGate.blocked}
+              {...keepGate.describedBy}
               onChange={(event) => {
                 setKeepOriginal(event.target.checked);
               }}
@@ -856,12 +862,13 @@ export function ImportFlow({
           </label>
           <p className="flex items-start gap-1 text-sm text-fg-muted">
             <Info aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
-            <span>
-              {sourceFiles === undefined
-                ? 'Off, and not available yet. Original files are not stored anywhere in this version.'
-                : originalsMissing
-                  ? 'The original files are not available after a reload. Choose the files again to keep them.'
-                  : 'Off by default. A kept file is stored privately in your account, once per world, and you can delete it later. Each file can be at most 10 MB, a technical safeguard.'}
+            <span id={keepGate.noteId ?? undefined}>
+              {keepGate.reason ??
+                (sourceFiles === undefined
+                  ? 'Off, and not available yet. Original files are not stored anywhere in this version.'
+                  : originalsMissing
+                    ? 'The original files are not available after a reload. Choose the files again to keep them.'
+                    : 'Off by default. A kept file is stored privately in your account, once per world, and you can delete it later. Each file can be at most 10 MB, a technical safeguard.')}
             </span>
           </p>
         </div>

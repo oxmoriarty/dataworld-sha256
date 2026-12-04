@@ -3,6 +3,7 @@ import { useAuthService } from '../auth/AuthServiceContext';
 import { normalizeEmail, validateEmail } from '../auth/validation';
 import { Link } from '../router/Link';
 import { authFailure } from '../../services/auth';
+import { useConnectionGate } from '../connectivityOnly';
 import { buttonClass, FormField } from './FormField';
 
 /** Shown for every accepted request, so it never says whether the address has an account. */
@@ -15,6 +16,7 @@ const SHOWN_FAILURES = new Set(['network', 'cloud_unavailable', 'rate_limited'])
  * addresses. Only connectivity and rate-limit failures are reported, with fixed text.
  */
 export default function ForgotPasswordView() {
+  const gate = useConnectionGate('forgotPassword');
   const auth = useAuthService();
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -84,9 +86,16 @@ export default function ForgotPasswordView() {
           disabled={pending}
           required
         />
-        <button type="submit" className={buttonClass} disabled={pending} aria-busy={pending}>
+        <button
+          type="submit"
+          className={buttonClass}
+          disabled={pending || gate.blocked}
+          aria-busy={pending}
+          {...gate.describedBy}
+        >
           {pending ? 'Sending' : 'Send reset email'}
         </button>
+        {gate.note}
       </form>
       <p className="text-sm">
         <Link to="/login" className="font-medium text-accent underline">

@@ -10,6 +10,7 @@ import {
 import { ACCOUNT_REMOVAL_NOTICE } from '../../services/storage/deletionWording';
 import { DataAndStoragePanel } from './DataAndStorage';
 import { Link } from '../router/Link';
+import { useConnectionGate } from '../connectivityOnly';
 import { buttonClass, FormField } from '../public/FormField';
 import type { AuthProfile } from '../../services/auth';
 
@@ -17,6 +18,7 @@ const PANEL = 'space-y-2 rounded-md border border-border p-4';
 
 function NameForm({ profile, onSaved }: { profile: AuthProfile; onSaved: (name: string) => void }) {
   const auth = useAuthService();
+  const gate = useConnectionGate('accountName');
   const [fullName, setFullName] = useState(profile.fullName);
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -72,9 +74,15 @@ function NameForm({ profile, onSaved }: { profile: AuthProfile; onSaved: (name: 
         disabled={pending}
         required
       />
-      <button type="submit" className={buttonClass} disabled={pending}>
+      <button
+        type="submit"
+        className={buttonClass}
+        disabled={pending || gate.blocked}
+        {...gate.describedBy}
+      >
         {pending ? 'Saving' : 'Save name'}
       </button>
+      {gate.note}
       <div role="status">{saved ? <p className="font-medium">Name saved.</p> : null}</div>
       <div role="alert">{failure ? <p className="font-medium">{failure}</p> : null}</div>
     </form>
@@ -83,6 +91,7 @@ function NameForm({ profile, onSaved }: { profile: AuthProfile; onSaved: (name: 
 
 function PasswordForm() {
   const auth = useAuthService();
+  const gate = useConnectionGate('accountPassword');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [errors, setErrors] = useState<{ password?: string; confirmation?: string }>({});
@@ -161,9 +170,15 @@ function PasswordForm() {
         disabled={pending}
         required
       />
-      <button type="submit" className={buttonClass} disabled={pending}>
+      <button
+        type="submit"
+        className={buttonClass}
+        disabled={pending || gate.blocked}
+        {...gate.describedBy}
+      >
         {pending ? 'Saving' : 'Change password'}
       </button>
+      {gate.note}
       <div role="status">{saved ? <p className="font-medium">Password changed.</p> : null}</div>
       <div role="alert">{failure ? <p className="font-medium">{failure}</p> : null}</div>
     </form>

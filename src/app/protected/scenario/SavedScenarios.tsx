@@ -3,6 +3,7 @@
  * list, open and recompute saved scenarios. Opening computes the scenario again and compares it
  * with the stored result; a difference is shown as a data problem.
  */
+import { PendingSyncLabel } from '../../PendingSyncLabel';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Scenario, World } from '../../../core/model/types';
 import {
@@ -250,6 +251,7 @@ export function SavedScenariosList({
               <span>
                 {s.name} ({s.changes.length} disrupted)
               </span>
+              <PendingSyncLabel id={s.id} />
               <button
                 type="button"
                 className={secondaryButtonClass}

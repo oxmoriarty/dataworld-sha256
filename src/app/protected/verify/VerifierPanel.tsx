@@ -260,12 +260,13 @@ export function VerifierPanel({ unavailableReason, online, verify }: VerifierPan
             type="button"
             className={buttonClass}
             disabled={blocked !== null || pending}
+            aria-describedby={blocked ? 'verify-blocked-reason' : undefined}
             onClick={() => void onVerify()}
           >
             {pending ? 'Checking…' : 'Check on Base Sepolia'}
           </button>
           {blocked ? (
-            <p role="note" className="text-sm">
+            <p id="verify-blocked-reason" role="note" className="text-sm">
               {blocked}
             </p>
           ) : null}

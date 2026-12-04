@@ -8,6 +8,7 @@ import {
   type ProtectedStores,
 } from '../../state';
 import { useOnline } from '../connectivity';
+import { offlineReason } from '../connectivityOnly';
 import { secondaryButtonClass } from '../public/FormField';
 import { SyncDiagnostics, SYNC_DETAILS_ID } from './SyncDiagnostics';
 import { SYNC_STATE_ICON } from './syncIcons';
@@ -121,7 +122,7 @@ function DeviceSyncChip({
       </button>
       {offline ? (
         <span id="sync-now-reason" className="sr-only">
-          You are offline. Syncing needs a connection.
+          {offlineReason('syncNow')}
         </span>
       ) : null}
     </>

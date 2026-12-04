@@ -5,6 +5,7 @@ import { validateConfirmation, validatePassword } from '../auth/validation';
 import { useLocation } from '../router/history';
 import { Link } from '../router/Link';
 import { createSessionStore, useOptionalSessionStore, useStoreSelector } from '../../state';
+import { useConnectionGate } from '../connectivityOnly';
 import { buttonClass, FormField } from './FormField';
 
 type Field = 'password' | 'confirmation';
@@ -31,6 +32,7 @@ export function hasLinkError(search: string, hash: string): boolean {
  * it, or with an error in the link, the screen explains and offers a new email or login.
  */
 export default function ResetPasswordView() {
+  const gate = useConnectionGate('resetPassword');
   const auth = useAuthService();
   const completeReset = useCompleteReset();
   const store = useOptionalSessionStore() ?? NO_SESSION;
@@ -181,9 +183,16 @@ export default function ResetPasswordView() {
           disabled={pending}
           required
         />
-        <button type="submit" className={buttonClass} disabled={pending} aria-busy={pending}>
+        <button
+          type="submit"
+          className={buttonClass}
+          disabled={pending || gate.blocked}
+          aria-busy={pending}
+          {...gate.describedBy}
+        >
           {pending ? 'Saving' : 'Change password'}
         </button>
+        {gate.note}
       </form>
     </section>
   );

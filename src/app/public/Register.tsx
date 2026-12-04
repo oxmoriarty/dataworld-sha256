@@ -10,6 +10,7 @@ import {
   validatePassword,
 } from '../auth/validation';
 import { Link } from '../router/Link';
+import { useConnectionGate } from '../connectivityOnly';
 import { buttonClass, FormField } from './FormField';
 
 const RESEND_COOLDOWN_MS = 60_000;
@@ -19,6 +20,7 @@ type Errors = Partial<Record<Field, string>>;
 
 /** Registration (R-13.1). No wallet UI or request: the wallet is independent of the account. */
 export default function RegisterView() {
+  const gate = useConnectionGate('register');
   const auth = useAuthService();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -201,9 +203,16 @@ export default function RegisterView() {
           disabled={pending}
           required
         />
-        <button type="submit" className={buttonClass} disabled={pending} aria-busy={pending}>
+        <button
+          type="submit"
+          className={buttonClass}
+          disabled={pending || gate.blocked}
+          aria-busy={pending}
+          {...gate.describedBy}
+        >
           {pending ? 'Creating account' : 'Create account'}
         </button>
+        {gate.note}
       </form>
       <p className="text-sm">
         Already have an account?{' '}

@@ -71,6 +71,7 @@ describe('operation view', () => {
       'reason',
       'seq',
       'state',
+      'targetId',
       'worldId',
     ]);
   });

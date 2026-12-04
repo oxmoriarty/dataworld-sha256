@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { useOptionalSessionStore, sessionUserId } from '../../state';
+import { useConnectionGate } from '../connectivityOnly';
 import { useLocalData } from './LocalDataContext';
 import {
   BackupExportAction,
@@ -35,6 +36,7 @@ const TONES = {
  */
 export function LogoutControls({ tone = 'on-dark' }: { tone?: keyof typeof TONES }) {
   const buttonClass = TONES[tone];
+  const allGate = useConnectionGate('signOutAll');
   const logout = useLogout();
   const localData = useLocalData();
   const sessionStore = useOptionalSessionStore();
@@ -159,7 +161,8 @@ export function LogoutControls({ tone = 'on-dark' }: { tone?: keyof typeof TONES
           <button
             type="button"
             className={buttonClass}
-            disabled={disabled}
+            disabled={disabled || allGate.blocked}
+            {...allGate.describedBy}
             onClick={() => void begin('global')}
           >
             {pending === 'global'
@@ -181,7 +184,8 @@ export function LogoutControls({ tone = 'on-dark' }: { tone?: keyof typeof TONES
         <button
           type="button"
           className={buttonClass}
-          disabled={disabled}
+          disabled={disabled || allGate.blocked}
+          {...allGate.describedBy}
           onClick={() => {
             setConfirming(true);
           }}
@@ -189,6 +193,15 @@ export function LogoutControls({ tone = 'on-dark' }: { tone?: keyof typeof TONES
           Sign out of all devices
         </button>
       )}
+      {allGate.blocked ? (
+        <span
+          id={allGate.noteId ?? undefined}
+          role="note"
+          className={`w-full text-sm ${tone === 'on-dark' ? 'text-fg-inverse-muted' : 'text-fg-muted'}`}
+        >
+          {allGate.reason}
+        </span>
+      ) : null}
       {choice ? (
         <div
           role="dialog"

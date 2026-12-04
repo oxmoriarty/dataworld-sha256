@@ -4,6 +4,7 @@ import { hasVerifiedHandoff, setPendingEmail } from '../auth/pendingEmail';
 import { normalizeEmail, validateEmail } from '../auth/validation';
 import { navigate, useLocation } from '../router/history';
 import { Link } from '../router/Link';
+import { useConnectionGate } from '../connectivityOnly';
 import { buttonClass, FormField } from './FormField';
 
 type Field = 'email' | 'password';
@@ -16,6 +17,7 @@ type Errors = Partial<Record<Field, string>>;
  * only in the field and in the call, and is cleared after every attempt.
  */
 export default function LoginView() {
+  const gate = useConnectionGate('login');
   const auth = useAuthService();
   const { search } = useLocation();
   const params = new URLSearchParams(search);
@@ -132,9 +134,16 @@ export default function LoginView() {
           disabled={pending}
           required
         />
-        <button type="submit" className={buttonClass} disabled={pending} aria-busy={pending}>
+        <button
+          type="submit"
+          className={buttonClass}
+          disabled={pending || gate.blocked}
+          aria-busy={pending}
+          {...gate.describedBy}
+        >
           {pending ? 'Logging in' : 'Log in'}
         </button>
+        {gate.note}
       </form>
       <p className="text-sm">
         <Link to="/forgot-password" className="font-medium text-accent underline">

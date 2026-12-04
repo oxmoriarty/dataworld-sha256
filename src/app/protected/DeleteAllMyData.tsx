@@ -13,6 +13,7 @@ import {
 } from '../../services/storage/deletionWording';
 import { capacityActions, type ProtectedStores } from '../../state';
 import { useLocalData } from '../auth/LocalDataContext';
+import { useConnectionGate } from '../connectivityOnly';
 import { secondaryButtonClass } from '../public/FormField';
 
 /**
@@ -31,6 +32,7 @@ export function DeleteAllMyData({
   const cloud = stores.cloud;
   const localData = useLocalData();
   const titleId = useId();
+  const gate = useConnectionGate('deleteAllMyData');
   const inputId = useId();
   const [asking, setAsking] = useState(false);
   const [typed, setTyped] = useState('');
@@ -128,7 +130,8 @@ export function DeleteAllMyData({
       <button
         type="button"
         className={secondaryButtonClass}
-        disabled={busy || asking}
+        disabled={busy || asking || gate.blocked}
+        {...gate.describedBy}
         onClick={() => {
           setLines(null);
           setAsking(true);
@@ -136,6 +139,7 @@ export function DeleteAllMyData({
       >
         Delete all my data
       </button>
+      {gate.note}
       {asking ? (
         <div
           role="group"
@@ -166,7 +170,8 @@ export function DeleteAllMyData({
             <button
               type="button"
               className={secondaryButtonClass}
-              disabled={busy || !matches}
+              disabled={busy || !matches || gate.blocked}
+              {...gate.describedBy}
               aria-busy={busy}
               onClick={() => void run()}
             >
