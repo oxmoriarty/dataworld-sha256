@@ -29,6 +29,7 @@
  */
 import { backoffMs, CAPACITY_RETRY_MS, UNKNOWN_ATTEMPTS, type FailureClass } from './failure';
 import { pushOperation } from './handlers';
+import { LAYOUT_CHANGED_ELSEWHERE } from './layoutReason';
 import type { OutboxOperation } from './operations';
 import type { CloudPush, LocalSyncStore } from './ports';
 import { blockerOf, malformed } from './registry';
@@ -80,8 +81,9 @@ export interface SyncRunner {
   run(): Promise<RunSummary>;
   /**
    * The user asked to try again (or the browser came back online): operations that wait for a
-   * backoff or for the 15-minute capacity retry become runnable now. `failed` operations are not
-   * touched; they are retried one by one by the user.
+   * backoff or for the 15-minute capacity retry become runnable now. A layout that "changed
+   * elsewhere" is merged again (design 5.9: the user reloads, this device's moves go on top of
+   * the newest layout). Other `failed` operations are not touched; the user retries them one by one.
    */
   retryNow(): Promise<void>;
 }
@@ -364,6 +366,13 @@ export function createSyncRunner(options: RunnerOptions): SyncRunner {
       for (const op of ops) {
         if (op.state === 'queued' && op.nextAttemptAt > 0) {
           await outbox.update(op.seq, { nextAttemptAt: 0 });
+        } else if (op.state === 'failed' && op.lastError === LAYOUT_CHANGED_ELSEWHERE) {
+          await outbox.update(op.seq, {
+            state: 'queued',
+            attempts: 0,
+            nextAttemptAt: 0,
+            lastError: null,
+          });
         }
       }
     },

@@ -13,7 +13,7 @@ const REASONS: Readonly<Record<string, string>> = {
     'The saved copy and the account hold different content under the same id. Nothing was overwritten.',
   local_data_missing: 'The data this change needs is no longer on this device.',
   layout_changed_elsewhere:
-    'Layout changed elsewhere. Retry to merge your moves with the new layout.',
+    'Layout changed elsewhere. Reload to merge: Retry (or Sync now) loads the newest layout and puts your moves on top of it.',
   already_exists:
     'Something with the same id but different content already exists in your account.',
   internal: 'Something unexpected stopped this change on this device.',

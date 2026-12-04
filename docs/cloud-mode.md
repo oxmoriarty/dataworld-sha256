@@ -44,7 +44,13 @@ Supabase.
     instead of waiting for them. A world name or scenario changed on another device since this
     one saw it is held (`blocked`, `revision_conflict`) and the app shows both versions with "Keep
     mine", "Use cloud version" and, for a scenario, "Keep both" (`src/app/sync/ConflictDialog.tsx`,
-    `src/services/sync/conflicts.ts`). Layout conflicts are P17.14.
+    `src/services/sync/conflicts.ts`). Layout moves are merged by the push (design 5.9): this device's moves go on top of the
+    newest cloud layout and nodes it did not move keep the cloud values, up to three attempts.
+    After three stale answers the operation is `failed` ("Layout changed elsewhere. Reload to
+    merge."), no move is lost, and "Sync now" or Retry merges again. A "Restore previous layout"
+    swaps with the previous layout the account holds when the operation is sent; if another device
+    saved in between, that is the layout before the other device's save, not necessarily the one
+    this device saw.
   - A corrupt record is quarantined and listed; it does not block other operations.
   - On each sync that ends in a complete pull, an `uploading` world older than 24 hours is removed
     by its owner only if this account has no copy of it and no operation for it.

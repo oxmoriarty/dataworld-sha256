@@ -18,6 +18,7 @@ import {
 } from '../../layout/saveLayout';
 import type { OperationPayloads } from '../operations';
 import { DONE, outcomeOfError, type PushOutcome } from '../outcome';
+import { LAYOUT_CHANGED_ELSEWHERE } from '../layoutReason';
 import type { PushContext } from './context';
 
 async function settle(ctx: PushContext, worldId: string, layout: StoredLayout): Promise<void> {
@@ -42,7 +43,7 @@ async function finish(
       await settle(ctx, worldId, outcome.layout);
       return DONE;
     case 'changed_elsewhere':
-      return { status: 'failed', reason: 'layout_changed_elsewhere' };
+      return { status: 'failed', reason: LAYOUT_CHANGED_ELSEWHERE };
     case 'failed':
       return outcome.error.kind === 'not_found'
         ? { status: 'deleted_in_cloud' }
