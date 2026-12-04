@@ -930,6 +930,11 @@ export interface FailureSpec {
    * lost on the way back (the database changed, the client saw an error). Default false.
    */
   readonly commit?: boolean;
+  /**
+   * The request is never answered (a tab closed mid-request, a connection that never comes back).
+   * With `commit` the change is stored first. `status` and `error` are ignored.
+   */
+  readonly hang?: boolean;
 }
 
 export interface FakeCall {
@@ -978,6 +983,8 @@ export interface FakeSupabase {
   /** The number of rows a read returns at most. */
   readonly maxRows: number;
 }
+
+const HANG = Symbol('hang');
 
 export const NETWORK_FAILURE: CloudError = {
   code: '',
@@ -1508,7 +1515,7 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
     );
   }
 
-  function run(uid: string | null, plan: Plan): CloudResponse {
+  function run(uid: string | null, plan: Plan): CloudResponse | typeof HANG {
     const rowsSent = Array.isArray(plan.body) ? plan.body.length : plan.op === 'insert' ? 1 : 0;
     const injected = failures.find(
       (f) =>
@@ -1556,6 +1563,7 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
         rows: rowsSent,
         failed: true,
       });
+      if (injected.spec.hang === true) return HANG;
       return { data: null, error: injected.spec.error, status: injected.spec.status };
     }
     const before = store;
@@ -1612,7 +1620,10 @@ export function createFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupab
       let cached: Promise<CloudResponse> | undefined;
       return {
         then: (onfulfilled, onrejected) => {
-          cached ??= Promise.resolve().then(() => run(uid, plan));
+          cached ??= Promise.resolve().then(() => {
+            const response = run(uid, plan);
+            return response === HANG ? new Promise<CloudResponse>(() => undefined) : response;
+          });
           return cached.then(onfulfilled, onrejected);
         },
       };
