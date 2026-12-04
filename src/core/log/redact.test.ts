@@ -10,6 +10,7 @@ const JWT = [
 ].join('.');
 const SECRET_KEY = ['sb', 'secret', 'Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MA'].join('_');
 const HEX64 = 'a'.repeat(64);
+const SMTP = ['sm', 'tp'].join('');
 
 describe('scrubString', () => {
   it.each([
@@ -25,6 +26,9 @@ describe('scrubString', () => {
     ['quoted password', 'login failed password: "correct horse" again', 'correct horse'],
     ['pwd assignment', 'dsn pwd=s3cret1 host=x', 's3cret1'],
     ['pass assignment', 'args pass=abc12 done', 'abc12'],
+    ['prefixed password assignment', `mail ${SMTP}_password=s3cretX1 failed`, 's3cretX1'],
+    ['prefixed pass assignment', `mail ${SMTP}_pass=s3cretX2 failed`, 's3cretX2'],
+    ['prefixed secret assignment', 'cfg db_secret=s3cretX3 loaded', 's3cretX3'],
     ['secret assignment', 'config secret=shh-1 loaded', 'shh-1'],
     ['api key assignment', 'call api_key=k-123 failed', 'k-123'],
     ['basic header', 'Authorization: Basic dXNlcjpwdw==', 'dXNlcjpwdw'],
@@ -54,6 +58,11 @@ describe('scrubString', () => {
     ]) {
       expect(scrubString(text)).toBe(text);
     }
+  });
+
+  it('replaces bidirectional controls and line separators, which could reorder or split a log line', () => {
+    const out = scrubString('user\u202Eevil\u2028next\u2066x\u2069\u200Fy');
+    expect(out).toBe('user evil next x  y');
   });
 
   it('truncates long strings and strips control characters', () => {

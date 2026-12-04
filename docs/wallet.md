@@ -38,3 +38,17 @@ locally first, then tries the call and returns `revoked`, `unsupported` or `fail
 (P11.8) shows "the site may stay authorized until you revoke it in the wallet" for the last two.
 Support is detected by trying, not by sniffing the wallet name. Not verified against a live
 wallet in this task (P11.10 covers that).
+
+## RPC trust limitation (design 12.3)
+
+The app decides what happened on chain from its own public RPC endpoint (`createAnchorChain` in
+`src/adapters/chain/anchorChain.ts`), not from the wallet: receipts, the contract code check, the
+chain id and the `getAnchor` read all come from that one endpoint. The receipt read is bound to
+the exact transaction hash, and the chain id and contract code are checked before every
+submission, but the app has no second source. An RPC provider that returns false answers can make
+a receipt or an anchor look present or absent, and the app cannot tell. The default endpoint is
+`https://sepolia.base.org`. A different endpoint is a build-time choice (`VITE_BASE_RPC_URL`) and
+needs its origin added to `connect-src` (see `docs/vercel.md`). A verification result is
+therefore "what this endpoint reported at the time", and the on-screen wording states a point in
+time and a block number for that reason. Anyone can repeat a check against another endpoint or a
+block explorer with the values in a verification bundle.

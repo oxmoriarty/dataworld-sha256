@@ -206,8 +206,9 @@ the client lazily, so the build and offline shell need no configuration.
   Node-side dependency finding (`npm audit` still lists it). Re-check this after any viem upgrade
   and whenever a new transport or `viem/utils/rpc` import is added.
 - **Chunking.** viem and its dependencies (`ox`, `abitype`, `@noble/*`, `@scure/*`) are emitted
-  as the `chain-lib` chunk (`CHAIN_LIBRARY_CHUNK` in `vite.config.ts`, 287 kB, 88 kB gzip), reached
-  only from the lazily loaded `/app/verify` chunk. It is not in the entry's static closure and not
-  in the service worker precache. Without that group, viem's own lazy chunks (`ccip`,
-  `secp256k1`) imported the protected `Verify` chunk statically and `check:chunks` failed.
+  as the `chain-lib` chunk (`CHAIN_LIBRARY_CHUNK` in `vite.config.ts`, 287 kB, 88 kB gzip). It is
+  not in the entry's static closure. It is in the service worker precache, because the precached
+  cloud backend builder loads the `keccak` chunk that imports it (design 16, item 14: accepted,
+  code only, no user data). Without the chunk group, viem's own lazy chunks (`ccip`, `secp256k1`)
+  imported the protected `Verify` chunk statically and `check:chunks` failed.
   `scripts/boundaries.repo.test.ts` asserts the entry's static closure never imports `viem`.

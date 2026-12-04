@@ -27,10 +27,11 @@ const SENSITIVE_PASS_KEY =
   /(?:^|[_.-])pass(?:$|[_.-])|[a-z]Pass(?:$|[A-Z_.-])|(?:^|[_.-])PASS(?:$|[_.-])/;
 
 // Names that, written as `name=value` or `name: value` in free text, mark a short secret.
+// The name may follow an underscore, as in `smtp_password` or `db_secret`, which `\b` does not split.
 const SECRET_ASSIGNMENT =
-  /\b(password|passwd|passphrase|pwd|secret|client_secret|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|private[_-]?key|mnemonic)(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&,;]+)/gi;
+  /(?<![A-Za-z0-9])(password|passwd|passphrase|pwd|secret|client_secret|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|private[_-]?key|mnemonic)(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&,;]+)/gi;
 // `pass` and `seed` are common words, so only `=` counts.
-const WEAK_ASSIGNMENT = /\b(pass|seed)(\s*=\s*)("[^"]*"|'[^']*'|[^\s&,;]+)/gi;
+const WEAK_ASSIGNMENT = /(?<![A-Za-z0-9])(pass|seed)(\s*=\s*)("[^"]*"|'[^']*'|[^\s&,;]+)/gi;
 
 // Order matters: URLs first, so an email inside a query string goes with the whole URL.
 const SCRUBBERS: readonly (readonly [RegExp, string])[] = [
@@ -63,9 +64,13 @@ export function scrubString(value: string): string {
     .replace(SECRET_ASSIGNMENT, `$1$2${REDACTED}`)
     .replace(WEAK_ASSIGNMENT, `$1$2${REDACTED}`);
   for (const [pattern, replacement] of SCRUBBERS) out = out.replace(pattern, replacement);
-  // Control characters (log forging, terminal escapes) become spaces.
-  // eslint-disable-next-line no-control-regex
-  out = out.replace(/[\u0000-\u001f\u007f]/g, ' ');
+  // Control characters (log forging, terminal escapes) become spaces, and so do the Unicode line
+  // and paragraph separators and the bidirectional controls that can reorder a log line.
+  out = out.replace(
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001f\u007f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
+    ' ',
+  );
   return out.length > MAX_LOG_STRING ? `${out.slice(0, MAX_LOG_STRING)}...` : out;
 }
 
