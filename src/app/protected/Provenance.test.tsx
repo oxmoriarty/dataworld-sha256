@@ -10,6 +10,7 @@ import { computeScenarioResult } from '../../core/simulation';
 import { parseVerificationBundle } from '../../core/verifier';
 import {
   ProtectedStoresGate,
+  provenanceActions,
   ProtectedStoresProvider,
   SessionStoreProvider,
   createSessionStore,
@@ -268,7 +269,7 @@ describe('Provenance view without a wallet', () => {
     const fresh = await current().repositories.provenance.getEvent(id);
     if (!fresh.ok) throw new Error('event');
     act(() => {
-      current().provenance.setState({ events: [fresh.value] });
+      provenanceActions.setEvents(current().provenance, [fresh.value]);
     });
     const open = await screen.findByRole('button', { name: 'Export verification bundle' });
     await user.click(open);

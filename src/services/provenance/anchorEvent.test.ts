@@ -1,13 +1,6 @@
 import { custom } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 import { createAnchorChain, encodeAnchorCalldata } from '../../adapters/chain/anchorChain';
-import {
-  anchorFailure,
-  type AnchorChain,
-  type AnchorFailureCode,
-  type ChainResult,
-  type ReceiptRead,
-} from '../../adapters/chain/anchorPort';
 import { createInMemoryRepositories } from '../../adapters/memory/memoryRepositories';
 import { deriveStatus } from '../../core/events';
 import type { AnchorTx, ProvenanceEvent, World } from '../../core/model/types';
@@ -15,6 +8,14 @@ import { err, ok } from '../../core/result';
 import { referenceKeccak256 } from '../../testing/referenceKeccak';
 import { makeWorld } from '../../testing/repository-contract';
 import { MockProvider, RpcFailure } from '../../testing/wallet/mockProvider';
+import {
+  ACCOUNT,
+  CONTRACT,
+  TX_HASH,
+  failWith as fail,
+  fakeChain,
+  type FakeChain,
+} from '../../testing/wallet/fakeAnchorChain';
 import { createWalletStore } from '../../state/wallet';
 import type { RepositorySet } from '../repositories';
 import { createProvenanceRecord } from './createRecord';
@@ -29,64 +30,8 @@ import {
   type AnchorDeps,
 } from './anchorEvent';
 
-const CONTRACT = `0x${'c0'.repeat(20)}` as const;
-const ACCOUNT = `0xabcdef0123456789abcdef0123456789abcdef01` as const;
 const OTHER = `0x${'d2'.repeat(20)}` as const;
-const TX_HASH = `0x${'7e'.repeat(32)}` as const;
 const NOW = 1_800_000_000;
-
-const fail = <T>(code: AnchorFailureCode): ChainResult<T> => err(anchorFailure(code));
-
-interface FakeChain extends AnchorChain {
-  readonly log: string[];
-  script: {
-    rpcChainId: ChainResult<number>;
-    hasCode: ChainResult<boolean>;
-    walletChainId: ChainResult<number | null>;
-    simulate: ChainResult<void>;
-    send: () => Promise<ChainResult<`0x${string}`>>;
-    receipt: ChainResult<ReceiptRead | null>;
-    known: ChainResult<boolean>;
-    found: ChainResult<{ txHash: `0x${string}`; blockNumber: bigint; timestamp: bigint } | null>;
-  };
-}
-
-function fakeChain(): FakeChain {
-  const log: string[] = [];
-  const script: FakeChain['script'] = {
-    rpcChainId: ok(84532),
-    hasCode: ok(true),
-    walletChainId: ok(84532),
-    simulate: ok(undefined),
-    send: () => Promise.resolve(ok(TX_HASH)),
-    receipt: ok({ status: 'success', blockNumber: 77n, from: ACCOUNT, to: CONTRACT }),
-    known: ok(true),
-    found: ok(null),
-  };
-  const step =
-    <R>(name: string, get: () => R) =>
-    (): Promise<R> => {
-      log.push(name);
-      return Promise.resolve(get());
-    };
-  return {
-    contract: CONTRACT,
-    log,
-    script,
-    rpcChainId: step('rpcChainId', () => script.rpcChainId),
-    hasContractCode: step('hasContractCode', () => script.hasCode),
-    walletChainId: step('walletChainId', () => script.walletChainId),
-    simulate: step('simulate', () => script.simulate),
-    send: () => {
-      log.push('send');
-      return script.send();
-    },
-    getReceipt: step('getReceipt', () => script.receipt),
-    waitForReceipt: step('waitForReceipt', () => script.receipt),
-    isTransactionKnown: step('isTransactionKnown', () => script.known),
-    findAnchor: step('findAnchor', () => script.found),
-  };
-}
 
 async function setup(options: { savedToAccount?: boolean; connect?: boolean } = {}) {
   const repos = createInMemoryRepositories();

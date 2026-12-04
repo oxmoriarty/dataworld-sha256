@@ -14,6 +14,9 @@ import { EventCard } from './provenance/EventCard';
 import { parseProvenanceSearch } from '../worlds/provenanceParams';
 import { failedRecordsText, STORAGE_NOTE, unreadableRecordsText } from './provenance/wording';
 import { WorldLoadError } from '../worlds/WorldLoadError';
+import { resumePendingReceipts } from '../../services/provenance/anchorEvent';
+import { useOnline } from '../wallet/useOnline';
+import { useAnchorDeps } from './provenance/useAnchorDeps';
 
 type LoadState = 'loading' | 'ready' | 'error';
 
@@ -22,6 +25,8 @@ function useLoadedEvents(): { state: LoadState; failedCount: number; unreadableC
   const [state, setState] = useState<LoadState>('loading');
   const [failedCount, setFailedCount] = useState(0);
   const [unreadableCount, setUnreadableCount] = useState(0);
+  // Listed again after a sync, which may bring records and transactions from another device.
+  const lastSyncedAt = useStoreSelector(stores.sync, (s) => s.lastSyncedAt);
   useEffect(() => {
     let live = true;
     void stores.repositories.provenance.listEvents().then((result) => {
@@ -39,8 +44,40 @@ function useLoadedEvents(): { state: LoadState; failedCount: number; unreadableC
     return () => {
       live = false;
     };
-  }, [stores]);
+  }, [stores, lastSyncedAt]);
   return { state, failedCount, unreadableCount };
+}
+
+/**
+ * After a load or a sync, reads the receipt of every stored pending transaction from the app's own
+ * RPC (R-8.7 AC5, R-9.4 AC3). Needs no wallet. Offline or without a configured contract it does
+ * nothing, and the transactions stay submitted.
+ */
+function useResumePendingReceipts(ready: boolean): void {
+  const stores = useProtectedStores();
+  const deps = useAnchorDeps();
+  const online = useOnline();
+  const events = useStoreSelector(stores.provenance, (s) => s.events);
+  const hasPending = events.some((e) => e.transactions.some((t) => t.receipt === 'pending'));
+  useEffect(() => {
+    if (!ready || !deps || !online || !hasPending) return;
+    let live = true;
+    const alive = (): boolean => live;
+    const pending = stores.provenance
+      .getState()
+      .events.filter((e) => e.transactions.some((t) => t.receipt === 'pending'));
+    void resumePendingReceipts(deps, pending).then(async (results) => {
+      if (!alive() || results.length === 0) return;
+      for (const event of pending) {
+        const fresh = await stores.repositories.provenance.getEvent(event.id);
+        if (alive() && fresh.ok) provenanceActions.replaceEvent(stores.provenance, fresh.value);
+      }
+    });
+    return () => {
+      live = false;
+    };
+    // `hasPending` is the trigger; the events themselves are read at run time.
+  }, [ready, deps, online, hasPending, stores]);
 }
 
 /** `/app/provenance`: create, view and export provenance records. Needs no wallet. */
@@ -50,6 +87,7 @@ export default function ProvenanceView() {
   const { search } = useLocation();
   const request = parseProvenanceSearch(search);
   const { state: loadState, failedCount, unreadableCount } = useLoadedEvents();
+  useResumePendingReceipts(loadState === 'ready');
   const events = useStoreSelector(stores.provenance, (s) => s.events);
   const activeRun = useStoreSelector(stores.scenario, (s) => s.activeRun);
   const run: ActiveScenarioRun | null =

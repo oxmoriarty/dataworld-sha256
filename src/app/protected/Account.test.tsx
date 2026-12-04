@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,13 @@ import type { AuthResult, LogoutScope } from '../../services/auth';
 import { FakeAuthService } from '../../testing/auth';
 import { AuthServiceProvider } from '../auth/AuthServiceContext';
 import { LogoutProvider } from '../auth/SessionActionsContext';
+import {
+  ProtectedStoresGate,
+  ProtectedStoresProvider,
+  SessionStoreProvider,
+  createSessionStore,
+  sessionActions,
+} from '../../state';
 import AccountView from './Account';
 
 const NEW_PASSWORD = ['new', 'pass', 'word', '9'].join('-');
@@ -26,7 +33,13 @@ async function setup() {
   const view = render(
     <AuthServiceProvider auth={auth}>
       <LogoutProvider logout={logout}>
-        <AccountView />
+        <SessionStoreProvider store={createSessionStore(sessionActions.authenticated('user-1'))}>
+          <ProtectedStoresProvider>
+            <ProtectedStoresGate>
+              <AccountView />
+            </ProtectedStoresGate>
+          </ProtectedStoresProvider>
+        </SessionStoreProvider>
       </LogoutProvider>
     </AuthServiceProvider>,
   );
@@ -137,11 +150,15 @@ describe('Account', () => {
     });
   });
 
-  it('has a placeholder wallet panel, local-only storage actions, an account removal notice and a privacy link', async () => {
+  it('has a wallet panel that is separate from the account, local-only storage actions, an account removal notice and a privacy link', async () => {
     await setup();
     const wallet = screen.getByRole('heading', { name: 'Wallet' }).closest('section');
-    expect(wallet?.querySelectorAll('button, a, input')).toHaveLength(0);
-    expect(wallet?.textContent).toMatch(/Placeholder/);
+    if (!wallet) throw new Error('no wallet panel');
+    expect(wallet.textContent).toMatch(/separate from your account/);
+    expect(wallet.textContent).toMatch(/Not connected/);
+    expect(within(wallet).getByRole('button', { name: 'Connect wallet' })).toBeTruthy();
+    // No field accepts a key or a phrase.
+    expect(wallet.querySelectorAll('input, textarea')).toHaveLength(0);
     const storage = screen.getByRole('heading', { name: 'Data and Storage' }).closest('section');
     expect(storage?.textContent).toMatch(/unencrypted browser storage/);
     // Only local actions here. Cloud deletion arrives with P16.14 and is never claimed.

@@ -11,6 +11,7 @@ import { ACCOUNT_REMOVAL_NOTICE } from '../../services/storage/deletionWording';
 import { DataAndStoragePanel } from './DataAndStorage';
 import { Link } from '../router/Link';
 import { useConnectionGate } from '../connectivityOnly';
+import { WalletPanel } from '../wallet/WalletPanel';
 import { buttonClass, FormField } from '../public/FormField';
 import type { AuthProfile } from '../../services/auth';
 
@@ -253,9 +254,11 @@ export default function AccountView() {
           Wallet
         </h2>
         <p className="text-fg-muted">
-          Placeholder. Wallet features are not available yet. Your wallet is separate from your
-          account.
+          Your wallet is separate from your account. It is needed only to submit a record to Base
+          Sepolia. The address is not stored with your account, and signing out or changing your
+          password does not touch your wallet.
         </p>
+        <WalletPanel />
       </section>
 
       <section aria-labelledby="storage-title" className={PANEL}>

@@ -1,4 +1,3 @@
-import { Wallet } from 'lucide-react';
 import { useState } from 'react';
 import { WorldSwitcher } from '../worlds/WorldSwitcher';
 import { Link } from '../router/Link';
@@ -11,6 +10,7 @@ import { SyncConflicts } from '../sync/ConflictDialog';
 import { IntegrityNotice } from '../sync/IntegrityNotice';
 import { OperationIssues } from '../sync/OperationIssues';
 import { DeletedInCloudNotice, SyncDetails, SyncStatus } from './SyncStatus';
+import { WalletChip } from './WalletChip';
 
 export type ShellVariant = 'public' | 'app';
 
@@ -48,10 +48,7 @@ export function Header({ variant }: { variant: ShellVariant }) {
                 setSyncOpen((v) => !v);
               }}
             />
-            <p className={chipClass}>
-              <Wallet aria-hidden="true" size={16} />
-              Wallet: not connected
-            </p>
+            <WalletChip chipClass={chipClass} />
           </div>
         )}
       </div>
