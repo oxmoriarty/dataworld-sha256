@@ -7,8 +7,9 @@
  * - Identity: an operation whose `userId` differs from the session user is not run (it is
  *   quarantined, R-17.1 AC4). A run ends as soon as the session user is not the runner's user.
  * - One run at a time per runner. A second `run` call while one is active returns the same run.
- * - No leader election: two tabs each have a runner, and idempotent operations make that safe but
- *   wasteful. Web Locks arrive with P17.16.
+ * - Leader election is not here: the controller starts a run only in the tab that holds the user's
+ *   Web Lock (`leader.ts`). Where the browser has no Web Locks every tab runs, which idempotent
+ *   operations make safe but wasteful.
  * - Failures are classified (design 5.5, `failure.ts`). A failed call never loses the operation:
  *   - `offline`: the operation stays queued; the run ends and waits for the `online` event.
  *   - `cloud_unavailable` (outage, paused project) and `transient`: the operation stays queued
@@ -31,7 +32,7 @@ import { backoffMs, CAPACITY_RETRY_MS, UNKNOWN_ATTEMPTS, type FailureClass } fro
 import { pushOperation } from './handlers';
 import { LAYOUT_CHANGED_ELSEWHERE } from './layoutReason';
 import type { OutboxOperation } from './operations';
-import type { CloudPush, LocalSyncStore } from './ports';
+import type { CloudPush, LocalSyncStore, OutboxStore } from './ports';
 import { blockerOf, malformed } from './registry';
 
 export type RunStatus =
@@ -90,6 +91,21 @@ export interface SyncRunner {
 
 /** Kinds that outlive their world: the cloud keeps the event and sets its world to null. */
 const OUTLIVES_WORLD = new Set(['event.insert', 'event.delete']);
+
+/**
+ * Returns operations left `in_progress` to `queued`. Only the leader calls this: nothing of its own
+ * is in flight when a run starts, and the lock shows that the previous leader is gone. A retry is
+ * safe because every operation is idempotent (design 5.2). Resolves how many were returned.
+ */
+export async function requeueInProgress(outbox: OutboxStore): Promise<number> {
+  let count = 0;
+  for (const op of await outbox.list()) {
+    if (op.state !== 'in_progress') continue;
+    await outbox.update(op.seq, { state: 'queued' });
+    count += 1;
+  }
+  return count;
+}
 
 export function createSyncRunner(options: RunnerOptions): SyncRunner {
   const { userId, local, cloud } = options;
@@ -169,9 +185,7 @@ export function createSyncRunner(options: RunnerOptions): SyncRunner {
     if (!isOnline()) return summary('offline', 0, 0);
     // Nothing is in flight when a run starts, so an operation left `in_progress` (a closed page,
     // a failed write after the call) is queued again. Operations are idempotent.
-    for (const op of await outbox.list()) {
-      if (op.state === 'in_progress') await outbox.update(op.seq, { state: 'queued' });
-    }
+    await requeueInProgress(outbox);
     let done = 0;
     let stopped = 0;
     for (;;) {

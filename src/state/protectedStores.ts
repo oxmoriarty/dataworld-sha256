@@ -31,7 +31,11 @@ import { createScenarioStore } from './scenario';
 import { sessionUserId, type SessionState } from './session';
 import type { Listener, ReadableStore, Store } from './store';
 import { createSyncStore } from './sync';
-import { createSyncController, type SyncController } from './syncController';
+import {
+  createSyncController,
+  type SyncController,
+  type SyncControllerOptions,
+} from './syncController';
 import { createViewStore } from './view';
 import { createWalletStore } from './wallet';
 import { createWorldStore, worldActions } from './world';
@@ -265,6 +269,8 @@ export interface SyncEnvironment {
    * are not downloaded again until the user syncs, goes online again or changes something.
    */
   readonly initialSync?: boolean;
+  /** Tab coordination (Web Locks, BroadcastChannel). Defaults to the browser's; tests pass fakes. */
+  readonly tabs?: SyncControllerOptions['tabs'];
 }
 
 /**
@@ -333,6 +339,7 @@ export function createSyncedStores(
         const local = await getLocal(false);
         if (local) await discardDeletedWorld(local, worldId);
         await controller?.refresh();
+        controller?.announceWrite();
       },
       outbox: {
         async issues() {
@@ -342,13 +349,19 @@ export function createSyncedStores(
         async retry(seq) {
           const local = await getLocal(false);
           const done = local ? await retryOperation(local, seq) : false;
-          if (done) void controller?.syncNow();
+          if (done) {
+            controller?.announceWrite();
+            void controller?.syncNow();
+          }
           return done;
         },
         async retryAll() {
           const local = await getLocal(false);
           const count = local ? await retryAll(local) : 0;
-          if (count > 0) void controller?.syncNow();
+          if (count > 0) {
+            controller?.announceWrite();
+            void controller?.syncNow();
+          }
           return count;
         },
         async planDiscard(seq) {
@@ -359,6 +372,7 @@ export function createSyncedStores(
           const local = await getLocal(false);
           if (local) await discardOperation(local, seq);
           await controller?.refresh();
+          controller?.announceWrite();
           void controller?.syncNow();
         },
         async conflicts() {
@@ -384,6 +398,7 @@ export function createSyncedStores(
             cloudRevision,
           );
           await controller?.refresh();
+          controller?.announceWrite();
           if (result.ok) void controller?.syncNow();
           return result;
         },
@@ -398,6 +413,7 @@ export function createSyncedStores(
           if (!local) return;
           for (const op of await local.outbox.list()) await local.outbox.remove(op.seq);
           await controller?.refresh();
+          controller?.announceWrite();
         },
       },
       capacity,
@@ -413,6 +429,7 @@ export function createSyncedStores(
     isOnline,
     sync: stores.sync,
     world: stores.world,
+    ...(env.tabs ? { tabs: env.tabs } : {}),
   });
   controller.start({ initialSync: env.initialSync !== false });
   return stores;
