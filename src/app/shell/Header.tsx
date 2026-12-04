@@ -7,6 +7,7 @@ import { appNav } from './nav';
 import { CloudNotices } from './CloudNotices';
 import { SessionBanner } from './SessionBanner';
 import { SyncConflicts } from '../sync/ConflictDialog';
+import { IntegrityNotice } from '../sync/IntegrityNotice';
 import { OperationIssues } from '../sync/OperationIssues';
 import { DeletedInCloudNotice, SyncStatus } from './SyncStatus';
 
@@ -75,6 +76,7 @@ export function Header({ variant }: { variant: ShellVariant }) {
           <DeletedInCloudNotice />
           <SyncConflicts />
           <OperationIssues />
+          <IntegrityNotice />
           <CloudNotices />
         </div>
       )}

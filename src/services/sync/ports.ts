@@ -160,11 +160,18 @@ export interface CachedWorldState {
   readonly location: 'cache' | 'draft';
   /** Whether every entity and relationship of the summary is stored here. */
   readonly contentComplete: boolean;
+  /** The dataset hash the stored world carries (immutable once the world is complete), if any. */
+  readonly datasetHash?: string;
 }
 
 export interface ApplyCounts {
   readonly written: number;
   readonly removed: number;
+  /**
+   * Ids of records the cloud holds with different content than this device under the same id,
+   * although the content is immutable (design 5.4). They are left as they are on the device.
+   */
+  readonly conflicts?: readonly string[];
 }
 
 /**
@@ -177,8 +184,11 @@ export interface LocalCacheStore {
   worldStates(): Promise<readonly CachedWorldState[]>;
   /** Stores the summary of a cloud world. Entities and relationships are stored by `putWorldContent`. */
   upsertWorldSummary(summary: WorldSummary): Promise<'created' | 'updated' | 'unchanged'>;
-  /** Stores the entities and relationships of a world (immutable, fetched once). */
-  putWorldContent(world: World): Promise<void>;
+  /**
+   * Stores the entities and relationships of a world (immutable, fetched once). A row that is stored
+   * already with other content is kept as it is. Returns how many such rows there were.
+   */
+  putWorldContent(world: World): Promise<number>;
   /** Removes a world and everything cached under it. Provenance events stay, with no world. */
   removeWorld(worldId: string): Promise<void>;
   applyScenarios(
@@ -198,9 +208,12 @@ export interface LocalCacheStore {
     pending: ReadonlySet<string>,
     removeMissing: boolean,
   ): Promise<ApplyCounts>;
-  /** Stores results and reports that are not on the device yet (they are immutable). */
-  putResults(records: readonly StoredScenarioResult[]): Promise<void>;
-  putReports(records: readonly StoredReport[]): Promise<void>;
+  /**
+   * Stores results and reports that are not on the device yet (they are immutable). Returns the
+   * ids of those the device holds with other content under the same id; they are not replaced.
+   */
+  putResults(records: readonly StoredScenarioResult[]): Promise<readonly string[]>;
+  putReports(records: readonly StoredReport[]): Promise<readonly string[]>;
   /** When the last complete pull finished (milliseconds), or null. */
   lastSynced(): Promise<number | null>;
   setLastSynced(at: number): Promise<void>;

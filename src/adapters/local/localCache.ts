@@ -36,6 +36,17 @@ async function nextSeq(tx: Tx, counter: string): Promise<number> {
 /** A record is the cloud's if it was confirmed, or the device's if it still is a draft or has queued operations. */
 const isClean = (rec: Rec): boolean => rec.location === 'cache' && rec.dirty === false;
 
+/** Fields of a provenance event that never change once it exists (R-17.4: event fields are immutable). */
+const EVENT_FIELDS = ['type', 'entityKey', 'schemaVersion', 'canonicalJson', 'salt', 'eventHash'];
+/** Fields of an anchor transaction other than its receipt, which only moves from pending to terminal. */
+const TX_FIELDS = ['txHash', 'chainId', 'contract', 'submitter', 'submittedAt', 'restored'];
+
+/** Whether a stored record and the cloud's differ in any of the immutable `fields`. */
+function differsImmutably(have: Rec, cloud: object, fields: readonly string[]): boolean {
+  const theirs = cloud as Rec;
+  return fields.some((f) => !deepEqual(have[f], theirs[f]));
+}
+
 const WORLD_CHILD_STORES = [
   STORE.entities,
   STORE.relationships,
@@ -108,6 +119,7 @@ export function createLocalCache(db: IDBPDatabase): LocalCacheStore {
           revision: w.revision as number,
           location: w.location === 'cache' ? 'cache' : 'draft',
           contentComplete: entities === w.entityCount && relationships === w.relationshipCount,
+          ...(typeof w.datasetHash === 'string' ? { datasetHash: w.datasetHash } : {}),
         });
       }
       await tx.done;
@@ -135,23 +147,30 @@ export function createLocalCache(db: IDBPDatabase): LocalCacheStore {
 
     async putWorldContent(world: World) {
       const tx = transaction([STORE.worlds, STORE.entities, STORE.relationships]);
+      let mismatched = 0;
       if ((await tx.objectStore(STORE.worlds).get(world.id)) !== undefined) {
         const entities = tx.objectStore(STORE.entities);
         const relationships = tx.objectStore(STORE.relationships);
+        const put = async (
+          store: typeof entities | typeof relationships,
+          row: { readonly key: string },
+          index: number,
+        ): Promise<void> => {
+          const have = (await store.get([world.id, row.key])) as Rec | undefined;
+          if (have === undefined) {
+            await store.put({ ...row, worldId: world.id, index, ...CLEAN });
+          } else if (!deepEqual(stripMeta(have, ['worldId', 'index']), row)) {
+            // Immutable content under the same key: never overwritten, reported (design 5.4).
+            mismatched += 1;
+          }
+        };
         await Promise.all([
-          ...world.entities.map(async (e, index) => {
-            if ((await entities.get([world.id, e.key])) === undefined) {
-              await entities.put({ ...e, worldId: world.id, index, ...CLEAN });
-            }
-          }),
-          ...world.relationships.map(async (r, index) => {
-            if ((await relationships.get([world.id, r.key])) === undefined) {
-              await relationships.put({ ...r, worldId: world.id, index, ...CLEAN });
-            }
-          }),
+          ...world.entities.map((e, index) => put(entities, e, index)),
+          ...world.relationships.map((r, index) => put(relationships, r, index)),
         ]);
       }
       await tx.done;
+      return mismatched;
     },
 
     async removeWorld(worldId: string) {
@@ -241,6 +260,7 @@ export function createLocalCache(db: IDBPDatabase): LocalCacheStore {
       ]);
       let written = 0;
       let removed = 0;
+      const conflicts = new Set<string>();
       const store = tx.objectStore(STORE.events);
       const txStore = tx.objectStore(STORE.transactions);
       const checkStore = tx.objectStore(STORE.verifications);
@@ -265,6 +285,9 @@ export function createLocalCache(db: IDBPDatabase): LocalCacheStore {
             ...CLEAN,
           });
           written += 1;
+        } else if (differsImmutably(current, event, EVENT_FIELDS)) {
+          // The same id with other content: never overwritten, and reported (design 5.4).
+          conflicts.add(event.id);
         } else if (isClean(current) && !pending.has(`event:${event.id}`)) {
           if (current.createdAt !== event.createdAt || current.worldId !== worldId) {
             await store.put({ ...current, createdAt: event.createdAt, worldId });
@@ -284,6 +307,11 @@ export function createLocalCache(db: IDBPDatabase): LocalCacheStore {
             });
             written += 1;
           } else if (
+            differsImmutably(have, t, TX_FIELDS) ||
+            (have.receipt !== 'pending' && t.receipt !== 'pending' && have.receipt !== t.receipt)
+          ) {
+            conflicts.add(event.id);
+          } else if (
             have.receipt === 'pending' &&
             t.receipt !== 'pending' &&
             !pending.has(`tx:${t.id}`)
@@ -293,7 +321,10 @@ export function createLocalCache(db: IDBPDatabase): LocalCacheStore {
           }
         }
         for (const c of event.verifications) {
-          if ((await checkStore.get(c.id)) === undefined) {
+          const haveCheck = (await checkStore.get(c.id)) as Rec | undefined;
+          if (haveCheck !== undefined) {
+            if (!deepEqual(stripMeta(haveCheck, ['eventId']), c)) conflicts.add(event.id);
+          } else {
             await checkStore.put({
               ...c,
               eventId: event.id,
@@ -315,33 +346,37 @@ export function createLocalCache(db: IDBPDatabase): LocalCacheStore {
         removed += 1;
       }
       await tx.done;
-      return { written, removed };
+      return { written, removed, ...(conflicts.size > 0 ? { conflicts: [...conflicts] } : {}) };
     },
 
     async putResults(records: readonly StoredScenarioResult[]) {
       const tx = transaction([STORE.scenarios, STORE.scenarioResults]);
+      const mismatched: string[] = [];
       for (const r of records) {
         const scenario = (await tx.objectStore(STORE.scenarios).get(r.scenarioId)) as
           Rec | undefined;
         if (scenario?.worldId !== r.worldId) continue;
-        if ((await tx.objectStore(STORE.scenarioResults).get(r.id)) === undefined) {
-          await tx.objectStore(STORE.scenarioResults).put({ ...r, ...CLEAN });
-        }
+        const have = (await tx.objectStore(STORE.scenarioResults).get(r.id)) as Rec | undefined;
+        if (have === undefined) await tx.objectStore(STORE.scenarioResults).put({ ...r, ...CLEAN });
+        else if (!deepEqual(stripMeta(have), r)) mismatched.push(r.id);
       }
       await tx.done;
+      return mismatched;
     },
 
     async putReports(records: readonly StoredReport[]) {
       const tx = transaction([STORE.scenarioResults, STORE.reports]);
+      const mismatched: string[] = [];
       for (const r of records) {
         const result = (await tx.objectStore(STORE.scenarioResults).get(r.scenarioResultId)) as
           Rec | undefined;
         if (result?.worldId !== r.worldId) continue;
-        if ((await tx.objectStore(STORE.reports).get(r.id)) === undefined) {
-          await tx.objectStore(STORE.reports).put({ ...r, ...CLEAN });
-        }
+        const have = (await tx.objectStore(STORE.reports).get(r.id)) as Rec | undefined;
+        if (have === undefined) await tx.objectStore(STORE.reports).put({ ...r, ...CLEAN });
+        else if (!deepEqual(stripMeta(have), r)) mismatched.push(r.id);
       }
       await tx.done;
+      return mismatched;
     },
 
     async lastSynced() {

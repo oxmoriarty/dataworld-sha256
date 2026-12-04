@@ -175,6 +175,14 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
         syncActions.setHold(sync, null);
         const pulled = await pullOnce({ local, cloud: options.push, now });
         ok = pulled.status === 'complete' && pushed.stopped === 0;
+        if (live()) {
+          syncActions.setIntegrity(
+            sync,
+            pulled.problems
+              .filter((p) => p.reason === 'integrity')
+              .flatMap((p) => p.ids ?? (p.worldId === '' ? [] : [p.worldId])),
+          );
+        }
         if (pulled.status === 'complete') {
           await removeAbandonedUploads({ local, cloud: options.push, now });
         }

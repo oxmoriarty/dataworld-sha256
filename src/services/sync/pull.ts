@@ -13,6 +13,10 @@
  *   `deleted_in_cloud`) and the world is reported, so the user can export or discard.
  * - Results and reports are not pulled: they are fetched when a scenario or world is opened
  *   (`cacheThrough.ts`).
+ * - Immutable content (design 5.4, R-17.4): a world, an event, a transaction or a check that the
+ *   cloud holds with other content than the device under the same id is never overwritten on
+ *   either side. The pull reports it as an `integrity` problem (the same class as a failed hash
+ *   check) and does not store "Last synced".
  * - "Last synced" is stored only after a pull that finished without a failed step.
  */
 import type { Result } from '../../core/result';
@@ -36,8 +40,15 @@ export interface PullSummary {
   readonly deletedInCloud: readonly string[];
   /** Provenance records stored or removed in the cache. */
   readonly events: { readonly written: number; readonly removed: number };
-  /** Steps that failed, with a fixed reason. `worldId` is empty for the provenance read. */
-  readonly problems: readonly { readonly worldId: string; readonly reason: string }[];
+  /**
+   * Steps that failed, with a fixed reason. `worldId` is empty for the provenance read. `ids` names
+   * the provenance events an `integrity` problem is about.
+   */
+  readonly problems: readonly {
+    readonly worldId: string;
+    readonly reason: string;
+    readonly ids?: readonly string[];
+  }[];
 }
 
 export interface PullOptions {
@@ -65,7 +76,7 @@ export async function pullOnce(options: PullOptions): Promise<PullSummary> {
   const contentFetched: string[] = [];
   const removed: string[] = [];
   const deletedInCloud: string[] = [];
-  const problems: { worldId: string; reason: string }[] = [];
+  const problems: { worldId: string; reason: string; ids?: readonly string[] }[] = [];
   let events = { written: 0, removed: 0 };
   const summary = (status: PullStatus): PullSummary => ({
     status,
@@ -111,6 +122,17 @@ export async function pullOnce(options: PullOptions): Promise<PullSummary> {
   for (const summaryOfWorld of cloudWorlds) {
     const id = summaryOfWorld.id;
     const state = states.get(id);
+    // A world's content never changes once it is complete: another hash for the same id is a data
+    // error, not an update. Nothing of it is stored or replaced.
+    if (
+      state?.location === 'cache' &&
+      state.datasetHash !== undefined &&
+      state.datasetHash !== summaryOfWorld.datasetHash
+    ) {
+      problems.push({ worldId: id, reason: 'integrity' });
+      incomplete = true;
+      continue;
+    }
     // A draft that is still uploading, or a world with queued changes, keeps its own state.
     const ownedByDevice = state?.location === 'draft' || pending.has(`world:${id}`);
     let touched = false;
@@ -121,9 +143,13 @@ export async function pullOnce(options: PullOptions): Promise<PullSummary> {
     if (state?.location !== 'draft' && !(state?.contentComplete ?? false)) {
       const full = await cloud.repositories.worlds.getWorld(id);
       if (full.ok) {
-        await local.cache.putWorldContent(full.value);
+        const mismatched = await local.cache.putWorldContent(full.value);
         contentFetched.push(id);
         touched = true;
+        if (mismatched > 0) {
+          problems.push({ worldId: id, reason: 'integrity' });
+          incomplete = true;
+        }
       } else {
         problems.push({ worldId: id, reason: failedReason(full) });
         incomplete = true;
@@ -153,13 +179,18 @@ export async function pullOnce(options: PullOptions): Promise<PullSummary> {
   const listedEvents = await cloud.repositories.provenance.listEvents();
   if (listedEvents.ok) {
     const failed = listedEvents.value.failed;
-    events = await local.cache.applyEvents(
+    const applied = await local.cache.applyEvents(
       listedEvents.value.events,
       failed.flatMap((f) => (f.id === null ? [] : [f.id])),
       pending,
       // A cloud record that cannot even be named may be a cached one: nothing is removed then.
       !failed.some((f) => f.id === null),
     );
+    events = { written: applied.written, removed: applied.removed };
+    if (applied.conflicts !== undefined && applied.conflicts.length > 0) {
+      problems.push({ worldId: '', reason: 'integrity', ids: applied.conflicts });
+      incomplete = true;
+    }
   } else {
     problems.push({ worldId: '', reason: failedReason(listedEvents) });
     incomplete = true;

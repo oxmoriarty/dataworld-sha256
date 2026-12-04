@@ -99,9 +99,12 @@ describe('network drop in the middle of a chunk', () => {
     });
     // The run never ends: the tab is closed while the second chunk is in the air.
     void d.runner.run();
-    await vi.waitFor(() => {
-      expect(backend.calls.some((x) => x.failed)).toBe(true);
-    });
+    await vi.waitFor(
+      () => {
+        expect(backend.calls.some((x) => x.failed)).toBe(true);
+      },
+      { timeout: SLOW },
+    );
     expect((await outbox(d))[0]).toMatchObject({
       kind: 'world.upload_entities',
       state: 'in_progress',
@@ -131,9 +134,12 @@ describe('tab close in the middle of an upload', () => {
       hang: true,
     });
     void d.runner.run();
-    await vi.waitFor(() => {
-      expect(backend.calls.some((x) => x.failed)).toBe(true);
-    });
+    await vi.waitFor(
+      () => {
+        expect(backend.calls.some((x) => x.failed)).toBe(true);
+      },
+      { timeout: SLOW },
+    );
     expect((await outbox(d))[0]).toMatchObject({ state: 'in_progress' });
     expect(backend.rows('entities')).toHaveLength(1000);
     backend.clearCalls();

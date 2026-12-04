@@ -60,6 +60,11 @@ Supabase.
   operations. A world deleted in the cloud is removed from the device. If it still has queued
   operations they are held (`blocked`, `deleted_in_cloud`) and the header offers "Discard this world
   on this device"; Backup & Data can still export it.
+- **Content that must never change.** A world, a provenance event, a transaction or a check that the
+  account holds with other content than the device under the same id is never overwritten on either
+  side. The pull reports it (an `integrity` problem, same class as a failed dataset hash check), does
+  not store "Last synced", and the header shows a notice that says nothing was overwritten and how to
+  choose a side (export a backup first, or clear local data and sync again).
 - **Reads come from the device.** `src/services/sync/cacheThrough.ts`: a world stored on the device
   opens offline. A world the cloud has but the device has not downloaded yet is fetched when
   online; offline it says it is not on this device. Results and reports are immutable and are

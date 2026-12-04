@@ -24,6 +24,11 @@ export interface SyncState {
   /** Worlds deleted in the cloud that still have held operations on this device. */
   readonly deletedInCloud: readonly string[];
   readonly hold: SyncHold;
+  /**
+   * Ids of worlds and provenance records that the account holds with other content than this
+   * device, although their content never changes (design 5.4). Nothing was overwritten.
+   */
+  readonly integrity: readonly string[];
 }
 
 export function createSyncStore(): Store<SyncState> {
@@ -34,12 +39,16 @@ export function createSyncStore(): Store<SyncState> {
     lastSyncedAt: null,
     deletedInCloud: [],
     hold: null,
+    integrity: [],
   });
 }
 
 export const syncActions = {
   setStatus: (store: Store<SyncState>, status: SyncStatus): void => {
     store.setState((s) => ({ ...s, status }));
+  },
+  setIntegrity: (store: Store<SyncState>, integrity: readonly string[]): void => {
+    store.setState((s) => ({ ...s, integrity }));
   },
   setHold: (store: Store<SyncState>, hold: SyncHold): void => {
     store.setState((s) => ({ ...s, hold }));
